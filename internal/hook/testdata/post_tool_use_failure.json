@@ -1,0 +1,25 @@
+{
+  "session_id": "00000000-0000-4000-8000-000000000018",
+  "transcript_path": "/home/user/.claude/projects/-tmp-probe-repo/00000000-0000-4000-8000-000000000018.jsonl",
+  "cwd": "/tmp/probe/repo",
+  "scratchpad_dir": "/tmp/claude/scratchpad",
+  "prompt_id": "00000000-0000-4000-8000-000000000019",
+  "permission_mode": "auto",
+  "effort": {
+    "level": "medium"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "PostToolUseFailure",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "sleep 4; exit 3",
+    "description": "Sleep 4 seconds then exit with status 3"
+  },
+  "tool_use_id": "toolu_0020",
+  "error": "Exit code 3",
+  "is_interrupt": false,
+  "duration_ms": 4931
+}

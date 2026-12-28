@@ -1,0 +1,17 @@
+{
+  "session_id": "00000000-0000-4000-8000-000000000022",
+  "transcript_path": "/home/user/.claude/projects/-tmp-probe-repo/00000000-0000-4000-8000-000000000022.jsonl",
+  "cwd": "/tmp/probe/repo",
+  "scratchpad_dir": "/tmp/claude/scratchpad",
+  "prompt_id": "00000000-0000-4000-8000-000000000023",
+  "effort": {
+    "level": "high"
+  },
+  "model": "claude-does-not-exist",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "StopFailure",
+  "error": "model_not_found",
+  "last_assistant_message": "There's an issue with the selected model (claude-does-not-exist). It may not exist or you may not have access to it. Run /model to pick a different model."
+}

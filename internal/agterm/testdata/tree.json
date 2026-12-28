@@ -1,0 +1,222 @@
+{
+  "result": {
+    "tree": {
+      "attentionNavigationAcrossWindows": false,
+      "canGoBack": false,
+      "snoozeWakeMode": "never",
+      "attentionIncludesActive": false,
+      "workspaces": [
+        {
+          "id": "00000000-0000-4000-8000-000000000047",
+          "name": "workspace 1",
+          "active": true,
+          "sessions": [
+            {
+              "realized": true,
+              "surfaces": [
+                {
+                  "visible": true,
+                  "id": "surface:00000000-0000-4000-8000-000000000048:left",
+                  "active": true,
+                  "backedByZmx": true,
+                  "lead": "leader",
+                  "paneID": "00000000-0000-4000-8000-000000000049",
+                  "kind": "left"
+                }
+              ],
+              "foregroundShell": "fish",
+              "split": false,
+              "overlay": false,
+              "active": false,
+              "title": "~",
+              "name": "~",
+              "id": "00000000-0000-4000-8000-000000000048",
+              "backedByZmx": true,
+              "flagged": false,
+              "scratch": false,
+              "cwd": "/home/user",
+              "activePanes": [],
+              "fontSize": 13,
+              "lastSelectedAt": 1798495049.574203,
+              "liveAttribution": "supervisor"
+            },
+            {
+              "realized": true,
+              "surfaces": [
+                {
+                  "visible": true,
+                  "id": "surface:00000000-0000-4000-8000-000000000050:left",
+                  "active": true,
+                  "backedByZmx": true,
+                  "lead": "leader",
+                  "paneID": "00000000-0000-4000-8000-000000000051",
+                  "kind": "left"
+                }
+              ],
+              "foregroundShell": "fish",
+              "split": false,
+              "overlay": false,
+              "infoHideAfter": 0,
+              "active": false,
+              "title": "/p/v/f/q/8/T/t/repo",
+              "info": "^[?](color: \"red\") · ^[main](color: \"purple\")",
+              "name": "project",
+              "id": "00000000-0000-4000-8000-000000000050",
+              "backedByZmx": true,
+              "flagged": false,
+              "scratch": false,
+              "cwd": "/tmp/probe/repo",
+              "activePanes": [],
+              "infoMarkdown": true,
+              "fontSize": 13,
+              "liveAttribution": "supervisor"
+            },
+            {
+              "fontSize": 13,
+              "realized": true,
+              "surfaces": [
+                {
+                  "visible": true,
+                  "id": "surface:00000000-0000-4000-8000-000000000052:left",
+                  "active": true,
+                  "backedByZmx": true,
+                  "lead": "leader",
+                  "paneID": "00000000-0000-4000-8000-000000000053",
+                  "kind": "left"
+                }
+              ],
+              "infoHideAfter": 86400,
+              "split": false,
+              "overlay": false,
+              "statusSince": 1798495099.757162,
+              "active": false,
+              "title": "✳ probe one",
+              "foreground": [
+                "claude",
+                "--model",
+                "haiku",
+                "--name",
+                "probe one",
+                "--append-system-prompt-file",
+                "/tmp/probe/sys.md",
+                "--disallowedTools=AskUserQuestion",
+                "--settings",
+                "/tmp/probe/runs/first/settings.json",
+                "--",
+                "Reply with only the word OK. [taskhub message 1]"
+              ],
+              "name": "first",
+              "id": "00000000-0000-4000-8000-000000000052",
+              "backedByZmx": true,
+              "flagged": false,
+              "scratch": false,
+              "cwd": "/tmp/probe/repo",
+              "status": "completed",
+              "statusChangedAt": 1798495099.757162,
+              "activePanes": [],
+              "statusPane": "left",
+              "parent": "00000000-0000-4000-8000-000000000050",
+              "info": "**main** ^[● 31](color: \"yellow\") ^[local only](dim: true)",
+              "liveAttribution": "supervisor",
+              "infoMarkdown": true
+            },
+            {
+              "realized": true,
+              "surfaces": [
+                {
+                  "visible": true,
+                  "id": "surface:00000000-0000-4000-8000-000000000054:left",
+                  "active": true,
+                  "backedByZmx": true,
+                  "lead": "leader",
+                  "paneID": "00000000-0000-4000-8000-000000000055",
+                  "kind": "left"
+                }
+              ],
+              "foregroundShell": "fish",
+              "split": false,
+              "overlay": false,
+              "statusSince": 1798495047.4589071,
+              "active": false,
+              "infoHideAfter": 0,
+              "title": "/p/v/f/q/8/T/t/repo",
+              "info": "^[?](color: \"red\") · ^[main](color: \"purple\")",
+              "name": "selA",
+              "id": "00000000-0000-4000-8000-000000000054",
+              "backedByZmx": true,
+              "flagged": false,
+              "scratch": false,
+              "cwd": "/tmp/probe/repo",
+              "status": "active",
+              "statusChangedAt": 1798495047.4589071,
+              "activePanes": [
+                "left"
+              ],
+              "parent": "00000000-0000-4000-8000-000000000050",
+              "lastSelectedAt": 1798495054.950295,
+              "infoMarkdown": true,
+              "liveAttribution": "supervisor",
+              "fontSize": 13
+            },
+            {
+              "realized": true,
+              "surfaces": [
+                {
+                  "visible": true,
+                  "id": "surface:00000000-0000-4000-8000-000000000056:left",
+                  "active": true,
+                  "backedByZmx": true,
+                  "lead": "leader",
+                  "paneID": "00000000-0000-4000-8000-000000000057",
+                  "kind": "left"
+                }
+              ],
+              "foregroundShell": "fish",
+              "split": false,
+              "overlay": false,
+              "infoHideAfter": 0,
+              "active": true,
+              "title": "/p/v/f/q/8/T/t/repo",
+              "info": "^[?](color: \"red\") · ^[main](color: \"purple\")",
+              "name": "page",
+              "id": "00000000-0000-4000-8000-000000000056",
+              "backedByZmx": true,
+              "flagged": false,
+              "scratch": false,
+              "cwd": "/tmp/probe/repo",
+              "activePanes": [],
+              "infoMarkdown": true,
+              "fontSize": 13,
+              "parent": "00000000-0000-4000-8000-000000000050",
+              "lastSelectedAt": 1798495054.950295,
+              "liveAttribution": "supervisor"
+            }
+          ]
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000058",
+          "name": "",
+          "active": false,
+          "root": true,
+          "sessions": []
+        }
+      ],
+      "sidebarMode": "tree",
+      "sidebarWidth": 220,
+      "sidebarFlaggedLayout": "flat",
+      "sidebarDensity": "default",
+      "workspaceFilter": false,
+      "sidebarWorkspaceWeight": "medium",
+      "canGoForward": false,
+      "linkOpenMode": "browser",
+      "autoFollowMs": 60000,
+      "quickVisible": false,
+      "app": {
+        "version": "0.49.1",
+        "commit": "400b3d29"
+      },
+      "sidebarVisible": true
+    }
+  },
+  "ok": true
+}

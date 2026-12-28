@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 )
 
 const (
@@ -20,24 +19,27 @@ const (
 
 // invocation is what a subcommand gets to work with.
 type invocation struct {
-	hub            string // empty only for the commands that run without a hub
-	args           []string
+	hub            string          // empty only for the commands that run without a hub
+	flags          map[string]bool // the values of command.flags
+	args           []string        // what follows the flags
 	stdout, stderr io.Writer
 }
 
 // command is one subcommand.
 type command struct {
-	// noHub reports whether these arguments run without a hub; nil means never.
-	noHub func(args []string) bool
+	// flags are the boolean flags that dispatch parses; with none, all arguments go to run.
+	flags []string
+	// noHub reports whether the command runs without a hub with these flag values; nil means never.
+	noHub func(flags map[string]bool) bool
 	// run does the work and returns the exit code; nil means not implemented yet.
 	run func(invocation) int
 }
 
 var commands = map[string]command{
 	// user
-	"up":     {noHub: hasFlag("all")},
+	"up":     {flags: []string{"all", "rebind"}, noHub: func(f map[string]bool) bool { return f["all"] }},
 	"down":   {},
-	"status": {noHub: func([]string) bool { return true }},
+	"status": {noHub: func(map[string]bool) bool { return true }},
 
 	// task agent
 	"stage":   {},
@@ -62,7 +64,7 @@ var commands = map[string]command{
 
 	// internal
 	"hook":   {},
-	"serve":  {noHub: hasFlag("demo")},
+	"serve":  {flags: []string{"demo"}, noHub: func(f map[string]bool) bool { return f["demo"] }},
 	"launch": {},
 }
 
@@ -72,48 +74,78 @@ func main() {
 
 // dispatch finds the hub and the subcommand, runs it and returns the exit code.
 func dispatch(cmds map[string]command, args []string, envHub string, stdout, stderr io.Writer) int {
-	fail := func(format string, a ...any) int {
-		fmt.Fprintf(stderr, "taskhub: "+format+"\n", a...)
-		return exitUsage
+	// a failed write to stderr has no other place to go; the exit code still reports the failure
+	fail := func(code int, format string, a ...any) int {
+		_, _ = fmt.Fprintf(stderr, "taskhub: "+format+"\n", a...)
+		return code
+	}
+	parseFailed := func(err error) int {
+		if !errors.Is(err, flag.ErrHelp) {
+			return fail(exitUsage, "%v\n%s", err, usage)
+		}
+		if _, err := fmt.Fprintln(stdout, usage); err != nil {
+			return fail(exitError, "write help: %v", err)
+		}
+		return 0
 	}
 
-	flags := flag.NewFlagSet("taskhub", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	hub := flags.String("hub", "", "")
-	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
-		fmt.Fprintln(stdout, usage)
-		return 0
-	} else if err != nil {
-		return fail("%v\n%s", err, usage)
+	var hub string
+	flags := newFlagSet("taskhub")
+	flags.Func("hub", "", func(v string) error {
+		if v == "" {
+			return errors.New("the name is empty")
+		}
+		if hub != "" && v != hub {
+			return fmt.Errorf("--hub is already %q", hub)
+		}
+		hub = v
+		return nil
+	})
+	if err := flags.Parse(args); err != nil {
+		return parseFailed(err)
 	}
 	if flags.NArg() == 0 {
-		return fail("no command given\n%s", usage)
+		return fail(exitUsage, "no command given\n%s", usage)
 	}
 
 	name, rest := flags.Arg(0), flags.Args()[1:]
 	cmd, ok := cmds[name]
 	if !ok {
-		return fail("unknown command %q", name)
+		return fail(exitUsage, "unknown command %q", name)
 	}
-	if *hub != "" && envHub != "" && *hub != envHub {
-		return fail("--hub is %q but %s is %q", *hub, hubEnv, envHub)
+	if hub != "" && envHub != "" && hub != envHub {
+		return fail(exitUsage, "--hub is %q but %s is %q", hub, hubEnv, envHub)
 	}
-	if *hub == "" {
-		*hub = envHub
+	if hub == "" {
+		hub = envHub
 	}
-	if *hub == "" && (cmd.noHub == nil || !cmd.noHub(rest)) {
-		return fail("%s needs a hub: use taskhub --hub NAME %s, or set %s", name, name, hubEnv)
+	values := map[string]bool{}
+	if len(cmd.flags) > 0 {
+		cmdFlags := newFlagSet(name)
+		parsed := map[string]*bool{}
+		for _, f := range cmd.flags {
+			parsed[f] = cmdFlags.Bool(f, false, "")
+		}
+		if err := cmdFlags.Parse(rest); err != nil {
+			return parseFailed(err)
+		}
+		for f, v := range parsed {
+			values[f] = *v
+		}
+		rest = cmdFlags.Args()
+	}
+	if hub == "" && (cmd.noHub == nil || !cmd.noHub(values)) {
+		return fail(exitUsage, "%s needs a hub: use taskhub --hub NAME %s, or set %s", name, name, hubEnv)
 	}
 	if cmd.run == nil {
-		fmt.Fprintf(stderr, "taskhub: %s is not implemented yet\n", name)
-		return exitError
+		return fail(exitError, "%s is not implemented yet", name)
 	}
-	return cmd.run(invocation{hub: *hub, args: rest, stdout: stdout, stderr: stderr})
+	return cmd.run(invocation{hub: hub, flags: values, args: rest, stdout: stdout, stderr: stderr})
 }
 
-// hasFlag returns a check for a boolean flag among a subcommand's arguments.
-func hasFlag(name string) func([]string) bool {
-	return func(args []string) bool {
-		return slices.Contains(args, "--"+name) || slices.Contains(args, "-"+name)
-	}
+// newFlagSet returns a flag set that prints nothing itself.
+func newFlagSet(name string) *flag.FlagSet {
+	flags := flag.NewFlagSet(name, flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	return flags
 }

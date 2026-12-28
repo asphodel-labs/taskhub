@@ -38,7 +38,7 @@ func (Exec) Run(ctx context.Context, stdin, name string, args ...string) (string
 	err := cmd.Run()
 	var exitErr *exec.ExitError
 	switch {
-	case err == nil, errors.Is(err, exec.ErrWaitDelay): // ErrWaitDelay: exit 0, a child kept a pipe open
+	case err == nil, errors.Is(err, exec.ErrWaitDelay) && ctx.Err() == nil: // ErrWaitDelay: exit 0, a child kept a pipe open
 		return stdout.String(), stderr.String(), 0, nil
 	case errors.As(err, &exitErr) && (ctx.Err() == nil || exitErr.Exited()):
 		return stdout.String(), stderr.String(), exitErr.ExitCode(), nil

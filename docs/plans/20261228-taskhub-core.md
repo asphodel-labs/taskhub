@@ -184,9 +184,9 @@ Opened with `_journal_mode=WAL&_busy_timeout=5000&_txlock=immediate&_pragma=fore
 
 1. The server stores the text as `queued`, with the question id if it answers one.
 2. `taskhub hook wait` runs with `asyncRewake` and `timeout: 2000000` (the value the agterm recipe uses) from `SessionStart`, `UserPromptSubmit`, `PostToolUse` and `Stop`. It exits at once if this run already has a live waiter. Otherwise it checks the database every 300 ms.
-3. **Idle agent**: only `hook wait` delivers. In one write transaction it checks the run, marks all queued messages `claimed` in order, and marks the turn `busy`. It prints them to stderr and exits with code 2, which starts a new turn.
-4. **Busy agent**: only `hook tool` (`PostToolUse`, synchronous) delivers, as `additionalContext`. It skips calls that carry `agent_id`, so a subagent never takes the user's text.
-5. Each delivered text ends with `[taskhub message N]`. When that mark appears in the Claude log, the message becomes `delivered`.
+3. **Idle agent**: only `hook wait` delivers. Claude Code labels such a text "NOT USER INPUT", and without an explanation the model ignores it, so `agent.md` and `router.md` say that hook text ending with the mark is the user's own message (tested wording in `docs/checks.md`). In one write transaction it checks the run, marks all queued messages `claimed` in order, and marks the turn `busy`. It prints them to stderr and exits with code 2, which starts a new turn.
+4. **Busy agent**: only `hook tool` (`PostToolUse`, synchronous) delivers, as `additionalContext`. It skips calls that carry `agent_id`, so a subagent never takes the user's text. It claims only what fits in 10,000 characters, in order: Claude Code cuts longer `additionalContext`. The rest waits until the agent is idle.
+5. Each delivered text ends with `[taskhub message N]`. When that mark appears in the Claude log, the message becomes `delivered`. Only two kinds of lines count: `type: user`, and an attachment of type `hook_additional_context`. The raw hook output is logged too and proves nothing.
 6. No mark within 30 s, or the run ended first: the message becomes `uncertain`. The page shows "May not have been read" with Resend. The hub never sends it again by itself.
 7. A queued message while the agent is idle and has no live waiter: the page shows "The agent is not listening", with Open session and Wake. Wake types a short fixed line into the pane, only on the user's click.
 
@@ -199,7 +199,7 @@ The first message is not delivered by a hook. `taskhub launch` claims it and pas
 - An answer is one transaction: the question must be `open` and not replaced; it becomes `answered`, and exactly one answer message is created (unique on `question_id`). A second click, a hold and the autopilot all use the same check, so only the first wins.
 - Delivery of an answer checks that its question is `answered` by this message, not that it is still open.
 - A new `need` closes the task's older `need`. An answer that arrives for a closed question goes back to the input box with the new question.
-- Permission questions belong to one hook process. Several can be open at once. The answer goes only through that process, and the question closes when the process ends.
+- Permission questions belong to one hook process. Several can be open at once. The answer goes only through that process. The question closes when the process ends, or when a later event shows that the user answered in the terminal: `PostToolUse` or `PostToolUseFailure` with the same tool, input and agent, or `Stop`, `StopFailure` or `Interrupt`. Claude Code does not end the hook after a Yes in the terminal, so the hook exits by itself when its question is closed.
 
 ### Router messages
 
@@ -274,7 +274,7 @@ relaunch the router if its pid is dead
 set the hub's status in the sidebar
 ```
 
-- **Automatic close** needs all of: `finish` was called, the turn ended, no background work, no queued message or open question, the session was never selected since its launch, and the second pane (if any) is idle. The last two are read again right before closing. If `lastSelectedAt` is missing or anything is unclear, the session stays open with a Close button. Closing uses `--undoable`.
+- **Automatic close** needs all of: `finish` was called, the turn ended, no background work, no queued message or open question, the session was never selected since its launch (`lastSelectedAt` is missing and `active` is false; agterm leaves the field out until the first selection), and the second pane (if any) is idle. The last two are read again right before closing. If the session is not in the tree, or anything else is unclear, it stays open with a Close button. Closing uses `--undoable`.
 - **Stop** sends Esc to the main agent only. The second agent keeps running, and the page says so.
 - **Silence is never success**: only `finish`, or a `settle … result` by the router, ends a task.
 
@@ -330,29 +330,29 @@ Any web page in the user's browser can send requests to a local port, and here a
 Run each check in a throwaway agterm window and a temporary git repo. Record the command, the output and the version in `docs/checks.md`. Remove personal values from saved files.
 
 **agterm**
-- [ ] `session new --parent … --no-select`, then `session restart --command`, starts Claude in a session that was never shown, also in a window that is not in front
-- [ ] the exact launch line works from fish with a space in the binary's path; the pid recorded by `launch` is Claude's
-- [ ] when `lastSelectedAt` changes, and whether it is missing for a session that was never selected
-- [ ] in a `--chromeless --js` overlay: a `target=_blank` link opens in the browser, and the `--agterm-*` colours are present
+- [x] `session new --parent … --no-select`, then `session restart --command`, starts Claude in a session that was never shown, also in a window that is not in front
+- [x] the exact launch line works from fish with a space in the binary's path; the pid recorded by `launch` is Claude's
+- [x] when `lastSelectedAt` changes, and whether it is missing for a session that was never selected ⚠️ it is missing, so "missing" cannot keep a session open: Automatic close and Task 14 changed
+- [x] in a `--chromeless --js` overlay: a `target=_blank` link opens in the browser, and the `--agterm-*` colours are present
 
 **Delivery**
-- [ ] an `asyncRewake` hook given through `--settings` wakes an idle Claude with the stderr text; the hooks from the user's settings, `mailbox-chat.py` included, still run
-- [ ] the mark `[taskhub message N]` appears in the Claude log for all three ways: first prompt, wake, `additionalContext`. If not, choose another proof of delivery before Task 5
-- [ ] whether a waiter survives: Esc right after a wake, Esc during a tool call, a failed turn, compaction, `/clear`, and its own timeout (test with a 5 s timeout)
-- [ ] two messages queued at once, and a turn that uses no tools: both texts arrive, in order
-- [ ] which hooks run for a turn started by a wake, and for the first prompt given on the command line; note whether `UserPromptSubmit` repeats that first prompt
+- [x] an `asyncRewake` hook given through `--settings` wakes an idle Claude with the stderr text; the hooks from the user's settings, `mailbox-chat.py` included, still run ⚠️ the wake works, but the model ignores the text unless the system prompt explains it: Delivery, Tasks 7 and 12 changed
+- [x] the mark `[taskhub message N]` appears in the Claude log for all three ways: first prompt, wake, `additionalContext`. If not, choose another proof of delivery before Task 5 ⚠️ it does, but over 10,000 characters `additionalContext` is cut while the mark stays in the raw hook output: Delivery, Tasks 8 and 13 changed
+- [x] whether a waiter survives: Esc right after a wake, Esc during a tool call, a failed turn, compaction, `/clear`, and its own timeout (test with a 5 s timeout) (it survives all but the timeout; a failed turn runs `StopFailure`: Tasks 7 and 9 changed)
+- [x] two messages queued at once, and a turn that uses no tools: both texts arrive, in order
+- [x] which hooks run for a turn started by a wake, and for the first prompt given on the command line; note whether `UserPromptSubmit` repeats that first prompt ⚠️ it does, and it also runs for a wake and for a subagent's report: Task 9 changed
 
 **Permissions and router**
-- [ ] a `PermissionRequest` hook that waits 60 s and then answers `allow`, `deny` and `allow` with `updatedPermissions`: note whether the terminal dialog is visible meanwhile, and what happens to the hook when the user answers there first
-- [ ] the same for `ExitPlanMode` with `updatedInput`, for a subagent, and for two requests at once
-- [ ] where a "don't ask again" answer is saved for each suggested `destination`; a grant in the user's settings would affect both hubs
-- [ ] `CLAUDE_CODE_SESSION_ID`, `TASKHUB_HUB` and `TASKHUB_RUN` are set in an agent's Bash command; the session id equals the hook's `session_id`, before and after `/clear`
-- [ ] the router flags work together and without a first prompt: `--permission-mode dontAsk`, an empty `--setting-sources`, `blockReadsOutsideWorkingDirectories` in `--settings`
-- [ ] with those flags a file outside the root is refused through `Read`, `Grep`, `cat`, `git -C` and a symlink; if any gets through, give the router no general shell and add `taskhub` commands for files and git history
+- [x] a `PermissionRequest` hook that waits 60 s and then answers `allow`, `deny` and `allow` with `updatedPermissions`: note whether the terminal dialog is visible meanwhile, and what happens to the hook when the user answers there first ⚠️ after Yes in the terminal the hook keeps running: Answers and Task 9 changed
+- [x] the same for `ExitPlanMode` with `updatedInput`, for a subagent, and for two requests at once
+- [x] where a "don't ask again" answer is saved for each suggested `destination`; a grant in the user's settings would affect both hubs (`session` and `localSettings` run; the other two from the documentation only)
+- [x] `CLAUDE_CODE_SESSION_ID`, `TASKHUB_HUB` and `TASKHUB_RUN` are set in an agent's Bash command; the session id equals the hook's `session_id`, before and after `/clear`
+- [x] the router flags work together and without a first prompt: `--permission-mode dontAsk`, an empty `--setting-sources`, `blockReadsOutsideWorkingDirectories` in `--settings`
+- [x] with those flags a file outside the root is refused through `Read`, `Grep`, `cat`, `git -C` and a symlink; if any gets through, give the router no general shell and add `taskhub` commands for files and git history (all refused; ⚠️ `git` is refused inside the root too, and a wildcard rule for it can write files: Task 12 changed)
 
 **Fixtures**
-- [ ] save real hook inputs, Claude log lines and `tree --json` output as test fixtures; add a test that every fixture is valid JSON with the fields this plan names
-- [ ] for each check that fails, mark it ⚠️ here and change the affected task before going on
+- [x] save real hook inputs, Claude log lines and `tree --json` output as test fixtures; add a test that every fixture is valid JSON with the fields this plan names
+- [x] for each check that fails, mark it ⚠️ here and change the affected task before going on
 
 ### Task 3: Load the config and find projects
 
@@ -413,8 +413,8 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 - Create: `internal/launch/launch.go`, `internal/launch/settings.go`, `internal/launch/launch_test.go`
 - Create: `internal/prompts/prompts.go`, `internal/prompts/agent.md`
 
-- [ ] write `agent-settings.json` with the hooks, each calling this binary by full path with `--hub`
-- [ ] write `agent.md`: when to use each report command, that `need` ends the turn, that steps are written for the user, and that push, merge and publishing still need approval
+- [ ] write `agent-settings.json` with the hooks (`StopFailure` calls `hook stop`, `PostToolUseFailure` calls `hook tool`, which only closes a permission question there), each calling this binary by full path with `--hub`
+- [ ] write `agent.md`: when to use each report command, that `need` ends the turn, that hook text with the mark `[taskhub message N]` is the user's own message, that a plan goes through `need` and not plan mode (plugin hooks on `ExitPlanMode` can block the session where the hub does not see it), that steps are written for the user, and that push, merge and publishing still need approval
 - [ ] implement `launch task N RUN`: check run and pane, record pid and pane, claim the first message, set the environment, exec Claude; if exec fails, mark the message `unsent` with the reason
 - [ ] build the first message: the user's words first, then image paths, then the router's note, then the list of other running tasks in this hub, then for a continued task the instruction to run `taskhub history`
 - [ ] write tests for the argument list, settings content, environment and first message (new, continued, with a leading `/skill`)
@@ -427,10 +427,10 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 - Create: `internal/hook/hook.go`, `internal/hook/wait.go`, `internal/hook/tool.go`, `internal/hook/wait_test.go`, `internal/hook/tool_test.go`
 
 - [ ] implement `hook start`: bind conversation id and log path to the run; on `/clear` end the run, mark queued messages `unsent` and the task `lost`; on compaction change nothing
-- [ ] implement `hook wait` and `hook tool` as described in "Delivery of a message", for task runs and the router run
+- [ ] implement `hook wait` and `hook tool` as described in "Delivery of a message", for task runs and the router run, with the size limit for a busy agent
 - [ ] `hook wait` exits 0 when its run ended, Claude's pid is gone, or its parent closed the output pipe
 - [ ] on an internal error a hook writes to `<data>/hook.log` and exits 0, so it never breaks the agent's turn
-- [ ] write tests for delivery when idle and when busy, order of several messages, and that a second waiter exits
+- [ ] write tests for delivery when idle and when busy, order of several messages, a text over the size limit while busy, and that a second waiter exits
 - [ ] write tests that kill the hook before the claim, between claim and output, and after output: the text ends as `queued`, `uncertain` or `delivered`, never missing
 - [ ] write tests for: subagent call, dead pid, changed conversation, ended run
 - [ ] run tests - must pass before task 9
@@ -442,12 +442,12 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 - Create: `internal/hook/turn.go`, `internal/hook/permission.go`, `internal/hook/turn_test.go`, `internal/hook/permission_test.go`
 
 - [ ] add questions and answers as described in "Answers", and offers with their expiry
-- [ ] implement `hook prompt`, `hook stop` and `hook interrupt`: turn state, last words, background work; a prompt typed in the terminal is saved as the user's message, but the launch prompt is not saved twice
-- [ ] implement `hook permission`: open a question with the tool, its input, and the options Yes, one per permission suggestion, and No; wait for the answer; return the decision JSON
+- [ ] implement `hook prompt`, `hook stop` (also for `StopFailure`) and `hook interrupt`: turn state, last words, background work; a prompt typed in the terminal is saved as the user's message, but the launch prompt is not saved twice, and prompts that start with `<task-notification>` (a wake) or `<agent-message` (a subagent's report) are not saved
+- [ ] implement `hook permission`: open a question with the tool, its input, and the options Yes, one per permission suggestion, and No; wait for the answer; return the decision JSON; close the question on the later events named in "Answers"
 - [ ] for `ExitPlanMode`, show the plan text and return `updatedInput`, which the docs require for that tool
 - [ ] never set `recommended` on a permission question, so autopilot cannot answer it
 - [ ] write tests for each decision's JSON and for turn changes from the saved hook inputs
-- [ ] write tests for: hook ended while waiting, two requests at once, a request from a subagent, an answer in the terminal at the same moment as a click
+- [ ] write tests for: hook ended while waiting, Yes in the terminal while the hook keeps running, two requests at once, a request from a subagent, an answer in the terminal at the same moment as a click
 - [ ] write tests for: double click, autopilot against a click, a new `need` before the old answer was picked up
 - [ ] run tests - must pass before task 10
 
@@ -485,8 +485,8 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 - Create: `internal/prompts/router.md`, `internal/launch/router.go`, `internal/launch/router_test.go`
 - Create: `internal/route/eval/cases.json`, `internal/route/eval/eval_test.go`
 
-- [ ] write `router.md`: the article's decision table; no planning, no added wishes; an approval such as "yes" or "push it" always goes through `offer`
-- [ ] implement `launch router RUN`: working folder is the hub's root, tools `Bash`, `Read`, `Grep`, `Glob`, only `taskhub` router commands and read-only commands allowed, user settings not loaded, reads outside the root blocked (or the narrower set, if Task 2 found a gap)
+- [ ] write `router.md`: the article's decision table; no planning, no added wishes; an approval such as "yes" or "push it" always goes through `offer`; hook text with the mark `[taskhub message N]` is the user's own message
+- [ ] implement `launch router RUN`: working folder is the hub's root, tools `Bash`, `Read`, `Grep`, `Glob`, user settings not loaded, `editorMode` set to `normal`, reads outside the root blocked. The only allow rule is for the `taskhub` router commands; Claude Code itself allows `cat`, `ls` and `find` inside the root. No rule for `git`: `git log --output` writes files, so the router cannot read git history
 - [ ] write tests for the argument list and settings, and that the only write commands allowed are the router's own
 - [ ] add 15 routing cases (new work, follow-up, several requests, question, approval, a negated approval such as "don't push yet", unclear project). The runner creates a temporary hub with sample projects and a router run, and needs no engine
 - [ ] keep the runner behind `TASKHUB_EVAL=1`: it calls the real model, the only exception to "No real external programs in tests"
@@ -501,9 +501,9 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 - [ ] hold a file lock per hub, so a second server for the same hub exits with a message
 - [ ] find the project's session by path in the hub's window, or create it in its workspace; open the companion, the optional second pane, and launch the agent
 - [ ] save each step as described in "Launch" and reuse a companion that already exists; ignore remote sessions, and never use a companion as a project's session
-- [ ] if no `SessionStart` arrives within 60 s, show "Session has not started, open it" (for example Claude's folder trust question)
+- [ ] if no `SessionStart` arrives within 60 s, also from the router, show "Session has not started, open it" (for example Claude's folder trust question)
 - [ ] mark a task `lost` when its session or pid is gone before a result, but not when the tree could not be read
-- [ ] read new assistant text and delivery marks from the log by offset, skipping subagents and lines it does not know
+- [ ] read new assistant text and delivery marks from the log by offset, skipping subagents and lines it does not know; accept a mark only from the lines named in "Delivery of a message"
 - [ ] move messages to `uncertain` and report "not listening" under the rules in "Delivery of a message"
 - [ ] send running tasks a note when another task of this hub starts
 - [ ] write tests for: new project session, existing session, second pane, a crash after each launch step, session gone, unreadable tree, no start, broken log line, message without a mark, no live waiter
@@ -522,7 +522,7 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 - [ ] set the hub session's status: blocked when a task needs the user, active when tasks run, otherwise idle
 - [ ] keep closing sessions and restarting the router after the last task is done
 - [ ] write tests with a fake clock for each deadline, a hold just before the deadline, and a server restart during the countdown
-- [ ] write tests that autopilot never answers a permission or silence question or sends an offer, and that a session is not closed when it was visited, `lastSelectedAt` is missing, the second agent is busy, or a message is queued
+- [ ] write tests that autopilot never answers a permission or silence question or sends an offer, and that a session is closed when it has no `lastSelectedAt` and is not active, and is not closed when it was visited, is selected now, is missing in the tree, the second agent is busy, or a message is queued
 - [ ] run tests - must pass before task 15
 
 ### Task 15: Serve the HTTP API

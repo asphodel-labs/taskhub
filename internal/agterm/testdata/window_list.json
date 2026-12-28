@@ -1,0 +1,31 @@
+{
+  "result": {
+    "windows": [
+      {
+        "open": true,
+        "name": "taskhub-probe",
+        "id": "00000000-0000-4000-8000-000000000059",
+        "active": false,
+        "autoFollowMs": 60000,
+        "minimized": true,
+        "zoomed": false,
+        "sidebarVisible": true,
+        "fullscreen": false,
+        "geometry": {
+          "y": 60,
+          "width": 900,
+          "display": 0,
+          "height": 600,
+          "x": 29
+        }
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000060",
+        "name": "closed",
+        "active": false,
+        "open": false
+      }
+    ]
+  },
+  "ok": true
+}

@@ -37,8 +37,8 @@ func TestExecMissingProgram(t *testing.T) {
 }
 
 func TestExecTimeout(t *testing.T) {
-	// The second command leaves a child that keeps the output open.
-	for _, script := range []string{"exec sleep 10", "sleep 10 & wait"} {
+	// The last two leave a child that keeps the output open; in the last one the shell itself exits 0.
+	for _, script := range []string{"exec sleep 10", "sleep 10 & wait", "sleep 10 &"} {
 		t.Run(script, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 			defer cancel()

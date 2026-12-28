@@ -1,0 +1,32 @@
+{
+  "session_id": "00000000-0000-4000-8000-000000000014",
+  "transcript_path": "/home/user/.claude/projects/-tmp-probe-repo/00000000-0000-4000-8000-000000000014.jsonl",
+  "cwd": "/tmp/probe/repo",
+  "scratchpad_dir": "/tmp/claude/scratchpad",
+  "prompt_id": "00000000-0000-4000-8000-000000000015",
+  "permission_mode": "default",
+  "agent_id": "agent0017",
+  "agent_type": "general-purpose",
+  "effort": {
+    "level": "medium"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "mkdir two",
+    "description": "Create directory named two in current directory"
+  },
+  "tool_response": {
+    "stdout": "",
+    "stderr": "",
+    "interrupted": false,
+    "isImage": false,
+    "noOutputExpected": true
+  },
+  "tool_use_id": "toolu_0016",
+  "duration_ms": 717
+}

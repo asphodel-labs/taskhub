@@ -1,0 +1,13 @@
+{
+  "result": {
+    "text": "restarted left pane: shell 37470 -> 37597",
+    "pane": "left",
+    "id": "00000000-0000-4000-8000-000000000052",
+    "restart": {
+      "newPid": 37597,
+      "paneID": "00000000-0000-4000-8000-000000000053",
+      "oldPid": 37470
+    }
+  },
+  "ok": true
+}

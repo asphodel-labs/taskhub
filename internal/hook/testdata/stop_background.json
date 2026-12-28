@@ -1,0 +1,35 @@
+{
+  "session_id": "00000000-0000-4000-8000-000000000014",
+  "transcript_path": "/home/user/.claude/projects/-tmp-probe-repo/00000000-0000-4000-8000-000000000014.jsonl",
+  "cwd": "/tmp/probe/repo",
+  "scratchpad_dir": "/tmp/claude/scratchpad",
+  "prompt_id": "00000000-0000-4000-8000-000000000015",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "Both subagents are running in the background: one for `touch one.txt`, one for `mkdir two`. I'll report when they finish.",
+  "background_tasks": [
+    {
+      "id": "agent0021",
+      "type": "subagent",
+      "status": "running",
+      "description": "Run touch one.txt",
+      "agent_type": "general-purpose"
+    },
+    {
+      "id": "agent0017",
+      "type": "subagent",
+      "status": "running",
+      "description": "Run mkdir two",
+      "agent_type": "general-purpose"
+    }
+  ],
+  "session_crons": []
+}

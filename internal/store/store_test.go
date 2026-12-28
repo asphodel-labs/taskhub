@@ -1,0 +1,415 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// writerDir names the folder in which TestWriterProcess, run as another process, writes.
+const writerDir = "STORE_TEST_WRITER_DIR"
+
+func open(t *testing.T, dir string) *Store {
+	t.Helper()
+	s, err := Open(t.Context(), dir, "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s
+}
+
+func newStore(t *testing.T) *Store {
+	t.Helper()
+	return open(t, t.TempDir())
+}
+
+func mustExec(t *testing.T, s *Store, query string) {
+	t.Helper()
+	if _, err := s.db.ExecContext(t.Context(), query); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+}
+
+func revision(t *testing.T, s *Store) int64 {
+	t.Helper()
+	rev, err := s.Read(t.Context(), func(*sql.Tx) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rev
+}
+
+// seed adds one row to every table that other rows refer to.
+func seed(t *testing.T, s *Store) {
+	t.Helper()
+	mustExec(t, s, `INSERT INTO tasks (id, title, project_path, created_at) VALUES (1, 't', '/p', 1)`)
+	mustExec(t, s, `INSERT INTO runs (id, task_id, started_at) VALUES ('r1', 1, 1), ('r2', 1, 1)`)
+	mustExec(t, s, `INSERT INTO messages (id, recipient, author, kind, body, state, created_at)
+		VALUES (1, 'router', 'user', 'text', 'a', 'queued', 1), (2, 'router', 'user', 'text', 'b', 'queued', 1)`)
+	mustExec(t, s, `INSERT INTO questions (id, task_id, run_id, source, text)
+		VALUES (1, 1, 'r1', 'need', 'q'), (2, 1, 'r1', 'need', 'q')`)
+	mustExec(t, s, `INSERT INTO offers (id, task_id, run_id, message_id, text)
+		VALUES (1, 1, 'r1', 1, 'o'), (2, 1, 'r1', 1, 'o')`)
+}
+
+func TestDir(t *testing.T) {
+	t.Setenv("HOME", "/home/x")
+	got, err := Dir("work")
+	if want := "/home/x/.local/share/taskhub/work"; err != nil || got != want {
+		t.Fatalf("Dir = %q, %v, want %q", got, err, want)
+	}
+}
+
+func TestOpenCreates(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "a b?c%20#", "work") // characters with a meaning in a URI
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := open(t, dir)
+
+	info, err := os.Stat(dir)
+	if err != nil || info.Mode().Perm() != 0o700 {
+		t.Errorf("folder mode = %v, %v, want 0700", info.Mode().Perm(), err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "hub.db")); err != nil {
+		t.Error(err)
+	}
+	for key, want := range map[string]string{metaHub: "work", metaVersion: "1", "autopilot": "0"} {
+		if got, err := getMeta(t.Context(), s.db, key); err != nil || got != want {
+			t.Errorf("meta %s = %q, %v, want %q", key, got, err, want)
+		}
+	}
+	for pragma, want := range map[string]string{"journal_mode": "wal", "foreign_keys": "1", "busy_timeout": "5000"} {
+		var got string
+		if err := s.db.QueryRowContext(t.Context(), "PRAGMA "+pragma).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %q, %v, want %q", pragma, got, err, want)
+		}
+	}
+}
+
+func TestOpenAgainKeepsData(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	seed(t, s)
+	before := revision(t, s)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s = open(t, dir)
+	if got := revision(t, s); got != before {
+		t.Errorf("revision after reopening = %d, want %d", got, before)
+	}
+	mustExec(t, s, `UPDATE tasks SET title = 'new'`)
+	if got := revision(t, s); got <= before {
+		t.Errorf("revision = %d after a restart and a change, want more than %d", got, before)
+	}
+}
+
+func TestOpenAtOnce(t *testing.T) {
+	dir := t.TempDir()
+	if err := open(t, dir).Close(); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			s, err := Open(t.Context(), dir, "work")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if err := s.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func TestOpenRefuses(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+
+	if _, err := Open(t.Context(), dir, "personal"); !errors.Is(err, ErrMismatch) {
+		t.Errorf("open as another hub: %v, want ErrMismatch", err)
+	}
+	mustExec(t, s, `UPDATE meta SET value = '2' WHERE key = 'schema_version'`)
+	if _, err := Open(t.Context(), dir, "work"); err == nil || !strings.Contains(err.Error(), "newer") {
+		t.Errorf("open a newer version: %v, want an error", err)
+	}
+}
+
+func TestOpenRefusesFileThatIsNoDatabase(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "hub.db"), []byte(strings.Repeat("no database ", 100)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(t.Context(), dir, "work"); err == nil {
+		t.Fatal("no error")
+	}
+}
+
+func TestBind(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	for range 2 { // the first call saves, the second compares
+		if err := s.Bind(ctx, "/root", "w1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Bind(ctx, "/other", "w1"); !errors.Is(err, ErrMismatch) {
+		t.Errorf("changed root: %v, want ErrMismatch", err)
+	}
+	if err := s.Bind(ctx, "/root", "w2"); !errors.Is(err, ErrMismatch) {
+		t.Errorf("changed window: %v, want ErrMismatch", err)
+	}
+	if err := s.Bind(ctx, "/root", "w1"); err != nil {
+		t.Errorf("a refused bind changed the values: %v", err)
+	}
+}
+
+func TestRebind(t *testing.T) {
+	for state, open := range map[string]bool{
+		"new": true, "opening": true, "running": true, "done": false, "lost": false, "moved": false,
+	} {
+		t.Run(state, func(t *testing.T) {
+			s := newStore(t)
+			ctx := t.Context()
+			if err := s.Bind(ctx, "/root", "w1"); err != nil {
+				t.Fatal(err)
+			}
+			seed(t, s)
+			mustExec(t, s, `UPDATE tasks SET state = '`+state+`'`)
+
+			root, window := "/other", "w2"
+			err := s.Rebind(ctx, root, window)
+			if open {
+				if !errors.Is(err, ErrOpenTasks) {
+					t.Fatalf("Rebind = %v, want ErrOpenTasks", err)
+				}
+				root, window = "/root", "w1"
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Bind(ctx, root, window); err != nil {
+				t.Errorf("saved values: %v", err)
+			}
+		})
+	}
+}
+
+func TestEveryChangeRaisesRevision(t *testing.T) {
+	s := newStore(t)
+	seed(t, s)
+	mustExec(t, s, `INSERT INTO meta (key, value) VALUES ('x', '1')`)
+	mustExec(t, s, `INSERT INTO deliveries (message_id, run_id, way, text, started_at) VALUES (1, 'r1', 'paste', 'a', 1)`)
+	mustExec(t, s, `INSERT INTO actions (message_id, action, result, created_at) VALUES (1, 'start', '{}', 1)`)
+	mustExec(t, s, `INSERT INTO attachments (name, mime, path, created_at) VALUES ('a', 'image/png', 'a', 1)`)
+	mustExec(t, s, `INSERT INTO estimates (task_id, given_min, given_at) VALUES (1, 5, 1)`)
+
+	var tables []string
+	_, err := s.Read(t.Context(), func(tx *sql.Tx) (err error) {
+		tables, err = tableNames(t.Context(), tx)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tables) != 10 {
+		t.Fatalf("tables = %v, want 10", tables)
+	}
+
+	conn, err := s.db.Conn(t.Context()) // the pragma below is per connection
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := conn.ExecContext(t.Context(), `PRAGMA foreign_keys = 0`); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range tables {
+		row := ` WHERE rowid = (SELECT max(rowid) FROM ` + table + `)`
+		for _, query := range []string{
+			`CREATE TEMP TABLE copy AS SELECT * FROM ` + table + row,
+			`UPDATE ` + table + ` SET rowid = rowid` + row,
+			`DELETE FROM ` + table + row,
+			`INSERT INTO ` + table + ` SELECT * FROM copy`,
+			`DROP TABLE copy`,
+		} {
+			before := revision(t, s)
+			if _, err := conn.ExecContext(t.Context(), query); err != nil {
+				t.Fatalf("%s: %v", query, err)
+			}
+			if isCopy := strings.Contains(query, "TABLE copy"); !isCopy && revision(t, s) <= before {
+				t.Errorf("%s: the revision did not rise", query)
+			}
+		}
+	}
+}
+
+func TestRevisionAfterWriteFromAnotherProcess(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	before := revision(t, s)
+
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestWriterProcess$")
+	cmd.Env = append(os.Environ(), writerDir+"="+dir)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+
+	var tasks int
+	after, err := s.Read(t.Context(), func(tx *sql.Tx) error {
+		return tx.QueryRowContext(t.Context(), `SELECT count(*) FROM tasks`).Scan(&tasks)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tasks != 1 || after <= before {
+		t.Errorf("tasks = %d, revision %d -> %d, want 1 task and a higher revision", tasks, before, after)
+	}
+}
+
+// TestWriterProcess is the other process of the test above.
+func TestWriterProcess(t *testing.T) {
+	dir := os.Getenv(writerDir)
+	if dir == "" {
+		t.Skip("runs only as a child process")
+	}
+	seed(t, open(t, dir))
+}
+
+func TestReadSeesOneState(t *testing.T) {
+	s := newStore(t)
+	want := revision(t, s)
+	var tasks int
+	got, err := s.Read(t.Context(), func(tx *sql.Tx) error {
+		seed(t, s) // a write on another connection, after the revision was read
+		return tx.QueryRowContext(t.Context(), `SELECT count(*) FROM tasks`).Scan(&tasks)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want || tasks != 0 {
+		t.Errorf("revision = %d with %d tasks, want %d with none", got, tasks, want)
+	}
+}
+
+func TestReadReturnsError(t *testing.T) {
+	want := errors.New("failed")
+	if _, err := newStore(t).Read(t.Context(), func(*sql.Tx) error { return want }); !errors.Is(err, want) {
+		t.Fatalf("error = %v, want %v", err, want)
+	}
+}
+
+func TestFailedWriteChangesNothing(t *testing.T) {
+	s := newStore(t)
+	before := revision(t, s)
+	want := errors.New("failed")
+	err := s.write(t.Context(), func(tx *sql.Tx) error {
+		if err := setMeta(t.Context(), tx, "x", "1"); err != nil {
+			return err
+		}
+		return want
+	})
+	if !errors.Is(err, want) {
+		t.Fatalf("error = %v, want %v", err, want)
+	}
+	if got := revision(t, s); got != before {
+		t.Errorf("revision = %d, want %d", got, before)
+	}
+}
+
+func TestUniqueIndexes(t *testing.T) {
+	const (
+		delivery = `INSERT INTO deliveries (message_id, run_id, state, way, text, started_at) VALUES `
+		message  = `INSERT INTO messages (kind, question_id, offer_id, recipient, author, body, state, created_at) VALUES `
+		action   = `INSERT INTO actions (message_id, action, target, text, result, created_at) VALUES `
+		rest     = `, 'task', 'user', 'a', 'queued', 1)`
+	)
+	tests := []struct {
+		name  string
+		first string
+		again string   // refused after first
+		other []string // allowed after first
+	}{
+		{
+			name:  "unresolved delivery per run",
+			first: delivery + `(1, 'r1', 'uncertain', 'paste', 'a', 1)`,
+			again: delivery + `(2, 'r1', 'open', 'wake', 'b', 1)`,
+			other: []string{
+				delivery + `(1, 'r2', 'open', 'paste', 'a', 1)`,
+				delivery + `(1, 'r1', 'delivered', 'paste', 'a', 1)`,
+				delivery + `(1, 'r1', 'closed', 'paste', 'a', 1)`,
+			},
+		},
+		{
+			name:  "answer per question",
+			first: message + `('answer', 1, NULL` + rest,
+			again: message + `('answer', 1, NULL` + rest,
+			other: []string{message + `('answer', 2, NULL` + rest, message + `('question', 1, NULL` + rest},
+		},
+		{
+			name:  "message per offer",
+			first: message + `('text', NULL, 1` + rest,
+			again: message + `('text', NULL, 1` + rest,
+			other: []string{message + `('text', NULL, 2` + rest, message + `('text', NULL, NULL` + rest},
+		},
+		{
+			name:  "action per message, target and text",
+			first: action + `(1, 'start', 'api', '', '{}', 1)`,
+			again: action + `(1, 'start', 'api', '', '{}', 1)`,
+			other: []string{
+				action + `(2, 'start', 'api', '', '{}', 1)`,
+				action + `(1, 'ask', 'api', '', '{}', 1)`,
+				action + `(1, 'start', 'web', '', '{}', 1)`,
+				action + `(1, 'start', 'api', 'part', '{}', 1)`,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newStore(t)
+			seed(t, s)
+			mustExec(t, s, tt.first)
+			if _, err := s.db.ExecContext(t.Context(), tt.again); err == nil || !strings.Contains(err.Error(), "UNIQUE") {
+				t.Errorf("second row: %v, want a UNIQUE error", err)
+			}
+			for _, query := range tt.other {
+				mustExec(t, s, query)
+			}
+		})
+	}
+}
+
+func TestSchemaRefuses(t *testing.T) {
+	s := newStore(t)
+	seed(t, s)
+	for name, query := range map[string]string{
+		"unknown state":             `UPDATE tasks SET state = 'open'`,
+		"unknown row":               `UPDATE runs SET task_id = 99`,
+		"action without a message":  `INSERT INTO actions (action, result, created_at) VALUES ('start', '{}', 1)`,
+		"action without its target": `INSERT INTO actions (message_id, action, target, result, created_at) VALUES (1, 'start', NULL, '{}', 1)`,
+	} {
+		if _, err := s.db.ExecContext(t.Context(), query); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	mustExec(t, s, `INSERT INTO actions (action, text, result, created_at) VALUES ('say', 'a', '{}', 1), ('say', 'a', '{}', 1)`)
+}
+
+func TestOpenStopsWithContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := Open(ctx, t.TempDir(), "work"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want context.Canceled", err)
+	}
+}

@@ -15,6 +15,7 @@ See `docs/plans/` for the design.
 
 - `cmd/taskhub/`: parse `--hub`, choose the subcommand.
 - `internal/config`: load and check `config.toml`, find the projects of a hub.
+- `internal/store`: the SQLite database of one hub: schema, transactions, revision.
 - `internal/execx`: the `Runner` interface for external commands.
 
 ## Rules
@@ -22,5 +23,6 @@ See `docs/plans/` for the design.
 - `agtermctl`, `claude` and `git` go through `execx.Runner`. Tests give a fake runner and never call the real programs.
 - `Runner.Run` returns an error only when the command cannot start or the context ends. A non-zero exit gives the exit code and a nil error.
 - A command serves exactly one hub, from `--hub` or `TASKHUB_HUB`. Only `up --all`, `status` and `serve --demo` run without one.
+- Database tests use a real SQLite file in `t.TempDir()`, never `~/.local/share/taskhub`.
 - No personal path, name or company in tracked files.
 - Every change needs new or updated tests. Run `make test` and `make lint` before a commit.

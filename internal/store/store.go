@@ -1,0 +1,275 @@
+// Package store keeps the state of one hub in its SQLite database.
+package store
+
+import (
+	"context"
+	"database/sql"
+	_ "embed"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+
+	_ "modernc.org/sqlite" // the "sqlite" driver
+)
+
+// schemaVersion is the version of schema.sql.
+const schemaVersion = 1
+
+// Keys of the meta table. schema.sql adds "revision" and the hub-wide "autopilot".
+const (
+	metaHub     = "hub"
+	metaVersion = "schema_version"
+	metaRoot    = "root"
+	metaWindow  = "window_id"
+)
+
+const (
+	dbFile   = "hub.db"
+	dbParams = "_journal_mode=WAL&_busy_timeout=5000&_txlock=immediate&_pragma=foreign_keys(1)"
+)
+
+//go:embed schema.sql
+var schema string
+
+var (
+	// ErrMismatch means that the database belongs to another hub, root or window than the config names.
+	ErrMismatch = errors.New("database does not match the config")
+	// ErrOpenTasks means that a rebind was refused because a task is open.
+	ErrOpenTasks = errors.New("a task is still open")
+)
+
+// Store is the open database of one hub.
+type Store struct {
+	db *sql.DB
+}
+
+// Dir returns the data folder of a hub, ~/.local/share/taskhub/<hub>.
+func Dir(hub string) (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("find home directory: %w", err)
+	}
+	return filepath.Join(home, ".local", "share", "taskhub", hub), nil
+}
+
+// Open opens the database of the hub in the folder dir, and creates both if they are missing.
+// It refuses the database of another hub, and one written by a newer taskhub.
+//
+// Any number of processes may open an existing database at once, but only one may create it:
+// SQLite does not wait for a lock while it changes a new file to WAL, and the others can fail.
+func Open(ctx context.Context, dir, hub string) (*Store, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("create data folder: %w", err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil { // the folder may be older than taskhub
+		return nil, fmt.Errorf("protect data folder: %w", err)
+	}
+	path := filepath.Join(dir, dbFile)
+	dsn := url.URL{Scheme: "file", Path: path, RawQuery: dbParams}
+	db, err := sql.Open("sqlite", dsn.String())
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", path, err)
+	}
+	s := &Store{db: db}
+	if err := s.prepare(ctx, hub); err != nil {
+		return nil, errors.Join(fmt.Errorf("open %s: %w", path, err), db.Close())
+	}
+	return s, nil
+}
+
+// Close closes the database.
+func (s *Store) Close() error {
+	return s.db.Close()
+}
+
+// Bind connects the database to the hub's root and agterm window. The first call saves
+// them, each later one returns ErrMismatch if they differ from the saved values.
+func (s *Store) Bind(ctx context.Context, root, windowID string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		for _, m := range []struct{ key, value string }{{metaRoot, root}, {metaWindow, windowID}} {
+			saved, err := getMeta(ctx, tx, m.key)
+			switch {
+			case errors.Is(err, sql.ErrNoRows):
+				if err := setMeta(ctx, tx, m.key, m.value); err != nil {
+					return err
+				}
+			case err != nil:
+				return err
+			case saved != m.value:
+				return fmt.Errorf("%w: %s is %q, the database has %q", ErrMismatch, m.key, m.value, saved)
+			}
+		}
+		return nil
+	})
+}
+
+// Rebind replaces the saved root and window. It returns ErrOpenTasks while a task is open.
+func (s *Store) Rebind(ctx context.Context, root, windowID string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		var open int
+		err := tx.QueryRowContext(ctx,
+			`SELECT count(*) FROM tasks WHERE state IN ('new', 'opening', 'running')`).Scan(&open)
+		if err != nil {
+			return fmt.Errorf("count open tasks: %w", err)
+		}
+		if open > 0 {
+			return fmt.Errorf("%w (%d)", ErrOpenTasks, open)
+		}
+		if err := setMeta(ctx, tx, metaRoot, root); err != nil {
+			return err
+		}
+		return setMeta(ctx, tx, metaWindow, windowID)
+	})
+}
+
+// Read calls fn in one read transaction and returns the revision that belongs to what fn has
+// read. Every change of the database raises the revision, and it never goes back.
+func (s *Store) Read(ctx context.Context, fn func(tx *sql.Tx) error) (revision int64, err error) {
+	err = s.inTx(ctx, &sql.TxOptions{ReadOnly: true}, func(tx *sql.Tx) error {
+		if err := tx.QueryRowContext(ctx, `SELECT value FROM meta WHERE key = 'revision'`).Scan(&revision); err != nil {
+			return fmt.Errorf("read revision: %w", err)
+		}
+		return fn(tx)
+	})
+	return revision, err
+}
+
+// write calls fn in one transaction that holds the write lock from its start.
+func (s *Store) write(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	return s.inTx(ctx, nil, fn)
+}
+
+func (s *Store) inTx(ctx context.Context, opts *sql.TxOptions, fn func(tx *sql.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, opts)
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }() // does nothing after Commit
+	if err := fn(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit transaction: %w", err)
+	}
+	return nil
+}
+
+// prepare creates the tables in a new database, and checks an existing one.
+func (s *Store) prepare(ctx context.Context, hub string) error {
+	exists, err := hasSchema(ctx, s.db)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return s.write(ctx, func(tx *sql.Tx) error { return create(ctx, tx, hub) })
+	}
+	return check(ctx, s.db, hub)
+}
+
+// querier is a database or a transaction.
+type querier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func hasSchema(ctx context.Context, db *sql.DB) (bool, error) {
+	var n int
+	err := db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = 'meta'`).Scan(&n)
+	if err != nil {
+		return false, fmt.Errorf("read schema: %w", err)
+	}
+	return n > 0, nil
+}
+
+// check refuses a database that this binary must not use for the hub.
+func check(ctx context.Context, db *sql.DB, hub string) error {
+	var version int
+	err := db.QueryRowContext(ctx, `SELECT value FROM meta WHERE key = ?`, metaVersion).Scan(&version)
+	if err != nil {
+		return fmt.Errorf("read schema version: %w", err)
+	}
+	if version > schemaVersion {
+		return fmt.Errorf("schema version %d is newer than %d, update taskhub", version, schemaVersion)
+	}
+	saved, err := getMeta(ctx, db, metaHub)
+	if err != nil {
+		return err
+	}
+	if saved != hub {
+		return fmt.Errorf("%w: hub is %q, the database has %q", ErrMismatch, hub, saved)
+	}
+	return nil
+}
+
+func create(ctx context.Context, tx *sql.Tx, hub string) error {
+	if _, err := tx.ExecContext(ctx, schema); err != nil {
+		return fmt.Errorf("create tables: %w", err)
+	}
+	if err := setMeta(ctx, tx, metaHub, hub); err != nil {
+		return err
+	}
+	if err := setMeta(ctx, tx, metaVersion, fmt.Sprint(schemaVersion)); err != nil {
+		return err
+	}
+	return addRevisionTriggers(ctx, tx)
+}
+
+// addRevisionTriggers makes every change of every table raise the revision.
+func addRevisionTriggers(ctx context.Context, tx *sql.Tx) error {
+	tables, err := tableNames(ctx, tx)
+	if err != nil {
+		return err
+	}
+	for _, table := range tables {
+		for _, event := range []string{"INSERT", "UPDATE", "DELETE"} {
+			when := ""
+			if table == "meta" && event == "UPDATE" {
+				when = "WHEN NEW.key <> 'revision'"
+			}
+			_, err := tx.ExecContext(ctx, fmt.Sprintf(
+				`CREATE TRIGGER revision_%[1]s_%[2]s AFTER %[2]s ON %[1]s %[3]s
+				BEGIN UPDATE meta SET value = value + 1 WHERE key = 'revision'; END`, table, event, when))
+			if err != nil {
+				return fmt.Errorf("create %s trigger on %s: %w", event, table, err)
+			}
+		}
+	}
+	return nil
+}
+
+// tableNames returns the tables of the schema, without SQLite's own.
+func tableNames(ctx context.Context, tx *sql.Tx) (names []string, err error) {
+	rows, err := tx.QueryContext(ctx,
+		`SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+	if err != nil {
+		return nil, fmt.Errorf("list tables: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, fmt.Errorf("list tables: %w", err)
+		}
+		names = append(names, name)
+	}
+	return names, rows.Err()
+}
+
+// getMeta returns sql.ErrNoRows, wrapped, if the key is not set.
+func getMeta(ctx context.Context, q querier, key string) (string, error) {
+	var value string
+	if err := q.QueryRowContext(ctx, `SELECT value FROM meta WHERE key = ?`, key).Scan(&value); err != nil {
+		return "", fmt.Errorf("read %s: %w", key, err)
+	}
+	return value, nil
+}
+
+func setMeta(ctx context.Context, tx *sql.Tx, key, value string) error {
+	_, err := tx.ExecContext(ctx,
+		`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value)
+	if err != nil {
+		return fmt.Errorf("save %s: %w", key, err)
+	}
+	return nil
+}

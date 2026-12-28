@@ -315,11 +315,11 @@ Any web page in the user's browser can send requests to a local port, and here a
 - Create: `cmd/taskhub/main.go`, `cmd/taskhub/main_test.go`
 - Create: `internal/execx/execx.go`, `internal/execx/execx_test.go`
 
-- [ ] create module `github.com/asphodel-labs/taskhub` (same organisation as `argus`) and `make build`, `make test`, `make lint`, `make demo` targets
-- [ ] add subcommand dispatch with a global `--hub` flag and `TASKHUB_HUB`; an unknown command, a missing hub, or `--hub` that differs from `TASKHUB_HUB` exits 2 with a clear message; `up --all`, `status` and `serve --demo` need no hub
-- [ ] add `execx.Runner`: `Run(ctx, stdin, name, args…)` returns stdout, stderr, exit code; an error only when the command cannot start or the context ends
-- [ ] write tests for dispatch (known, unknown, missing hub, conflicting hub, commands without a hub) and for `Runner` (zero exit, non-zero exit, missing program, timeout)
-- [ ] run `make test` and `make lint` - must pass before task 2
+- [x] create module `github.com/asphodel-labs/taskhub` (same organisation as `argus`) and `make build`, `make test`, `make lint`, `make demo` targets
+- [x] add subcommand dispatch with a global `--hub` flag and `TASKHUB_HUB`; an unknown command, a missing hub, or `--hub` that differs from `TASKHUB_HUB` exits 2 with a clear message; `up --all`, `status` and `serve --demo` need no hub
+- [x] add `execx.Runner`: `Run(ctx, stdin, name, args…)` returns stdout, stderr, exit code; an error only when the command cannot start or the context ends
+- [x] write tests for dispatch (known, unknown, missing hub, conflicting hub, commands without a hub) and for `Runner` (zero exit, non-zero exit, missing program, timeout)
+- [x] run `make test` and `make lint` - must pass before task 2
 
 ### Task 2: Check the outside behaviour the design depends on
 

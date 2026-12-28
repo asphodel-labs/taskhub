@@ -1,0 +1,9 @@
+version: "2"
+
+linters:
+  settings:
+    errcheck:
+      # Messages for the user go to an io.Writer. A failed write has no one to tell.
+      exclude-functions:
+        - fmt.Fprintf
+        - fmt.Fprintln

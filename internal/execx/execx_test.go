@@ -1,0 +1,66 @@
+package execx
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+)
+
+// These tests call /bin/sh, not agtermctl, claude or git.
+
+func TestExecZeroExit(t *testing.T) {
+	stdout, stderr, code, err := Exec{}.Run(context.Background(), "in", "/bin/sh", "-c", `cat; echo " $1"; echo err >&2`, "sh", "a b")
+	if err != nil || code != 0 {
+		t.Fatalf("code = %d, err = %v, want 0 and nil", code, err)
+	}
+	if stdout != "in a b\n" || stderr != "err\n" {
+		t.Errorf("stdout = %q, stderr = %q", stdout, stderr)
+	}
+}
+
+func TestExecNonZeroExit(t *testing.T) {
+	stdout, stderr, code, err := Exec{}.Run(context.Background(), "", "/bin/sh", "-c", "echo out; echo err >&2; exit 10")
+	if err != nil || code != 10 {
+		t.Fatalf("code = %d, err = %v, want 10 and nil", code, err)
+	}
+	if stdout != "out\n" || stderr != "err\n" {
+		t.Errorf("stdout = %q, stderr = %q", stdout, stderr)
+	}
+}
+
+func TestExecMissingProgram(t *testing.T) {
+	_, _, code, err := Exec{}.Run(context.Background(), "", "/nonexistent/taskhub-test-binary")
+	if err == nil || code != -1 {
+		t.Fatalf("code = %d, err = %v, want -1 and an error", code, err)
+	}
+}
+
+func TestExecTimeout(t *testing.T) {
+	// The second command leaves a child that keeps the output open.
+	for _, script := range []string{"exec sleep 10", "sleep 10 & wait"} {
+		t.Run(script, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+			defer cancel()
+			start := time.Now()
+			_, _, code, err := Exec{}.Run(ctx, "", "/bin/sh", "-c", script)
+			if !errors.Is(err, context.DeadlineExceeded) || code != -1 {
+				t.Errorf("code = %d, err = %v, want -1 and a deadline error", code, err)
+			}
+			if d := time.Since(start); d >= 5*time.Second {
+				t.Errorf("Run took %v, want less than 5s", d)
+			}
+		})
+	}
+}
+
+func TestExecExitWithBackgroundChild(t *testing.T) {
+	start := time.Now()
+	stdout, _, code, err := Exec{}.Run(context.Background(), "", "/bin/sh", "-c", "echo early; sleep 10 &")
+	if err != nil || code != 0 || stdout != "early\n" {
+		t.Fatalf("stdout = %q, code = %d, err = %v", stdout, code, err)
+	}
+	if d := time.Since(start); d >= 5*time.Second {
+		t.Errorf("Run took %v, want less than 5s", d)
+	}
+}

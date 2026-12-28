@@ -469,15 +469,15 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 **Files:**
 - Create: `internal/agterm/agterm.go`, `internal/agterm/tree.go`, `internal/agterm/screen.go`, `internal/agterm/agterm_test.go`, `internal/agterm/screen_test.go`
 
-- [ ] parse `tree --json` into windows, workspaces, sessions and panes: `parent`, `paneID`, `active`, `lastSelectedAt`, `status`
-- [ ] find a window by exact name; create it if missing, open it if closed; two windows with the same name are an error
-- [ ] add: open session, open companion, split, restart pane with a command, send Esc, paste a text from stdin, press Return, read a pane's screen and cursor column, select, close, status, open the hub page as an overlay
-- [ ] every call names its target and window explicitly, and calls that read or write a pane also name the pane id, so nothing falls back to "the active one"
-- [ ] read the input line from the screen: empty, showing a given text, or unknown, by the rules in "Delivery of a message"
-- [ ] write tests for parsing the fixtures and for the exact arguments of each call
-- [ ] write tests for the input line with the screens listed in `docs/checks.md`: empty, draft, spaces only, empty first line, `!` mode, suggestion, collapsed paste, wrapped text, menu, dialog, no box
-- [ ] write tests for errors: agterm not running, session missing, duplicate window name
-- [ ] run tests - must pass before task 7
+- [x] parse `tree --json` into windows, workspaces, sessions and panes: `parent`, `paneID`, `active`, `lastSelectedAt`, `status`
+- [x] find a window by exact name; create it if missing, open it if closed; two windows with the same name are an error
+- [x] add: open session, open companion, split, restart pane with a command, send Esc, paste a text from stdin, press Return, read a pane's screen and cursor column, select, close, status, open the hub page as an overlay
+- [x] every call names its target and window explicitly, and calls that read or write a pane also name the pane id, so nothing falls back to "the active one"
+- [x] read the input line from the screen: empty, showing a given text, or unknown, by the rules in "Delivery of a message"
+- [x] write tests for parsing the fixtures and for the exact arguments of each call
+- [x] write tests for the input line with the screens listed in `docs/checks.md`: empty, draft, spaces only, empty first line, `!` mode, suggestion, collapsed paste, wrapped text, menu, dialog, no box
+- [x] write tests for errors: agterm not running, session missing, duplicate window name
+- [x] run tests - must pass before task 7
 
 ### Task 7: Start Claude in a pane
 

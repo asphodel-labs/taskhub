@@ -1,0 +1,250 @@
+// Package agterm controls one window of the agterm terminal through agtermctl.
+package agterm
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/asphodel-labs/taskhub/internal/execx"
+)
+
+var (
+	// ErrNoSession means that agterm answered that the window has no such session.
+	ErrNoSession = errors.New("no such session")
+	// ErrDuplicateWindow means that several windows have the hub's window name.
+	ErrDuplicateWindow = errors.New("more than one agterm window has this name")
+
+	// errNoTarget guards the id flags: agtermctl takes an empty window as the frontmost one.
+	errNoTarget = errors.New("empty window, session or pane id")
+)
+
+// Window is the agterm window of one hub. Every call names it, so a call never reaches
+// a session of another window.
+type Window struct {
+	ID     string
+	runner execx.Runner
+}
+
+// NewWindow returns the window with a known id. It does not call agterm.
+func NewWindow(r execx.Runner, id string) *Window {
+	return &Window{ID: id, runner: r}
+}
+
+// EnsureWindow finds the window with exactly this name. It creates a missing window
+// and opens a closed one.
+func EnsureWindow(ctx context.Context, r execx.Runner, name string) (*Window, error) {
+	res, err := run(ctx, r, "", "window", "list")
+	if err != nil {
+		return nil, err
+	}
+	if res.Windows == nil {
+		return nil, errors.New("agtermctl window list: the reply has no windows")
+	}
+	found := slices.DeleteFunc(res.Windows, func(w windowInfo) bool { return w.Name != name })
+	switch {
+	case len(found) > 1:
+		return nil, fmt.Errorf("%w: %q", ErrDuplicateWindow, name)
+	case len(found) == 0:
+		id, err := newID(run(ctx, r, "", "window", "new", name))
+		if err != nil {
+			return nil, fmt.Errorf("create window %q: %w", name, err)
+		}
+		return NewWindow(r, id), nil
+	case found[0].ID == "":
+		return nil, fmt.Errorf("window %q: %w", name, errNoTarget)
+	case !found[0].Open:
+		if _, err := run(ctx, r, "", "window", "select", found[0].ID); err != nil {
+			return nil, fmt.Errorf("open window %q: %w", name, err)
+		}
+	}
+	return NewWindow(r, found[0].ID), nil
+}
+
+// Tree reads the workspaces and sessions of the window.
+func (w *Window) Tree(ctx context.Context) (*Tree, error) {
+	res, err := w.call(ctx, "", "tree")
+	if err != nil {
+		return nil, err
+	}
+	if res.Tree == nil || res.Tree.Workspaces == nil {
+		return nil, errors.New("agtermctl tree: the reply has no workspaces")
+	}
+	return res.Tree, nil
+}
+
+// OpenSession opens a session in the workspace with this name, which is created if missing,
+// and returns the session's id. The selection does not change.
+func (w *Window) OpenSession(ctx context.Context, workspace, cwd, name string) (string, error) {
+	// "--name=" because a name can start with a dash.
+	return newID(w.call(ctx, "", "session", "new", "--workspace-name="+workspace, "--create-workspace",
+		"--cwd", cwd, "--name="+name, "--no-select"))
+}
+
+// OpenCompanion opens a companion of the session parent and returns its id. The selection does not change.
+func (w *Window) OpenCompanion(ctx context.Context, parent, cwd, name string) (string, error) {
+	if parent == "" {
+		return "", fmt.Errorf("agtermctl session new: %w", errNoTarget)
+	}
+	return newID(w.call(ctx, "", "session", "new", "--parent", parent, "--cwd", cwd, "--name="+name, "--no-select"))
+}
+
+// Split shows the right pane of a session, and creates it if there is none.
+func (w *Window) Split(ctx context.Context, session string) error {
+	_, err := w.onSession(ctx, "", session, "session", "split", "on", "--axis", "vertical")
+	return err
+}
+
+// Restart ends the program in a pane and runs a shell line there.
+func (w *Window) Restart(ctx context.Context, session, pane, command string) error {
+	_, err := w.onPane(ctx, "", session, pane, "session", "restart", "--command", command)
+	return err
+}
+
+// SendEsc presses Esc in a pane.
+func (w *Window) SendEsc(ctx context.Context, session, pane string) error {
+	_, err := w.onPane(ctx, "\x1b", session, pane, "session", "type", "--stdin")
+	return err
+}
+
+// PressReturn presses Return in a pane.
+func (w *Window) PressReturn(ctx context.Context, session, pane string) error {
+	_, err := w.onPane(ctx, "\r", session, pane, "session", "type", "--stdin")
+	return err
+}
+
+// Paste pastes a text into a pane, without Return. The clipboard does not change.
+func (w *Window) Paste(ctx context.Context, session, pane, text string) error {
+	_, err := w.onPane(ctx, text, session, pane, "session", "paste", "--stdin")
+	return err
+}
+
+// ReadScreen reads the visible text of a pane, then its cursor column.
+func (w *Window) ReadScreen(ctx context.Context, session, pane string) (Screen, error) {
+	text, err := w.onPane(ctx, "", session, pane, "session", "text")
+	if err != nil {
+		return Screen{}, err
+	}
+	if text.Text == nil {
+		return Screen{}, errors.New("agtermctl session text: the reply has no text")
+	}
+	cursor, err := w.onPane(ctx, "", session, pane, "surface", "cursor")
+	if err != nil {
+		return Screen{}, err
+	}
+	if cursor.Cursor == nil || cursor.Cursor.Column == nil {
+		return Screen{}, errors.New("agtermctl surface cursor: the reply has no column")
+	}
+	return Screen{Text: *text.Text, Column: *cursor.Cursor.Column}, nil
+}
+
+// Select selects a session.
+func (w *Window) Select(ctx context.Context, session string) error {
+	_, err := w.onSession(ctx, "", session, "session", "select")
+	return err
+}
+
+// Close closes a session. The user can undo it for a short time.
+func (w *Window) Close(ctx context.Context, session string) error {
+	_, err := w.onSession(ctx, "", session, "session", "close", "--undoable")
+	return err
+}
+
+// SetStatus sets the status of a session in the sidebar: idle, active, completed or blocked.
+func (w *Window) SetStatus(ctx context.Context, session, status string) error {
+	_, err := w.onSession(ctx, "", session, "session", "status", status)
+	return err
+}
+
+// OpenPage shows the hub's page over the left pane of a session.
+func (w *Window) OpenPage(ctx context.Context, session, url string) error {
+	_, err := w.onSession(ctx, "", session, "session", "overlay", "open", "--url", url,
+		"--chromeless", "--js", "--pane", "left")
+	return err
+}
+
+func (w *Window) onPane(ctx context.Context, stdin, session, pane string, args ...string) (result, error) {
+	if pane == "" {
+		return result{}, fmt.Errorf("agtermctl %s: %w", subcommand(args), errNoTarget)
+	}
+	return w.onSession(ctx, stdin, session, append(args, "--pane-id", pane)...)
+}
+
+func (w *Window) onSession(ctx context.Context, stdin, session string, args ...string) (result, error) {
+	if session == "" {
+		return result{}, fmt.Errorf("agtermctl %s: %w", subcommand(args), errNoTarget)
+	}
+	return w.call(ctx, stdin, append(args, "--target", session)...)
+}
+
+func (w *Window) call(ctx context.Context, stdin string, args ...string) (result, error) {
+	if w.ID == "" {
+		return result{}, fmt.Errorf("agtermctl %s: %w", subcommand(args), errNoTarget)
+	}
+	return run(ctx, w.runner, stdin, append(args, "--window", w.ID)...)
+}
+
+type windowInfo struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Open bool   `json:"open"`
+}
+
+// result holds the parts of a reply that the hub reads. A command fills only its own.
+type result struct {
+	ID      string       `json:"id"`
+	Text    *string      `json:"text"`
+	Windows []windowInfo `json:"windows"`
+	Tree    *Tree        `json:"tree"`
+	Cursor  *struct {
+		Column *int `json:"column"`
+	} `json:"cursor"`
+}
+
+// run calls agtermctl and reads its JSON reply. Every failure is an error: agterm not
+// running, a refused command and an unreadable reply.
+func run(ctx context.Context, r execx.Runner, stdin string, args ...string) (result, error) {
+	stdout, stderr, code, err := r.Run(ctx, stdin, "agtermctl", append(args, "--json")...)
+	if err != nil {
+		return result{}, err
+	}
+	var reply struct {
+		OK     bool   `json:"ok"`
+		Error  string `json:"error"`
+		Result result `json:"result"`
+	}
+	jsonErr := json.Unmarshal([]byte(stdout), &reply)
+	name := subcommand(args)
+	switch {
+	case strings.HasPrefix(reply.Error, ErrNoSession.Error()+":"):
+		return result{}, fmt.Errorf("agtermctl %s: %w%s", name, ErrNoSession, strings.TrimPrefix(reply.Error, ErrNoSession.Error()))
+	case reply.Error != "":
+		return result{}, fmt.Errorf("agtermctl %s: %s", name, reply.Error)
+	case code != 0:
+		return result{}, fmt.Errorf("agtermctl %s: exit code %d: %s", name, code, strings.TrimSpace(stderr))
+	case jsonErr != nil:
+		return result{}, fmt.Errorf("agtermctl %s: read the reply: %w", name, jsonErr)
+	case !reply.OK:
+		return result{}, fmt.Errorf("agtermctl %s: the reply is not ok", name)
+	}
+	return reply.Result, nil
+}
+
+// newID returns the id of a created window or session.
+func newID(res result, err error) (string, error) {
+	if err == nil && res.ID == "" {
+		err = errors.New("agtermctl: the reply has no id")
+	}
+	return res.ID, err
+}
+
+// subcommand returns the words of a command before its first flag.
+func subcommand(args []string) string {
+	if i := slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, "-") }); i >= 0 {
+		args = args[:i]
+	}
+	return strings.Join(args, " ")
+}

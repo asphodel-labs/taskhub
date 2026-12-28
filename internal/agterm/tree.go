@@ -1,0 +1,50 @@
+package agterm
+
+import "encoding/json"
+
+// Tree is the content of one window.
+type Tree struct {
+	Workspaces []Workspace `json:"workspaces"`
+}
+
+// Workspace is a named group of sessions. The one for top-level sessions has no name.
+type Workspace struct {
+	ID       string    `json:"id"`
+	Name     string    `json:"name"`
+	Sessions []Session `json:"sessions"`
+}
+
+// Session is one row of the sidebar.
+type Session struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Cwd    string `json:"cwd"`
+	Parent string `json:"parent"` // the parent's id; empty if this is not a companion
+	Active bool   `json:"active"` // selected in its window
+	Status string `json:"status"` // active, completed or blocked; empty when idle
+	// ActivePanes are the kinds of the panes whose agent reports that it works.
+	ActivePanes []string `json:"activePanes"`
+	// LastSelectedAt is in Unix milliseconds; 0 means that the session was never selected.
+	LastSelectedAt int64  `json:"-"`
+	Panes          []Pane `json:"surfaces"`
+}
+
+// Pane is a terminal of a session, or an overlay on it.
+type Pane struct {
+	ID   string `json:"paneID"` // empty for an overlay, and until the terminal is created
+	Kind string `json:"kind"`   // left, right, scratch or an overlay
+}
+
+// UnmarshalJSON converts lastSelectedAt, which agterm gives in seconds with a fraction.
+func (s *Session) UnmarshalJSON(data []byte) error {
+	type plain Session
+	v := struct {
+		*plain
+		Seconds float64 `json:"lastSelectedAt"`
+	}{plain: (*plain)(s)}
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	s.LastSelectedAt = int64(v.Seconds * 1000)
+	return nil
+}

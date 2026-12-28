@@ -17,6 +17,7 @@ See `docs/plans/` for the design.
 - `internal/config`: load and check `config.toml`, find the projects of a hub.
 - `internal/store`: the SQLite database of one hub: schema, revision, tasks, runs, messages, deliveries. A change that must be all-or-nothing is one exported method with one write transaction.
 - `internal/execx`: the `Runner` interface for external commands.
+- `internal/agterm`: one agterm window through `agtermctl`: tree, sessions, paste, screen, the rules for an empty input line.
 
 ## Rules
 

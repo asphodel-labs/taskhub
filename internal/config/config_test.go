@@ -72,6 +72,7 @@ second = ["codex", "--no-daemon"]
 [hubs.work.env]
 GH_CONFIG_DIR = "~/.config/gh-work"
 MODE = "x"
+HOMEBREW_PREFIX = "/brew"
 [[hubs.work.projects]]
 path = "backend"
 workspace = "services"
@@ -92,7 +93,7 @@ port = 7802
 			RouterCommand: []string{"claude", "--model", "sonnet"},
 			AgentCommand:  []string{filepath.Join(home, "bin/claude"), "--verbose"},
 			SecondCommand: []string{"codex", "--no-daemon"},
-			Env:           map[string]string{"GH_CONFIG_DIR": filepath.Join(home, ".config/gh-work"), "MODE": "x"},
+			Env:           map[string]string{"GH_CONFIG_DIR": filepath.Join(home, ".config/gh-work"), "MODE": "x", "HOMEBREW_PREFIX": "/brew"},
 			scanDepth:     2,
 			exclude:       []string{"old-repo"},
 			overrides:     []fileProject{{Path: "backend", Workspace: "services", Description: "API and jobs"}},
@@ -199,6 +200,9 @@ func TestLoadRefusesOneHub(t *testing.T) {
 		"empty second program":   {ok("[hubs.work.agent]\nsecond = [\"\"]"), "agent.second has no program"},
 		"TASKHUB_ variable":      {ok("[hubs.work.env]\nTASKHUB_HUB = \"personal\""), "env must not set TASKHUB_HUB"},
 		"AGTERM_ variable":       {ok("[hubs.work.env]\nAGTERM_PANE_ID = \"1\""), "env must not set AGTERM_PANE_ID"},
+		"HOME":                   {ok("[hubs.work.env]\nHOME = \"/other\""), "env must not set HOME"},
+		"relative agent":         {ok("[hubs.work.agent]\ncommand = [\"./bin/claude\"]"), `agent.command: program "./bin/claude"`},
+		"relative router":        {ok("[hubs.work.router]\ncommand = [\"bin/claude\"]"), `router.command: program "bin/claude"`},
 		"root with ..":           {hub("work", "~/work/link/../api", "work", 7801, ""), "root: path"},
 		"exclude with ..":        {ok(`exclude = ["old", "link/../api"]`), "exclude[1]: path"},
 		"project with ..":        {ok("[[hubs.work.projects]]\npath = \"link/../api\""), "projects[0]: path"},

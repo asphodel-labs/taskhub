@@ -1,0 +1,12 @@
+ ▐▛███▛█   Claude Code v2.1.358
+▝▜██████▀  Haiku 5.5 · API Usage Billing
+ ▝▝   ▝▝   /tmp/probe/two
+
+
+─────────────────────────────────────────────────────────────────────── classic2 ─
+❯ /probe-skill 
+──────────────────────────────────────────────────────────────────────────────────
+  ❯ /probe-skill                Replies with the word SKILL and its arguments
+                                (project)
+    /probe-skill-two            Replies with the word SKILL and its arguments
+                                (project)

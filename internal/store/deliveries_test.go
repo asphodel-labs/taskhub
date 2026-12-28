@@ -721,7 +721,7 @@ func TestTwoClaimsAtOnce(t *testing.T) {
 	for name, author := range map[string]Author{"two pastes": AuthorUser, "two wakes": AuthorRouter} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			a, b := open(t, dir), open(t, dir)
+			a, b := openBound(t, dir), open(t, dir)
 			c := activeRun(t, a, newTask(t, a))
 			for range 20 {
 				addMessageOf(t, a, Message{TaskID: 1, Recipient: ToTask, Author: author, Kind: KindText, Body: "a", State: MessageQueued})
@@ -742,7 +742,7 @@ func TestTwoClaimsAtOnce(t *testing.T) {
 // The server and the waiter look at the same queue: only the way of its first message can win.
 func TestPasteAgainstWake(t *testing.T) {
 	dir := t.TempDir()
-	server, hook := open(t, dir), open(t, dir)
+	server, hook := openBound(t, dir), open(t, dir)
 	c := activeRun(t, server, newTask(t, server))
 	for _, authors := range [][2]Author{{AuthorUser, AuthorRouter}, {AuthorRouter, AuthorUser}} {
 		for range 10 {
@@ -777,7 +777,7 @@ func wantOneWinner(t *testing.T, a, b error, losers ...error) {
 
 func TestLateProofAgainstResend(t *testing.T) {
 	dir := t.TempDir()
-	server, hook := open(t, dir), open(t, dir)
+	server, hook := openBound(t, dir), open(t, dir)
 	c := activeRun(t, server, newTask(t, server))
 	for range 20 {
 		msg := queue(t, server, 1, "a")

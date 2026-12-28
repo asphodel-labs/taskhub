@@ -92,6 +92,17 @@ func TestTree(t *testing.T) {
 	}
 }
 
+func TestTreeRemoteSession(t *testing.T) {
+	r := fake(t, ok(`{"tree":{"workspaces":[{"sessions":[{"id":"A","remoteHost":"other"},{"id":"B"}]}]}}`))
+	tree, err := NewWindow(r, "W").Tree(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := tree.Workspaces[0].Sessions; s[0].RemoteHost != "other" || s[1].RemoteHost != "" {
+		t.Errorf("sessions = %+v", s)
+	}
+}
+
 func TestEnsureWindow(t *testing.T) {
 	const (
 		openID   = "00000000-0000-4000-8000-000000000059"
@@ -132,6 +143,20 @@ func TestEnsureWindowErrors(t *testing.T) {
 	}
 	if len(r.calls) != 1 {
 		t.Errorf("calls = %q, want only the list", r.calls)
+	}
+
+	// A window that shows another host is neither opened nor used. A closed one has no state.
+	for _, remote := range []string{
+		`"open":true,"remote":{"host":"other","state":"connected"}`,
+		`"open":false,"remote":{"host":"other"}`,
+	} {
+		r := fake(t, ok(`{"windows":[{"id":"A","name":"work",`+remote+`}]}`), ok(`{}`))
+		if _, err := EnsureWindow(t.Context(), r, "work"); !errors.Is(err, ErrRemoteWindow) {
+			t.Errorf("err = %v, want ErrRemoteWindow", err)
+		}
+		if len(r.calls) != 1 {
+			t.Errorf("calls = %q, want only the list", r.calls)
+		}
 	}
 
 	// A list that could not be read must not create a second window.

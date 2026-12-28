@@ -209,6 +209,9 @@ func newHub(name string, fh fileHub, home string) (Hub, error) {
 		}
 	}
 	for key, value := range fh.Env {
+		if key == "HOME" {
+			return Hub{}, errors.New("env must not set HOME: taskhub finds its config and database there")
+		}
 		for _, prefix := range reservedEnv {
 			if strings.HasPrefix(key, prefix) {
 				return Hub{}, fmt.Errorf("env must not set %s: %s* is reserved", key, prefix)
@@ -275,6 +278,9 @@ func command(key string, words, def []string, home string) ([]string, error) {
 	expanded := make([]string, len(words))
 	for i, w := range words {
 		expanded[i] = expandHome(w, home)
+	}
+	if program := expanded[0]; strings.Contains(program, "/") && !filepath.IsAbs(program) {
+		return nil, fmt.Errorf("%s: program %q must be a name in PATH, an absolute path or start with ~/", key, program)
 	}
 	return expanded, nil
 }

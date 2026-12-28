@@ -94,9 +94,9 @@ Difference from the article: one binary runs several independent hubs (for examp
 
 1. A process or command serves exactly one hub, from `--hub` or `TASKHUB_HUB`. Without one, or when the two differ, it exits with an error. Only `up --all`, `status` and `serve --demo` run without a hub.
 2. The database path is built from the hub name: `~/.local/share/taskhub/<hub>/hub.db`. It is not configurable, so two hubs cannot share a file.
-3. The database stores its hub name, resolved root and agterm window id. The server refuses to start when the config no longer matches them. `up --rebind` accepts the new values, only when no task is open and no server of this hub runs. The same transaction ends every live run, the router's included: agents of the old root or window can no longer use this database. If the end of a run would reopen a finished task, because a text waits for Resend, the rebind is refused too and nothing changes.
+3. The database stores its hub name, resolved root and agterm window id. The server refuses to start when the config no longer matches them, and `launch` refuses a changed root in the transaction that records its pid. `up --rebind` accepts the new values, only when no task is open and no server of this hub runs. The same transaction ends every live run, the router's included: agents of the old root or window can no longer use this database. If the end of a run would reopen a finished task, because a text waits for Resend, the rebind is refused too and nothing changes.
 4. Config loading fails if two hubs share a window name or port, or if one root equals or contains another after symlinks are resolved.
-5. A project is accepted only if its resolved path is inside the hub's root. The path is resolved again before each launch.
+5. A project is accepted only if its resolved path is inside the hub's root. A task keeps the resolved path. It is resolved again before each launch, and must still be the same.
 6. Agent and router commands work only with a run id that is active in that hub's database, from the pane of that run. Agents cannot use `up`, `down` or the internal commands.
 7. Every page request carries the hub name, image addresses included, and the server refuses another hub's name with 421. A page left open after ports were swapped cannot show or post anything.
 8. Notes about other running tasks list only tasks of the same hub.
@@ -157,7 +157,7 @@ window = "personal"
 port = 7802
 ```
 
-Defaults: `scan_depth = 1`, the router and agent commands above, no second agent. Unknown keys are an error.
+Defaults: `scan_depth = 1`, the router and agent commands above, no second agent. Unknown keys are an error. The program of a command is a name in `PATH`, an absolute path or a path that starts with `~/`: another relative path would name a different file in each folder.
 
 ### Database
 
@@ -209,7 +209,7 @@ One delivery carries one message, always the oldest that is `queued`, or `uncert
 2. The input line is empty only if the box between the last two rules of the screen is exactly `❯` and a no-break space, and the cursor is in column 2. Anything else counts as not empty: a dialog, a menu, an unknown layout.
 3. If a check fails, nothing changes. The page says why the text waits, with Open session. The hub never clears a draft and never sends Esc, Ctrl-U or Return to clean up.
 4. In one write transaction the message becomes `sending`, with a delivery in phase `paste pending`. Then `session paste --stdin` with window, session and pane id, then phase `pasted`.
-5. Within 3 s the input line must show this text (compared without white space) or one `[Pasted text #N …]`, and the checks for run, pid, turn and questions must pass again. Then phase `return pending`, then Return as a separate call. Otherwise no Return: the message becomes `uncertain`. `hook prompt` does the same at once when any turn starts before phase `return pending`, because the prompt can be an earlier attempt that arrives late, and its turn can end before the server looks again. The text stays in the input line.
+5. Within 3 s the input line must show this text, and the checks for run, pid, turn and questions must pass again. White space counts too: a line may end without a newline in the text only where the next word did not fit. For a text of more than three lines or 800 UTF-16 units one marker `[Pasted text #N +M lines]` with the text's number of lines also counts; it does not prove the text, only the proof in step 6 does. If the text is only a command name, the command menu must select exactly this name or say that nothing matches, because Return completes a partial name. Then phase `return pending`, then Return as a separate call. Otherwise no Return: the message becomes `uncertain`. `hook prompt` does the same at once when any turn starts before phase `return pending`, because the prompt can be an earlier attempt that arrives late, and its turn can end before the server looks again. The text stays in the input line.
 6. **Proof**: `hook prompt` receives exactly the text of the run's one unresolved delivery, which for a paste must be in phase `return pending` or `uncertain`. It first removes the `<pasted_content>` tags that Claude Code puts around a long paste. It marks the message `delivered` and the turn `busy` in one transaction. It ends before its turn starts, so it cannot confirm a later paste of the same text.
 
 **Hook text**
@@ -231,7 +231,7 @@ This promises that no text is sent twice without a click and that none disappear
 
 **First message.** `taskhub launch` claims the task's first message (`way: launch`) and passes the user's words alone as Claude's first prompt, so a leading `/skill` works. The proof is the same as for a paste. If the first message is not the user's, or there is none, Claude starts without a prompt.
 
-**What belongs to a prompt.** When `hook prompt` recognises a delivered text, it returns `additionalContext` with facts from the hub. For the router: the message number, the number of images, and the actions already done for this message. For a task agent: image paths, and with the first text of a run the router's note, the list of other running tasks in this hub, and for a continued task the instruction to run `taskhub history`. The note names the router as its author. The list of tasks is cut so that all of it fits into 10,000 UTF-16 units. If the hook dies before it returns them, a task agent can still read them with `taskhub history`.
+**What belongs to a prompt.** When `hook prompt` recognises a delivered text, it returns `additionalContext` with facts from the hub. For the router: the message number, the number of images, and the actions already done for this message. For a task agent: image paths, and with the first text of a run the router's note, the list of other running tasks in this hub, and for a continued task the instruction to run `taskhub history`. The note names the router as its author. The lists of images and tasks are cut so that all of it fits into 10,000 UTF-16 units. The instruction and the note always stay whole, and a cut list of images names `taskhub history` for the rest. If the hook dies before it returns them, a task agent can still read them with `taskhub history`.
 
 ### Answers
 
@@ -259,15 +259,15 @@ This promises that no text is sent twice without a click and that none disappear
 
 ### Launch
 
-1. Resolve the project path again and check that it is inside the root.
-2. Save a run in state `starting`, then `agtermctl session new --parent <project session> --cwd <project> --name <title #N> --no-select --json`, then save the session id.
-3. `agtermctl session restart --target <id> --pane-id <pane> --command "exec '<path>/taskhub' --hub work launch task 12 <run id>"`.
+1. Resolve the project path again and check that it is inside the root and still the same.
+2. Save a run in state `starting`, then `agtermctl session new --parent <project session> --cwd <project> --name <title #N> --no-select --json`, then read the pane id from the tree (it is missing until the terminal exists), then save both. A run that reuses a session saves them too.
+3. Only after that: `agtermctl session restart --target <id> --pane-id <pane> --command "exec '<path>/taskhub' --hub work launch task 12 <run id>"`.
 
 `exec` replaces the shell. When Claude exits, the pane closes, so pasted text can never run in a shell. The router's pane lies under the hub's page and must stay open. Its line is `exec /bin/sh -c "'<path>/taskhub' --hub work launch router <run id>; exec tail -f /dev/null"`: after Claude's exit the pane ignores input until the engine restarts the router in it.
 
 After a crash between these steps, the engine looks for a companion with that name in the hub's window and uses it. It opens a new one only when the tree was read successfully and has none. Start again and a router restart end the old run and restart its pane, also when the old Claude is still alive after `/clear`.
 
-The command line holds only fixed words, the hub name, a number and the run id. The binary's path is the only quoted part; `up` refuses a path that contains a quote, `$`, a backtick or a backslash. `launch` records its pid, sets `TASKHUB_HUB`, `TASKHUB_RUN` and the hub's `env` (which may not set `TASKHUB_*` or `AGTERM_*`), then replaces itself with Claude (`syscall.Exec`), so the recorded pid is Claude's:
+The command line holds only fixed words, the hub name, a number and the run id. The binary's path is the only quoted part; `up` and `launch` refuse a path that contains a quote, `$`, a backtick or a backslash. `launch` works only in the pane saved for the run; without a saved pane it refuses. It records its pid, sets `TASKHUB_HUB`, `TASKHUB_RUN` and the hub's `env` (which may not set `TASKHUB_*`, `AGTERM_*` or `HOME`: taskhub finds its config and database through `HOME`), finds the program in the `PATH` of that environment, without its relative folders, then replaces itself with Claude (`syscall.Exec`), so the recorded pid is Claude's:
 
 ```
 claude <config flags> --settings <data>/agent-settings.json \
@@ -469,13 +469,14 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 **Files:**
 - Create: `internal/agterm/agterm.go`, `internal/agterm/tree.go`, `internal/agterm/screen.go`, `internal/agterm/agterm_test.go`, `internal/agterm/screen_test.go`
 
-- [x] parse `tree --json` into windows, workspaces, sessions and panes: `parent`, `paneID`, `active`, `lastSelectedAt`, `status`
-- [x] find a window by exact name; create it if missing, open it if closed; two windows with the same name are an error
+- [x] parse `tree --json` into windows, workspaces, sessions and panes: `parent`, `remoteHost`, `paneID`, `active`, `lastSelectedAt`, `status`
+- [x] find a window by exact name; create it if missing, open it if closed; two windows with the same name, or one that shows another host, are an error
 - [x] add: open session, open companion, split, restart pane with a command, send Esc, paste a text from stdin, press Return, read a pane's screen and cursor column, select, close, status, open the hub page as an overlay
 - [x] every call names its target and window explicitly, and calls that read or write a pane also name the pane id, so nothing falls back to "the active one"
 - [x] read the input line from the screen: empty, showing a given text, or unknown, by the rules in "Delivery of a message"
 - [x] write tests for parsing the fixtures and for the exact arguments of each call
 - [x] write tests for the input line with the screens listed in `docs/checks.md`: empty, draft, spaces only, empty first line, `!` mode, suggestion, collapsed paste, wrapped text, menu, dialog, no box
+- [x] ➕ before Return: the command menu, changed white space, the size of a collapsed paste, `remoteHost` of attached sessions
 - [x] write tests for errors: agterm not running, session missing, duplicate window name
 - [x] run tests - must pass before task 7
 
@@ -483,15 +484,18 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 
 **Files:**
 - Create: `internal/launch/launch.go`, `internal/launch/settings.go`, `internal/launch/launch_test.go`
-- Create: `internal/prompts/prompts.go`, `internal/prompts/agent.md`
+- Create: `internal/prompts/prompts.go`, `internal/prompts/agent.md`, `internal/prompts/prompts_test.go`
+- Create: `internal/store/facts.go`, `internal/store/facts_test.go`, `cmd/taskhub/launch.go`, `cmd/taskhub/launch_test.go`
+- Modify: `cmd/taskhub/main.go`
 
-- [ ] write `agent-settings.json` with the hooks (`StopFailure` calls `hook stop`, `SubagentStop` calls `hook stop`, which only closes that subagent's permission questions; `PostToolUseFailure` calls `hook tool`, which only closes a permission question there), each calling this binary by full path with `--hub`; set `promptSuggestionEnabled` to `false`, because a suggestion looks like a draft
-- [ ] write `agent.md`: when to use each report command, that `need` ends the turn, that texts from hooks name their author, that the user can switch on autopilot and the hub then picks the recommended answer, that a plan goes through `need` and not plan mode (plugin hooks on `ExitPlanMode` can block the session where the hub does not see it), that steps are written for the user, and that push, merge and publishing need the approval of the user and are asked without a recommended answer
-- [ ] implement `launch task N RUN`: check run and pane, record pid and pane, claim the first message, set the environment, exec Claude; if exec fails, close the delivery, put the message back to `queued` and end the run with the reason
-- [ ] pass the user's words alone as the first prompt; build the facts for `hook prompt` as described in "What belongs to a prompt"
-- [ ] write tests for the argument list, settings content, environment, first prompt (with a leading `/skill`, and none when the first message is not the user's) and facts (new, continued, images, note, more tasks than fit)
-- [ ] write tests for a wrong pane, an ended run, a missing `claude` (the text is `queued` again) and a task that is already running
-- [ ] run tests - must pass before task 8
+- [x] write `agent-settings.json` with the hooks (`StopFailure` calls `hook stop`, `SubagentStop` calls `hook stop`, which only closes that subagent's permission questions; `PostToolUseFailure` calls `hook tool`, which only closes a permission question there), each calling this binary by full path with `--hub`; set `promptSuggestionEnabled` to `false`, because a suggestion looks like a draft
+- [x] write `agent.md`: when to use each report command, that `need` ends the turn, that texts from hooks name their author, that the user can switch on autopilot and the hub then picks the recommended answer, that a plan goes through `need` and not plan mode (plugin hooks on `ExitPlanMode` can block the session where the hub does not see it), that steps are written for the user, and that push, merge and publishing need the approval of the user and are asked without a recommended answer
+- [x] implement `launch task N RUN`: check run and pane, record pid and pane, claim the first message, set the environment, exec Claude; if exec fails, close the delivery, put the message back to `queued` and end the run with the reason
+- [x] pass the user's words alone as the first prompt; build the facts for `hook prompt` as described in "What belongs to a prompt"
+- [x] write tests for the argument list, settings content, environment, first prompt (with a leading `/skill`, and none when the first message is not the user's) and facts (new, continued, images, note, more tasks than fit)
+- [x] write tests for a wrong pane, an ended run, a missing `claude` (the text is `queued` again) and a task that is already running
+- [x] ➕ refuse a run without a saved pane, a root that the database is not bound to, a project path that leads elsewhere, a path of taskhub that cannot be quoted, `HOME` in `env` and a relative program; find `claude` in the hub's `PATH`; cut a long list of images
+- [x] run tests - must pass before task 8
 
 ### Task 8: Deliver messages through hooks
 
@@ -579,7 +583,7 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 
 - [ ] hold a file lock per hub while the server runs, so a second server for the same hub exits with a message
 - [ ] find the project's session by path in the hub's window, or create it in its workspace; open the companion, the optional second pane, and launch the agent
-- [ ] save each step as described in "Launch" and reuse a companion that already exists; ignore remote sessions, and never use a companion as a project's session
+- [ ] save each step as described in "Launch" (session and pane id with `SetRunSession` before the restart, or `launch` refuses) and reuse a companion that already exists; ignore sessions with a `remoteHost`, and never use a companion as a project's session
 - [ ] if no `SessionStart` arrives within 60 s, also from the router, show "Session has not started, open it" (for example Claude's folder trust question)
 - [ ] end a run when its session or recorded pid is gone, but not when the tree could not be read
 - [ ] read new assistant text from the log by offset, skipping subagents and lines it does not know; accept a receipt only with the complete text and only from the lines named in "Delivery of a message"; move the offset in the same transaction
@@ -662,7 +666,7 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 - Modify: `cmd/taskhub/main.go`
 
 - [ ] take a lock per hub before any side effect, so two `up` calls cannot create two windows or sessions
-- [ ] implement `up`: check the config, find or create the window, find or create the hub session, start the router, start the server detached, wait until it answers, open the page over the left pane
+- [ ] implement `up`: check the config and the path of taskhub (`prompts.CheckBinary`, which `launch` uses too), find or create the window, find or create the hub session, start the router, start the server detached, wait until it answers, open the page over the left pane
 - [ ] make `up` safe to repeat: it repairs only what is missing; if the page is closed it reopens it; if everything runs it selects the hub
 - [ ] before using a server that already answers, check that it reports this hub's name; a port held by another program is an error
 - [ ] implement `up --all`, `up --rebind`, `down` (stops the server, leaves the agents running) and `status`

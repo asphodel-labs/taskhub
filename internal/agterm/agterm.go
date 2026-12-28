@@ -17,6 +17,8 @@ var (
 	ErrNoSession = errors.New("no such session")
 	// ErrDuplicateWindow means that several windows have the hub's window name.
 	ErrDuplicateWindow = errors.New("more than one agterm window has this name")
+	// ErrRemoteWindow means that the window with the hub's name shows the sessions of another host.
+	ErrRemoteWindow = errors.New("the agterm window with this name shows another host")
 
 	// errNoTarget guards the id flags: agtermctl takes an empty window as the frontmost one.
 	errNoTarget = errors.New("empty window, session or pane id")
@@ -35,7 +37,7 @@ func NewWindow(r execx.Runner, id string) *Window {
 }
 
 // EnsureWindow finds the window with exactly this name. It creates a missing window
-// and opens a closed one.
+// and opens a closed one. A window that shows another host is refused: a call for it acts on that host.
 func EnsureWindow(ctx context.Context, r execx.Runner, name string) (*Window, error) {
 	res, err := run(ctx, r, "", "window", "list")
 	if err != nil {
@@ -54,6 +56,8 @@ func EnsureWindow(ctx context.Context, r execx.Runner, name string) (*Window, er
 			return nil, fmt.Errorf("create window %q: %w", name, err)
 		}
 		return NewWindow(r, id), nil
+	case found[0].Remote != nil:
+		return nil, fmt.Errorf("%w: %q", ErrRemoteWindow, name)
 	case found[0].ID == "":
 		return nil, fmt.Errorf("window %q: %w", name, errNoTarget)
 	case !found[0].Open:
@@ -191,6 +195,8 @@ type windowInfo struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Open bool   `json:"open"`
+	// Remote is set only for a window that shows an agterm-server or another Mac, open or closed.
+	Remote *struct{} `json:"remote"`
 }
 
 // result holds the parts of a reply that the hub reads. A command fills only its own.

@@ -106,7 +106,7 @@ func (s *Store) Run(ctx context.Context, id string) (Run, error) {
 	return getRun(ctx, s.db, id)
 }
 
-// SetRunSession saves the agterm session and pane opened for a starting run.
+// SetRunSession saves the agterm session and pane of a starting run. LaunchRun works only after it.
 func (s *Store) SetRunSession(ctx context.Context, runID, sessionID, paneID string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		if _, err := runIn(ctx, tx, runID, RunStarting); err != nil {
@@ -118,8 +118,9 @@ func (s *Store) SetRunSession(ctx context.Context, runID, sessionID, paneID stri
 	})
 }
 
-// LaunchRun saves the process that is about to become Claude. It works once per run.
-func (s *Store) LaunchRun(ctx context.Context, runID, paneID string, pid int) error {
+// LaunchRun saves the process that is about to become Claude. It works once per run, only in the
+// pane that SetRunSession saved, and only with the root that the database is bound to.
+func (s *Store) LaunchRun(ctx context.Context, runID, paneID, root string, pid int) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		run, err := runIn(ctx, tx, runID, RunStarting)
 		if err != nil {
@@ -128,10 +129,17 @@ func (s *Store) LaunchRun(ctx context.Context, runID, paneID string, pid int) er
 		if run.PID != 0 {
 			return fmt.Errorf("run %s: %w", runID, ErrLaunched)
 		}
-		if run.PaneID != "" && run.PaneID != paneID {
+		if run.SessionID == "" || run.PaneID == "" || run.PaneID != paneID {
 			return fmt.Errorf("run %s: %w", runID, ErrWrongPane)
 		}
-		_, err = change(ctx, tx, "save launch", `UPDATE runs SET pane_id = ?, pid = ? WHERE id = ?`, paneID, pid, runID)
+		saved, err := getMeta(ctx, tx, metaRoot)
+		if err != nil {
+			return err
+		}
+		if saved != root {
+			return fmt.Errorf("%w: root is %q, the database has %q; restore the root or run taskhub up --rebind", ErrMismatch, root, saved)
+		}
+		_, err = change(ctx, tx, "save launch", `UPDATE runs SET pid = ? WHERE id = ?`, pid, runID)
 		return err
 	})
 }

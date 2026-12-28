@@ -1,0 +1,32 @@
+
+ ▐▛███▛█   Claude Code v2.1.358
+▝▜██████▀  Haiku 5.5 · API Usage Billing
+ ▝▝   ▝▝   /tmp/probe/two
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                          ctrl+g to edit in Nvim
+────────────────────────────────────────────────────────────────────────── full2 ─
+❯ Rename the config file to settings.toml in every package, and update the tests
+  that read it.                          
+  Keep  the old name working; https://example.com/docs/docs/docs/docs/docs/docs/
+  docs/docs/docs/docs/docs/docs/docs/docs/docs/docs/ explains why. 
+──────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)

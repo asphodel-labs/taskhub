@@ -18,6 +18,8 @@ See `docs/plans/` for the design.
 - `internal/store`: the SQLite database of one hub: schema, revision, tasks, runs, messages, deliveries. A change that must be all-or-nothing is one exported method with one write transaction.
 - `internal/execx`: the `Runner` interface for external commands.
 - `internal/agterm`: one agterm window through `agtermctl`: tree, sessions, paste, screen, the rules for an empty input line.
+- `internal/launch`: replace the process in a pane with Claude: flags, settings file, environment, first prompt. Tests replace `Launcher.Exec`.
+- `internal/prompts`: the texts for the agents: `agent.md` and the facts that go with a prompt.
 
 ## Rules
 

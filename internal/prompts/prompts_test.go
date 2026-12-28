@@ -1,0 +1,142 @@
+package prompts
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/asphodel-labs/taskhub/internal/store"
+)
+
+const binary = "/opt/bin dir/taskhub"
+
+func TestAgent(t *testing.T) {
+	got := Agent(binary)
+	if strings.Contains(got, "{{") {
+		t.Error("a placeholder is left")
+	}
+	for _, command := range []string{"stage", "plan", "need", "finish", "moved", "reply", "history"} {
+		if !strings.Contains(got, "`'/opt/bin dir/taskhub' "+command) {
+			t.Errorf("the command %s is missing", command)
+		}
+	}
+	for _, stage := range []string{"analyzing", "planning", "implementing", "reviewing", "finalizing", "waiting"} {
+		if !strings.Contains(got, "`"+stage+"`") {
+			t.Errorf("the stage %s is missing", stage)
+		}
+	}
+}
+
+func TestFacts(t *testing.T) {
+	images := []store.Attachment{{Path: "/data/1.png"}, {Path: "/data/2.png"}}
+	run := store.Run{ID: "r", TaskID: 12}
+	tests := []struct {
+		name  string
+		facts store.PromptFacts
+		want  string
+	}{
+		{"task, nothing to say", store.PromptFacts{Run: run}, ""},
+		{"task, one image", store.PromptFacts{Run: run, Message: store.Message{Images: images[:1]}},
+			"taskhub: the user added 1 image to the prompt above:\n- /data/1.png"},
+		{"task, everything", store.PromptFacts{Run: run, Message: store.Message{Images: images}, Continued: true, Note: "see #3",
+			Others: []store.Task{{ID: 3, Title: "Rename", ProjectPath: "/p", Stage: "planning"}, {ID: 4, Title: "Test", ProjectPath: "/q"}}},
+			"taskhub: the user added 2 images to the prompt above:\n- /data/1.png\n- /data/2.png\n\n" +
+				"taskhub: an earlier session has worked on this task (#12). Run `'/opt/bin dir/taskhub' history` first to read its conversation.\n\n" +
+				"Note from the taskhub router (an agent, not the user): see #3\n\n" +
+				"taskhub: other tasks that are running now:\n- #3 \"Rename\" in /p, planning\n- #4 \"Test\" in /q"},
+		{"router", store.PromptFacts{Message: store.Message{ID: 41}},
+			"taskhub: the prompt above is message 41, written by the user."},
+		{"router, images and actions", store.PromptFacts{Message: store.Message{ID: 41, Images: images},
+			Actions: []store.Action{{Action: "start", Target: "backend", Text: "fix", Result: `{"task":7}`}, {Action: "answer", Result: "{}"}}},
+			"taskhub: the prompt above is message 41, written by the user. It has 2 images.\n\n" +
+				"Already done for this message:\n- start backend \"fix\", result: {\"task\":7}\n- answer, result: {}"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Facts(tt.facts, binary); got != tt.want {
+				t.Errorf("got:\n%s\nwant:\n%s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFactsFit(t *testing.T) {
+	const total = 400
+	var others []store.Task
+	var actions []store.Action
+	for i := range total {
+		others = append(others, store.Task{ID: int64(i + 1), Title: strings.Repeat("🚀", 20), ProjectPath: "/p"})
+		actions = append(actions, store.Action{Action: "start", Text: strings.Repeat("🚀", 5000), Result: "{}"})
+	}
+	note := strings.Repeat("🚀", 2000)
+	for name, f := range map[string]store.PromptFacts{
+		"task":   {Run: store.Run{TaskID: 1}, Note: note, Others: others},
+		"router": {Actions: actions},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := Facts(f, binary)
+			if n := units(got); n > maxContext || n < maxContext-500 {
+				t.Errorf("%d units, want just below %d", n, maxContext)
+			}
+			if !strings.Contains(got, f.Note) {
+				t.Error("the note is cut")
+			}
+			listed := strings.Count(got, "\n- ") - 1
+			if !strings.HasSuffix(got, fmt.Sprintf("\n- and %d more", total-listed)) {
+				t.Errorf("%d lines listed, wrong end: %q", listed, got[len(got)-40:])
+			}
+		})
+	}
+}
+
+func TestFactsFitManyImages(t *testing.T) {
+	const total = 400
+	message := store.Message{}
+	for i := range total {
+		message.Images = append(message.Images, store.Attachment{Path: fmt.Sprintf("/data/%s/%d.png", strings.Repeat("é", 60), i)})
+	}
+	alone := store.PromptFacts{Run: store.Run{TaskID: 1}, Message: message}
+	all := alone
+	all.Continued, all.Note = true, strings.Repeat("🚀", 2000)
+	withTasks := all
+	for i := range 12 {
+		withTasks.Others = append(withTasks.Others, store.Task{ID: int64(i + 1), Title: strings.Repeat("t", 80), ProjectPath: "/p"})
+	}
+	for name, f := range map[string]store.PromptFacts{"alone": alone, "with history and note": all, "with other tasks": withTasks} {
+		t.Run(name, func(t *testing.T) {
+			got := Facts(f, binary)
+			if n := units(got); n > maxContext || n < maxContext-500 {
+				t.Errorf("%d units, want just below %d", n, maxContext)
+			}
+			omitted := fmt.Sprintf("\n- and %d more: run `'/opt/bin dir/taskhub' history` to read their paths", total-strings.Count(got, ".png"))
+			for _, want := range []string{"added 400 images", omitted, f.Note} {
+				if !strings.Contains(got, want) {
+					t.Errorf("%.80q is missing", want)
+				}
+			}
+			if f.Continued && !strings.Contains(got, "an earlier session has worked on this task") {
+				t.Error("the instruction to read the history is missing")
+			}
+			if len(f.Others) > 0 && !strings.HasSuffix(got, "other tasks that are running now:\n- and 12 more") {
+				t.Errorf("wrong end: %q", got[len(got)-80:])
+			}
+		})
+	}
+}
+
+func TestCheckBinary(t *testing.T) {
+	if err := CheckBinary(binary); err != nil {
+		t.Errorf("a path with a space: %v", err)
+	}
+	for _, char := range []string{"'", `"`, "$", "`", `\`} {
+		if err := CheckBinary("/opt/a" + char + "b/taskhub"); err == nil {
+			t.Errorf("a path with %s is accepted", char)
+		}
+	}
+}
+
+func TestUnits(t *testing.T) {
+	if got := units("aé🚀"); got != 4 {
+		t.Errorf("units = %d, want 4", got)
+	}
+}

@@ -189,6 +189,29 @@ Rule tested: the box is exactly one line, `❯` and a no-break space, **and** `s
 - With a stashed draft, the pasted text was sent alone, and Claude Code then put the draft back into the input line.
 - **Conclusion:** no state with typed text in the input line was taken for empty. Neither agterm nor Claude Code offers "paste only if empty", so a key pressed after the last check can still mix.
 
+### What the input line shows after a paste
+
+Run on 2026-12-29 in a window of its own, with a separate Claude Code config folder and no access to the API, so the texts that were sent are known from the screen only. The pane was 82 columns wide, or 40 with a second pane.
+
+| Pasted | Screen before Return | After Return |
+|---|---|---|
+| `/probe-skill` | Command menu, `❯` at `/probe-skill` | Sent |
+| `/probe-ski`, Return after 0.1 s to 2 s | Command menu, `❯` at `/probe-skill` | **`/probe-skill` was sent** |
+| `/inner` (the command is `/ns:inner`) | `❯` at `/ns:inner` | **`/ns:inner` was sent** |
+| `/reset` | `❯` at `/clear (reset)` | Not pressed |
+| `/nosuchcommand`; `/tmp` | `No commands match "/tmp"` | "Unknown command"; `/tmp` was sent |
+| `/probe-ski apple`, also with a newline instead of the space | No menu | "Unknown command" |
+| `/tmp/x.txt`, `/tmp/` | No menu | Sent |
+| `see /probe-ski`, `Reply @READ` (fullscreen) | A list without `❯` | Sent |
+
+- The menu is directly above the input box in fullscreen (`"tui": "fullscreen"`, and the default here), and directly below it in the classic renderer. The selected entry starts with two spaces and `❯`. A long name is cut at its start: `…idth-check-of-the-menu-column`.
+- A line holds up to four characters less than the lower rule. Claude Code breaks it at a space, which is not shown, and inside a word only if the word is longer than a line.
+- Behind the text there can be spaces that nobody typed.
+- The marker is `[Pasted text #N]` for one line, `[Pasted text #N +1 line]` for two and `[Pasted text #N +M lines]` for more. The limit of 800 counts UTF-16 units: 400 emoji are shown, 401 are collapsed.
+- **Conclusion:** Return is safe after a command name only if the menu selects the same name or says that nothing matches.
+- **Limit:** in fullscreen, a text of more than 11 lines on the screen (pane of 31 lines) is shown only in part, below `─── ↑ 13 more ───`. The hub does not find the input box then, and presses no Return.
+- After a draft was deleted, a space stayed behind `❯` and the no-break space, so the rule for the empty input line says "not empty". After an API error the line shows "Send a message to try again", with the same result.
+
 ### Under a page overlay
 
 - Ran: `session overlay open --pane left --url http://127.0.0.1:PORT/ --chromeless --js`, then paste and Return with the pane's id.
@@ -320,4 +343,5 @@ Agents started in **auto mode** on this machine, where the classifier decides mo
 
 - `internal/hook/testdata/*.json`: real hook inputs. `claude_log.jsonl`: Claude log lines for a typed prompt that starts with a literal tag, an answer, a long paste, a prompt typed while Claude works, a wake, `additionalContext` deliveries and an interrupt.
 - `internal/agterm/testdata/*.json`: replies of `tree`, `window list`, `session new` and `session restart`.
+- `internal/agterm/testdata/screen_*.txt`: screens after a paste, in both renderers. Only the folder in the header was replaced.
 - Ids, home folder and temporary paths were replaced. Nothing else was changed, except that sessions of other checks were left out of `tree.json`, and windows other than the probe's were left out of `window_list.json`, apart from one closed window that was renamed.

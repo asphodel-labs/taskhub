@@ -26,7 +26,11 @@ func startingRun(t *testing.T, s *Store, taskID int64) Caller {
 	if err := s.SetRunSession(ctx, r.ID, "session", c.PaneID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.LaunchRun(ctx, r.ID, c.PaneID, 42); err != nil {
+	root, err := getMeta(ctx, s.db, metaRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LaunchRun(ctx, r.ID, c.PaneID, root, 42); err != nil {
 		t.Fatal(err)
 	}
 	return c
@@ -81,7 +85,7 @@ func TestRunOfTask(t *testing.T) {
 	if _, err := s.CheckCaller(ctx, c); !errors.Is(err, ErrRunNotActive) {
 		t.Errorf("caller before SessionStart: %v, want ErrRunNotActive", err)
 	}
-	if err := s.LaunchRun(ctx, c.RunID, c.PaneID, 43); !errors.Is(err, ErrLaunched) {
+	if err := s.LaunchRun(ctx, c.RunID, c.PaneID, "/root", 43); !errors.Is(err, ErrLaunched) {
 		t.Errorf("second launch: %v, want ErrLaunched", err)
 	}
 	for range 2 { // SessionStart comes again after a compaction
@@ -136,20 +140,31 @@ func TestOneLiveRun(t *testing.T) {
 	}
 }
 
-func TestLaunchRefusesWrongPane(t *testing.T) {
+func TestLaunchRefusesWrongPaneAndRoot(t *testing.T) {
 	s := newStore(t)
 	ctx := t.Context()
 	r, err := s.StartRun(ctx, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, pane := range []string{"p1", ""} {
+		if err := s.LaunchRun(ctx, r.ID, pane, "/root", 1); !errors.Is(err, ErrWrongPane) {
+			t.Errorf("launch in pane %q before a session is saved: %v, want ErrWrongPane", pane, err)
+		}
+	}
 	if err := s.SetRunSession(ctx, r.ID, "s", "p1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.LaunchRun(ctx, r.ID, "p2", 1); !errors.Is(err, ErrWrongPane) {
+	if err := s.LaunchRun(ctx, r.ID, "p2", "/root", 1); !errors.Is(err, ErrWrongPane) {
 		t.Errorf("launch: %v, want ErrWrongPane", err)
 	}
-	if err := s.LaunchRun(ctx, r.ID, "p1", 1); err != nil {
+	if err := s.LaunchRun(ctx, r.ID, "p1", "/other", 1); !errors.Is(err, ErrMismatch) {
+		t.Errorf("launch with another root: %v, want ErrMismatch", err)
+	}
+	if got := run(t, s, r.ID); got.PID != 0 || got.PaneID != "p1" {
+		t.Errorf("run = %+v, want pane p1 and no pid", got)
+	}
+	if err := s.LaunchRun(ctx, r.ID, "p1", "/root", 1); err != nil {
 		t.Errorf("a refused launch changed the run: %v", err)
 	}
 	if err := s.BindRun(ctx, Caller{RunID: r.ID, PaneID: "p2", ConversationID: "c"}, ""); !errors.Is(err, ErrWrongPane) {
@@ -203,7 +218,7 @@ func TestLateAndForeignEvents(t *testing.T) {
 	}
 	for name, err := range map[string]error{
 		"session": s.SetRunSession(ctx, old.RunID, "s", "p"),
-		"launch":  s.LaunchRun(ctx, old.RunID, old.PaneID, 1),
+		"launch":  s.LaunchRun(ctx, old.RunID, old.PaneID, "/root", 1),
 		"log":     s.RecordLog(ctx, old.RunID, LogRead{Offset: 9}),
 		"end":     s.EndRun(ctx, old.RunID, "again", LogRead{}),
 	} {

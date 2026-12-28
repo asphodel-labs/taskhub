@@ -1,0 +1,153 @@
+// Package prompts holds the texts that taskhub gives to its agents.
+package prompts
+
+import (
+	_ "embed"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode/utf16"
+
+	"github.com/asphodel-labs/taskhub/internal/store"
+)
+
+const (
+	// maxContext is the longest additionalContext, in UTF-16 units, that Claude Code gives to the
+	// model whole. See docs/checks.md.
+	maxContext = 10_000
+	// maxActionText is how many characters of a router action's text are repeated.
+	maxActionText = 200
+)
+
+//go:embed agent.md
+var agent string
+
+// CheckBinary refuses a path of taskhub that Command cannot quote. The path is also written inside
+// double quotes, in the line that starts the router.
+func CheckBinary(path string) error {
+	if strings.ContainsAny(path, "'\"$`\\") {
+		return fmt.Errorf("the path of taskhub, %s, must not contain a quote, $, a backtick or a backslash", path)
+	}
+	return nil
+}
+
+// Command returns the taskhub program as an agent must write it in a shell command. The path must
+// have passed CheckBinary.
+func Command(binary string) string {
+	return "'" + binary + "'"
+}
+
+// Agent returns the system prompt of a task's agent.
+func Agent(binary string) string {
+	return strings.ReplaceAll(agent, "{{taskhub}}", Command(binary))
+}
+
+// Facts returns the text that "hook prompt" adds to a user's text, or "" if there is nothing to
+// say. It always fits into the limit of Claude Code: a list that is too long is cut. The rest is
+// short: the router's note has at most 2,000 characters.
+func Facts(f store.PromptFacts, binary string) string {
+	if f.Run.TaskID == 0 {
+		return routerFacts(f)
+	}
+	return taskFacts(f, binary)
+}
+
+func routerFacts(f store.PromptFacts) string {
+	head := fmt.Sprintf("taskhub: the prompt above is message %d, written by the user.", f.Message.ID)
+	if n := len(f.Message.Images); n > 0 {
+		head += fmt.Sprintf(" It has %s.", count(n, "image"))
+	}
+	if len(f.Actions) == 0 {
+		return head
+	}
+	var lines []string
+	for _, a := range f.Actions {
+		line := "- " + a.Action
+		if a.Target != "" {
+			line += " " + a.Target
+		}
+		if a.Text != "" {
+			line += fmt.Sprintf(" %q", shorten(a.Text, maxActionText))
+		}
+		lines = append(lines, line+", result: "+shorten(a.Result, maxActionText))
+	}
+	return withList(head+"\n\nAlready done for this message:", lines, maxContext, "")
+}
+
+func taskFacts(f store.PromptFacts, binary string) string {
+	var parts []string
+	if f.Continued {
+		parts = append(parts, fmt.Sprintf("taskhub: an earlier session has worked on this task (#%d). "+
+			"Run `%s history` first to read its conversation.", f.Run.TaskID, Command(binary)))
+	}
+	if f.Note != "" {
+		parts = append(parts, "Note from the taskhub router (an agent, not the user): "+f.Note)
+	}
+	reserved := 0 // for the end of the list of tasks
+	if n := len(f.Others); n > 0 {
+		parts = append(parts, "taskhub: other tasks that are running now:")
+		reserved = units(leftOut(n, ""))
+	}
+	if n := len(f.Message.Images); n > 0 {
+		var paths []string
+		for _, image := range f.Message.Images {
+			paths = append(paths, "- "+image.Path)
+		}
+		for _, part := range parts {
+			reserved += units("\n\n" + part)
+		}
+		images := withList(fmt.Sprintf("taskhub: the user added %s to the prompt above:", count(n, "image")), paths,
+			maxContext-reserved, fmt.Sprintf(": run `%s history` to read their paths", Command(binary)))
+		parts = slices.Insert(parts, 0, images)
+	}
+	var lines []string
+	for _, t := range f.Others {
+		line := fmt.Sprintf("- #%d %q in %s", t.ID, t.Title, t.ProjectPath)
+		if t.Stage != "" {
+			line += ", " + t.Stage
+		}
+		lines = append(lines, line)
+	}
+	return withList(strings.Join(parts, "\n\n"), lines, maxContext, "")
+}
+
+// withList adds as many lines as fit into limit, and says how many are left out. hint ends that
+// last line.
+func withList(head string, lines []string, limit int, hint string) string {
+	text := head
+	for i, line := range lines {
+		next := text + "\n" + line
+		rest := ""
+		if left := len(lines) - i - 1; left > 0 {
+			rest = leftOut(left, hint)
+		}
+		if units(next+rest) > limit {
+			return text + leftOut(len(lines)-i, hint)
+		}
+		text = next
+	}
+	return text
+}
+
+func leftOut(n int, hint string) string {
+	return fmt.Sprintf("\n- and %d more", n) + hint
+}
+
+// units is the length of a text in UTF-16 units, as Claude Code counts it.
+func units(text string) int {
+	return len(utf16.Encode([]rune(text)))
+}
+
+func shorten(text string, limit int) string {
+	if runes := []rune(text); len(runes) > limit {
+		return string(runes[:limit]) + "…"
+	}
+	return text
+}
+
+func count(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}

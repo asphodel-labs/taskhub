@@ -17,7 +17,7 @@ command = ["claude", "--model", "opus", "--effort", "low"]
 command = ["claude"]
 # second = ["codex", "--no-daemon"]   # optional right pane
 
-[hubs.work.env]            # extra environment for this hub's sessions
+[hubs.work.env]            # extra environment for this hub's sessions; not HOME, TASKHUB_* or AGTERM_*
 # GH_CONFIG_DIR = "~/.config/gh-work"
 
 # Optional, only to override what the scan finds.

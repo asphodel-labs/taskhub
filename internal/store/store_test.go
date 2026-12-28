@@ -27,7 +27,17 @@ func open(t *testing.T, dir string) *Store {
 
 func newStore(t *testing.T) *Store {
 	t.Helper()
-	return open(t, t.TempDir())
+	return openBound(t, t.TempDir())
+}
+
+// openBound returns a database that is bound to the root /root and the window w1.
+func openBound(t *testing.T, dir string) *Store {
+	t.Helper()
+	s := open(t, dir)
+	if err := s.Bind(t.Context(), "/root", "w1"); err != nil {
+		t.Fatal(err)
+	}
+	return s
 }
 
 func mustExec(t *testing.T, s *Store, query string) {
@@ -158,7 +168,7 @@ func TestOpenRefusesFileThatIsNoDatabase(t *testing.T) {
 }
 
 func TestBind(t *testing.T) {
-	s := newStore(t)
+	s := open(t, t.TempDir())
 	ctx := t.Context()
 	for range 2 { // the first call saves, the second compares
 		if err := s.Bind(ctx, "/root", "w1"); err != nil {
@@ -183,9 +193,6 @@ func TestRebind(t *testing.T) {
 		t.Run(state, func(t *testing.T) {
 			s := newStore(t)
 			ctx := t.Context()
-			if err := s.Bind(ctx, "/root", "w1"); err != nil {
-				t.Fatal(err)
-			}
 			seed(t, s)
 			mustExec(t, s, `UPDATE tasks SET state = '`+state+`'`)
 
@@ -250,9 +257,6 @@ func TestRefusedRebindKeepsRuns(t *testing.T) {
 func TestRebindRefusedWhileResendWaits(t *testing.T) {
 	s := newStore(t)
 	ctx := t.Context()
-	if err := s.Bind(ctx, "/root", "w1"); err != nil {
-		t.Fatal(err)
-	}
 	c, d := finishedResend(t, s)
 	if err := s.Rebind(ctx, "/other", "w2"); !errors.Is(err, ErrOpenTasks) {
 		t.Fatalf("Rebind = %v, want ErrOpenTasks", err)

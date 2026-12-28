@@ -20,8 +20,10 @@ type Session struct {
 	Name   string `json:"name"`
 	Cwd    string `json:"cwd"`
 	Parent string `json:"parent"` // the parent's id; empty if this is not a companion
-	Active bool   `json:"active"` // selected in its window
-	Status string `json:"status"` // active, completed or blocked; empty when idle
+	// RemoteHost is the host that an attached session runs on; empty for a local session.
+	RemoteHost string `json:"remoteHost"`
+	Active     bool   `json:"active"` // selected in its window
+	Status     string `json:"status"` // active, completed or blocked; empty when idle
 	// ActivePanes are the kinds of the panes whose agent reports that it works.
 	ActivePanes []string `json:"activePanes"`
 	// LastSelectedAt is in Unix milliseconds; 0 means that the session was never selected.

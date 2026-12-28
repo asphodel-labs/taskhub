@@ -36,6 +36,11 @@ func newSession(t *testing.T) session {
 
 func startingSession(t *testing.T, task bool, pid int) session {
 	t.Helper()
+	return startingSessionIn(t, "/root", task, pid)
+}
+
+func startingSessionIn(t *testing.T, root string, task bool, pid int) session {
+	t.Helper()
 	ctx := t.Context()
 	s := session{t: t, dir: t.TempDir()}
 	var err error
@@ -43,16 +48,16 @@ func startingSession(t *testing.T, task bool, pid int) session {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.store.Close() })
-	s.must(s.store.Bind(ctx, "/root", "w1"))
+	s.must(s.store.Bind(ctx, root, "w1"))
 	if task {
-		s.taskID, err = s.store.CreateTask(ctx, "Fix it", "/root/backend")
+		s.taskID, err = s.store.CreateTask(ctx, "Fix it", root+"/backend")
 		s.must(err)
 	}
 	run, err := s.store.StartRun(ctx, s.taskID)
 	s.must(err)
 	s.caller = store.Caller{RunID: run.ID, PaneID: "pane-1", ConversationID: "conv-1"}
 	s.must(s.store.SetRunSession(ctx, run.ID, "session-1", s.caller.PaneID))
-	s.must(s.store.LaunchRun(ctx, run.ID, s.caller.PaneID, "/root", pid))
+	s.must(s.store.LaunchRun(ctx, run.ID, s.caller.PaneID, root, pid))
 	return s
 }
 
@@ -63,8 +68,9 @@ func (s session) must(err error) {
 	}
 }
 
-// input returns a saved hook input as this session would send it. An empty value removes a field.
-func (s session) input(fixture string, changes ...string) string {
+// input returns a saved hook input as this session would send it, with pairs of a field and its new
+// value.
+func (s session) input(fixture string, changes ...any) string {
 	s.t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", fixture))
 	s.must(err)
@@ -72,7 +78,7 @@ func (s session) input(fixture string, changes ...string) string {
 	s.must(json.Unmarshal(data, &in))
 	in["session_id"] = s.caller.ConversationID
 	for i := 0; i < len(changes); i += 2 {
-		in[changes[i]] = changes[i+1]
+		in[changes[i].(string)] = changes[i+1]
 	}
 	data, err = json.Marshal(in)
 	s.must(err)
@@ -114,7 +120,7 @@ func (s session) run() store.Run {
 
 func (s session) busy() {
 	s.t.Helper()
-	_, err := s.store.StartTurn(s.t.Context(), s.caller, "typed")
+	_, err := s.store.StartTurn(s.t.Context(), s.caller, "typed", "p1")
 	s.must(err)
 }
 
@@ -224,9 +230,57 @@ func TestStartInOtherPane(t *testing.T) {
 	}
 }
 
+func TestIncompleteInput(t *testing.T) {
+	starting := func(t *testing.T) session { return startingSession(t, true, os.Getpid()) }
+	busy := func(t *testing.T) session { s := newSession(t); s.busy(); return s }
+	const start, clear = "session_start_startup.json", "session_start_clear.json"
+	for _, tt := range []struct {
+		name          string
+		session       func(*testing.T) session
+		hook, fixture string
+		missing, want string
+	}{
+		{"starting, no id", starting, "start", start, "session_id", "no session_id"},
+		{"starting, no event", starting, "start", start, "hook_event_name", "no hook_event_name"},
+		{"starting, no log", starting, "start", start, "transcript_path", "log is missing"},
+		{"starting, clear without id", starting, "start", clear, "session_id", "no session_id"},
+		{"active, no id", busy, "start", start, "session_id", "no session_id"},
+		{"active, no event", busy, "start", start, "hook_event_name", "no hook_event_name"},
+		{"active, clear without id", busy, "start", clear, "session_id", "no session_id"},
+		{"prompt", newSession, "prompt", "user_prompt_submit.json", "session_id", "no session_id"},
+		{"stop", busy, "stop", "stop.json", "hook_event_name", "no hook_event_name"},
+		{"interrupt", busy, "interrupt", "interrupt.json", "session_id", "no session_id"},
+		{"permission", busy, "permission", "permission_request.json", "session_id", "no session_id"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := tt.session(t)
+			before := s.run()
+			code, stdout, stderr := s.hook(tt.hook, s.input(tt.fixture, tt.missing, ""))
+			if code != 0 || stdout != "" || !strings.Contains(stderr, tt.want) {
+				t.Errorf("code = %d, stdout = %q, stderr = %q, want 0 and %q", code, stdout, stderr, tt.want)
+			}
+			s.wantLog(tt.want)
+			if got := s.run(); got != before {
+				t.Errorf("run = %+v, want %+v", got, before)
+			}
+		})
+	}
+}
+
+func TestSubagentStopWithoutAgent(t *testing.T) {
+	s := newSession(t)
+	s.busy()
+	id, err := s.store.OpenQuestion(t.Context(), s.caller, store.Question{Source: store.SourcePermission, Options: []string{"Yes", "No"}})
+	s.must(err)
+	if code, _, stderr := s.hook("stop", s.input("stop.json", "hook_event_name", "SubagentStop")); code != 0 || !strings.Contains(stderr, "no agent_id") {
+		t.Errorf("code = %d, stderr = %q, want 0 and the missing field", code, stderr)
+	}
+	s.wantQuestion(id, store.QuestionOpen) // it is the main agent's
+}
+
 func TestForeignSessionDoesNothing(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "missing")
-	for _, name := range []string{"start", "wait", "tool", "nope"} {
+	for _, name := range []string{"start", "wait", "tool", "prompt", "stop", "interrupt", "permission", "nope"} {
 		var out bytes.Buffer
 		code := Run(t.Context(), name, Env{Hub: "work", DataDir: dir, Stdin: strings.NewReader("{"), Stdout: &out, Stderr: &out})
 		if code != 0 || out.Len() > 0 {
@@ -251,9 +305,9 @@ func TestFailureIsLogged(t *testing.T) {
 
 func TestMissingDatabase(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "work")
-	for _, name := range []string{"start", "wait", "tool"} {
+	for _, name := range []string{"start", "wait", "tool", "prompt", "stop", "interrupt", "permission"} {
 		var stdout, stderr bytes.Buffer
-		code := Run(t.Context(), name, Env{Hub: "work", DataDir: dir, RunID: "r", Stdin: strings.NewReader("{}"), Stdout: &stdout, Stderr: &stderr})
+		code := Run(t.Context(), name, Env{Hub: "work", DataDir: dir, RunID: "r", Stdin: strings.NewReader(`{"hook_event_name":"Stop","session_id":"c"}`), Stdout: &stdout, Stderr: &stderr})
 		if code != 0 || stdout.Len() > 0 || !strings.Contains(stderr.String(), "find the hub's database") {
 			t.Errorf("hook %s: code = %d, stdout = %q, stderr = %q", name, code, stdout.String(), stderr.String())
 		}

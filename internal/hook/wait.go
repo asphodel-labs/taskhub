@@ -23,14 +23,18 @@ func (c call) wait(ctx context.Context) (code int, err error) {
 	if c.in.AgentID != "" { // the main agent's own events start a waiter
 		return 0, nil
 	}
-	err = c.store.StartWaiter(ctx, c.caller, os.Getpid(), alive)
+	this, err := store.ThisProcess()
+	if err != nil {
+		return 0, err
+	}
+	err = c.store.StartWaiter(ctx, c.caller, this)
 	if notMine(err) || errors.Is(err, store.ErrWaiter) {
 		return 0, nil
 	}
 	if err != nil {
 		return 0, err
 	}
-	defer func() { err = errors.Join(err, c.store.StopWaiter(ctx, c.RunID, os.Getpid())) }()
+	defer func() { err = errors.Join(err, c.store.StopWaiter(ctx, c.RunID, this)) }()
 
 	d, err := c.nextWake(ctx)
 	if err != nil || d.ID == 0 {

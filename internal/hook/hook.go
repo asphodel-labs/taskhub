@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/asphodel-labs/taskhub/internal/store"
@@ -29,7 +31,7 @@ type Env struct {
 	Stdin   io.Reader
 	Stdout  io.Writer
 	Stderr  io.Writer
-	Poll    time.Duration // how often "hook wait" looks for a text
+	Poll    time.Duration // how often a hook looks for a text or an answer
 }
 
 // input holds the fields of Claude Code's hook input that the handlers use.
@@ -39,6 +41,31 @@ type input struct {
 	TranscriptPath string `json:"transcript_path"`
 	Source         string `json:"source"`   // of SessionStart
 	AgentID        string `json:"agent_id"` // set in a subagent
+	PromptID       string `json:"prompt_id"`
+	Prompt         string `json:"prompt"`
+
+	LastWords   string            `json:"last_assistant_message"`
+	Background  []json.RawMessage `json:"background_tasks"`
+	Tool        string            `json:"tool_name"`
+	ToolInput   json.RawMessage   `json:"tool_input"`
+	Suggestions []json.RawMessage `json:"permission_suggestions"`
+}
+
+// check refuses an input that does not say what happened in which conversation or subagent. Without
+// that, the event would look like one of another conversation or of the main agent.
+func (in input) check() error {
+	var missing string
+	switch {
+	case in.Event == "":
+		missing = "hook_event_name"
+	case in.SessionID == "":
+		missing = "session_id"
+	case in.Event == "SubagentStop" && in.AgentID == "":
+		missing = "agent_id"
+	default:
+		return nil
+	}
+	return fmt.Errorf("the hook input has no %s", missing)
 }
 
 // call is one run of a hook.
@@ -51,9 +78,13 @@ type call struct {
 }
 
 var handlers = map[string]func(call, context.Context) (int, error){
-	"start": call.start,
-	"wait":  call.wait,
-	"tool":  call.tool,
+	"start":      call.start,
+	"wait":       call.wait,
+	"tool":       call.tool,
+	"prompt":     call.prompt,
+	"stop":       call.stop,
+	"interrupt":  call.stop,
+	"permission": call.permission,
 }
 
 // Run handles one hook and returns the exit code: 2 if "hook wait" wakes Claude, otherwise 0. After
@@ -63,6 +94,8 @@ func Run(ctx context.Context, name string, env Env) int {
 	if env.RunID == "" {
 		return 0
 	}
+	// By default a write to a closed stdout or stderr kills the process. Ignored, it returns an error.
+	signal.Ignore(syscall.SIGPIPE)
 	c := call{Env: env, name: name}
 	code, err := c.handle(ctx)
 	if err != nil {
@@ -78,6 +111,9 @@ func (c call) handle(ctx context.Context) (code int, err error) {
 	}
 	if err := json.NewDecoder(c.Stdin).Decode(&c.in); err != nil {
 		return 0, fmt.Errorf("read the hook input: %w", err)
+	}
+	if err := c.in.check(); err != nil {
+		return 0, err
 	}
 	c.caller = store.Caller{RunID: c.RunID, PaneID: c.PaneID, ConversationID: c.in.SessionID}
 	if c.store, err = store.OpenExisting(ctx, c.DataDir, c.Hub); err != nil {

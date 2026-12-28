@@ -11,17 +11,18 @@ import (
 var ErrWaiter = errors.New("the run already has a waiter")
 
 // StartWaiter saves the process that waits for texts for the caller's run. It returns ErrWaiter if
-// another waiter is saved and alive says that it still runs.
-func (s *Store) StartWaiter(ctx context.Context, c Caller, pid int, alive func(pid int) bool) error {
+// another waiter is saved and still runs.
+func (s *Store) StartWaiter(ctx context.Context, c Caller, p Process) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		run, err := waiterRun(ctx, tx, c)
 		if err != nil {
 			return err
 		}
-		if run.WaiterPID != 0 && run.WaiterPID != pid && alive(run.WaiterPID) {
+		if run.Waiter != p && run.Waiter.Running() {
 			return fmt.Errorf("run %s: %w", run.ID, ErrWaiter)
 		}
-		_, err = change(ctx, tx, "save waiter", `UPDATE runs SET waiter_pid = ? WHERE id = ?`, pid, run.ID)
+		_, err = change(ctx, tx, "save waiter", `UPDATE runs SET waiter_pid = ?, waiter_started = ? WHERE id = ?`,
+			p.PID, p.StartedAt, run.ID)
 		return err
 	})
 }
@@ -33,10 +34,11 @@ func (s *Store) WaiterRun(ctx context.Context, c Caller) (Run, error) {
 }
 
 // StopWaiter forgets the waiter of a run, unless another one has taken its place.
-func (s *Store) StopWaiter(ctx context.Context, runID string, pid int) error {
+func (s *Store) StopWaiter(ctx context.Context, runID string, p Process) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		_, err := change(ctx, tx, "remove waiter",
-			`UPDATE runs SET waiter_pid = NULL WHERE id = ? AND waiter_pid = ?`, runID, pid)
+			`UPDATE runs SET waiter_pid = NULL, waiter_started = NULL WHERE id = ? AND waiter_pid = ? AND waiter_started = ?`,
+			runID, p.PID, p.StartedAt)
 		return err
 	})
 }

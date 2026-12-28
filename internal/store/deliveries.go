@@ -55,9 +55,9 @@ var (
 	ErrPhase = errors.New("the paste cannot continue")
 	// ErrNotUncertain means that the user decided about an attempt that is no longer uncertain.
 	ErrNotUncertain = errors.New("this attempt to send the message is already settled")
-	// ErrResend means that an answer, an approval or a request of the router may not be sent again,
-	// because its run ended.
-	ErrResend = errors.New("the session this was meant for has ended")
+	// ErrStale means that an answer, an approval or a request of the router was meant for a run or a
+	// question that is over.
+	ErrStale = errors.New("this text may no longer be sent")
 	// ErrResending means that Resend has already given the text to the task's next session.
 	ErrResending = errors.New("this text already waits for a new session")
 )
@@ -108,9 +108,11 @@ func (s *Store) ClaimTool(ctx context.Context, c Caller, compose Compose) (Deliv
 }
 
 // AdvancePaste saves the next phase of an open paste. For PhaseReturnPending it checks the run,
-// the turn and the questions again.
+// the turn and the questions again. If the text is no longer wanted, it returns ErrStale and the
+// paste becomes uncertain, because the text is in the input line.
 func (s *Store) AdvancePaste(ctx context.Context, deliveryID int64, to Phase) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
+	var refused error // must not undo that the paste became uncertain
+	err := s.write(ctx, func(tx *sql.Tx) error {
 		d, err := scanDelivery(tx.QueryRowContext(ctx, selectDelivery+` WHERE id = ?`, deliveryID))
 		if err != nil {
 			return err
@@ -123,10 +125,23 @@ func (s *Store) AdvancePaste(ctx context.Context, deliveryID int64, to Phase) er
 			if _, err := pasteRun(ctx, tx, d.RunID); err != nil {
 				return err
 			}
+			m, err := getMessage(ctx, tx, d.MessageID)
+			if err != nil {
+				return err
+			}
+			reason, err := stale(ctx, tx, m)
+			if err != nil {
+				return err
+			}
+			if reason != "" {
+				refused = fmt.Errorf("message %d: %w: %s", m.ID, ErrStale, reason)
+				return setDelivery(ctx, tx, d, DeliveryUncertain, MessageUncertain)
+			}
 		}
 		_, err = change(ctx, tx, "save phase", `UPDATE deliveries SET phase = ? WHERE id = ?`, to, d.ID)
 		return err
 	})
+	return errors.Join(err, refused)
 }
 
 // Unresolved returns the open or uncertain delivery of a run. Its ID is 0 if there is none.
@@ -159,25 +174,28 @@ func (s *Store) Resend(ctx context.Context, messageID, deliveryID int64) error {
 		if err != nil {
 			return err
 		}
-		if m.IdleOnly || m.QuestionID != 0 {
-			if _, err := runIn(ctx, tx, m.RunID, RunStarting, RunActive); errors.Is(err, ErrRunNotActive) {
-				return fmt.Errorf("message %d: %w", messageID, ErrResend)
-			} else if err != nil {
-				return err
-			}
+		reason, err := stale(ctx, tx, m)
+		if err != nil {
+			return err
 		}
+		if reason != "" {
+			return fmt.Errorf("message %d: %w: %s", messageID, ErrStale, reason)
+		}
+		reopened := false
 		if m.Author == AuthorUser && m.Recipient == ToTask {
 			live, err := liveRunOf(ctx, tx, m.TaskID)
 			if err != nil {
 				return err
 			}
 			if live.ID == "" {
-				if err := reopenClosed(ctx, tx, m.TaskID); err != nil {
+				if reopened, err = reopenClosed(ctx, tx, m.TaskID); err != nil {
 					return err
 				}
 			}
 		}
-		_, err = change(ctx, tx, "resend message", `UPDATE messages SET resend = 1 WHERE id = ?`, messageID)
+		// a second click must not forget that the first one reopened the task
+		_, err = change(ctx, tx, "resend message",
+			`UPDATE messages SET resend = 1, reopened = max(reopened, ?) WHERE id = ?`, reopened, messageID)
 		return err
 	})
 }
@@ -191,7 +209,7 @@ func (s *Store) Arrived(ctx context.Context, messageID, deliveryID int64) error 
 		if err != nil {
 			return err
 		}
-		waits, err := waitsForNewSession(ctx, tx, d)
+		waits, err := waitsForNewSession(ctx, tx, messageID)
 		if err != nil {
 			return err
 		}
@@ -202,52 +220,48 @@ func (s *Store) Arrived(ctx context.Context, messageID, deliveryID int64) error 
 	})
 }
 
-// waitsForNewSession says whether the user's text is to be sent again to an open task, after the
-// run that it was sent to has ended.
-func waitsForNewSession(ctx context.Context, tx *sql.Tx, d Delivery) (bool, error) {
-	m, err := getMessage(ctx, tx, d.MessageID)
-	if err != nil || !m.Resend || m.Author != AuthorUser || m.Recipient != ToTask {
-		return false, err
-	}
-	run, err := getRun(ctx, tx, d.RunID)
-	if err != nil || run.State != RunEnded {
-		return false, err
-	}
-	task, err := getTask(ctx, tx, m.TaskID)
+// waitsForNewSession says whether Resend of the message has reopened its task, and a new session has
+// not taken the text yet.
+func waitsForNewSession(ctx context.Context, tx *sql.Tx, messageID int64) (waits bool, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM messages JOIN tasks ON tasks.id = messages.task_id
+		WHERE messages.id = ? AND messages.reopened = 1 AND tasks.state IN ('new', 'opening', 'running'))`, messageID).Scan(&waits)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("read message %d: %w", messageID, err)
 	}
-	switch task.State {
-	case TaskNew, TaskOpening, TaskRunning:
-		return true, nil
-	}
-	return false, nil
+	return waits, nil
 }
 
 // claim takes the first message of the run that check returns, in one write transaction.
 func (s *Store) claim(ctx context.Context, way Way, compose Compose, check func(*sql.Tx) (Run, error)) (d Delivery, err error) {
+	var nothing error // must not undo that texts were stopped
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		run, err := check(tx)
 		if err != nil {
 			return err
 		}
 		m, err := firstMessage(ctx, tx, run)
+		if errors.Is(err, ErrNoMessage) || errors.Is(err, ErrUnresolved) {
+			nothing = err
+			return nil
+		}
 		if err != nil {
 			return err
 		}
 		if !m.canGo(way) {
-			return ErrNoMessage
+			nothing = ErrNoMessage
+			return nil
 		}
 		text, receipt := m.Body, ""
 		if compose != nil {
 			receipt = rand.Text()
 			var ok bool
 			if text, ok = compose(m, receipt); !ok {
-				return ErrNoMessage
+				nothing = ErrNoMessage
+				return nil
 			}
 		}
 		if m.Resend && m.Author == AuthorUser && m.Recipient == ToTask {
-			if err := reopenClosed(ctx, tx, m.TaskID); err != nil {
+			if _, err := reopenClosed(ctx, tx, m.TaskID); err != nil {
 				return err
 			}
 		}
@@ -260,7 +274,7 @@ func (s *Store) claim(ctx context.Context, way Way, compose Compose, check func(
 			return err
 		}
 		if _, err := change(ctx, tx, "take message",
-			`UPDATE messages SET state = 'sending', run_id = ?, resend = 0, handled = '' WHERE id = ?`, run.ID, m.ID); err != nil {
+			`UPDATE messages SET state = 'sending', run_id = ?, resend = 0, reopened = 0, handled = '' WHERE id = ?`, run.ID, m.ID); err != nil {
 			return err
 		}
 		d, err = scanDelivery(tx.QueryRowContext(ctx,
@@ -268,7 +282,7 @@ func (s *Store) claim(ctx context.Context, way Way, compose Compose, check func(
 			RETURNING `+deliveryColumns, m.ID, run.ID, way, phase, text, receipt, nowMS()))
 		return err
 	})
-	if err != nil {
+	if err = errors.Join(err, nothing); err != nil {
 		return Delivery{}, err
 	}
 	return d, nil
@@ -286,9 +300,31 @@ func (m Message) canGo(way Way) bool {
 	}
 }
 
-// firstMessage returns the only message that may be sent to the run now: its uncertain one after
-// Resend, otherwise the oldest that waits.
+// firstMessage returns the only message that may be sent to the run now. It stops the stale ones
+// before it.
 func firstMessage(ctx context.Context, tx *sql.Tx, run Run) (Message, error) {
+	for {
+		m, err := nextMessage(ctx, tx, run)
+		if err != nil {
+			return Message{}, err
+		}
+		reason, err := stale(ctx, tx, m)
+		if err != nil || reason == "" {
+			return m, err
+		}
+		if m.State == MessageQueued {
+			_, err = change(ctx, tx, "stop message", `UPDATE messages SET state = 'unsent', reason = ? WHERE id = ?`, reason, m.ID)
+		} else {
+			_, err = change(ctx, tx, "stop resend", `UPDATE messages SET resend = 0 WHERE id = ?`, m.ID)
+		}
+		if err != nil {
+			return Message{}, err
+		}
+	}
+}
+
+// nextMessage returns the run's uncertain message after Resend, otherwise the oldest that waits.
+func nextMessage(ctx context.Context, tx *sql.Tx, run Run) (Message, error) {
 	d, err := unresolvedOf(ctx, tx, run.ID)
 	if err != nil {
 		return Message{}, err
@@ -382,7 +418,7 @@ func setDelivery(ctx context.Context, tx *sql.Tx, d Delivery, state DeliveryStat
 	if _, err := change(ctx, tx, "change delivery", `UPDATE deliveries SET state = ? WHERE id = ?`, state, d.ID); err != nil {
 		return err
 	}
-	_, err := change(ctx, tx, "change message", `UPDATE messages SET state = ?, resend = 0 WHERE id = ?`, message, d.MessageID)
+	_, err := change(ctx, tx, "change message", `UPDATE messages SET state = ?, resend = 0, reopened = 0 WHERE id = ?`, message, d.MessageID)
 	return err
 }
 

@@ -169,10 +169,24 @@ func setTaskState(ctx context.Context, tx *sql.Tx, id int64, to TaskState) error
 		case RunActive:
 			to = TaskRunning
 		}
-		_, err = change(ctx, tx, "reopen task",
-			`UPDATE tasks SET state = ?, result = '', result_kind = '', unread = 0, finished_at = NULL WHERE id = ?`, to, id)
+		if _, err := change(ctx, tx, "reopen task",
+			`UPDATE tasks SET state = ?, result = '', result_kind = '', unread = 0, finished_at = NULL WHERE id = ?`, to, id); err != nil {
+			return err
+		}
+		// a text that reopened the task earlier is not the reason this time
+		_, err = change(ctx, tx, "forget earlier reopening", `UPDATE messages SET reopened = 0 WHERE task_id = ? AND reopened = 1`, id)
 		return err
 	case TaskDone, TaskMoved:
+		if err := expireOffers(ctx, tx, id); err != nil {
+			return err
+		}
+		// expired stays when the task is reopened: the approval was for the work before
+		if _, err := change(ctx, tx, "stop answers and approvals", `UPDATE messages SET expired = 1, resend = 0,
+			reason = iif(state = 'queued', ?, reason), state = iif(state = 'queued', 'unsent', state)
+			WHERE recipient = 'task' AND task_id = ? AND idle_only = 1 AND state IN ('queued', 'sending', 'uncertain')`,
+			reasonFinished, id); err != nil {
+			return err
+		}
 		_, err = change(ctx, tx, "finish task", `UPDATE tasks SET state = ?, finished_at = ? WHERE id = ?`, to, nowMS(), id)
 		return err
 	default:
@@ -181,15 +195,16 @@ func setTaskState(ctx context.Context, tx *sql.Tx, id int64, to TaskState) error
 	}
 }
 
-// reopenClosed gives a done, lost or moved task back to the queue of new work.
-func reopenClosed(ctx context.Context, tx *sql.Tx, id int64) error {
+// reopenClosed gives a done, lost or moved task back to the queue of new work. It returns false
+// if the task is open.
+func reopenClosed(ctx context.Context, tx *sql.Tx, id int64) (bool, error) {
 	task, err := getTask(ctx, tx, id)
 	if err != nil {
-		return err
+		return false, err
 	}
 	switch task.State {
 	case TaskDone, TaskLost, TaskMoved:
-		return setTaskState(ctx, tx, id, TaskNew)
+		return true, setTaskState(ctx, tx, id, TaskNew)
 	}
-	return nil
+	return false, nil
 }

@@ -87,6 +87,7 @@ type Message struct {
 	PromptID   string
 	State      MessageState
 	Resend     bool // the user clicked Resend
+	Expired    bool // may no longer be sent, because the task was finished or moved; only with IdleOnly
 	Handled    string
 	Reason     string
 	CreatedAt  int64 // Unix milliseconds
@@ -156,7 +157,7 @@ func (s *Store) SendText(ctx context.Context, taskID int64, text string, images 
 		m := Message{TaskID: taskID, Recipient: ToRouter, Author: AuthorUser, Kind: KindText, Body: text, State: MessageQueued}
 		if taskID != 0 {
 			m.Recipient = ToTask
-			if err := reopenClosed(ctx, tx, taskID); err != nil {
+			if _, err := reopenClosed(ctx, tx, taskID); err != nil {
 				return err
 			}
 			if _, err := change(ctx, tx, "clear draft", `UPDATE tasks SET draft = '' WHERE id = ?`, taskID); err != nil {
@@ -261,10 +262,10 @@ func getMessage(ctx context.Context, q querier, id int64) (Message, error) {
 	var m Message
 	err := q.QueryRowContext(ctx, `SELECT id, coalesce(task_id, 0), recipient, author, kind, body, coalesce(source_id, 0),
 		coalesce(question_id, 0), coalesce(offer_id, 0), idle_only, coalesce(run_id, ''), prompt_id, state, resend,
-		handled, reason, created_at FROM messages WHERE id = ?`, id).
+		expired, handled, reason, created_at FROM messages WHERE id = ?`, id).
 		Scan(&m.ID, &m.TaskID, &m.Recipient, &m.Author, &m.Kind, &m.Body, &m.SourceID,
 			&m.QuestionID, &m.OfferID, &m.IdleOnly, &m.RunID, &m.PromptID, &m.State, &m.Resend,
-			&m.Handled, &m.Reason, &m.CreatedAt)
+			&m.Expired, &m.Handled, &m.Reason, &m.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Message{}, fmt.Errorf("message %d: %w", id, ErrNotFound)
 	}

@@ -2,6 +2,8 @@ package store
 
 import (
 	"errors"
+	"os"
+	"os/exec"
 	"testing"
 )
 
@@ -9,32 +11,41 @@ func TestWaiter(t *testing.T) {
 	s := newStore(t)
 	ctx := t.Context()
 	c := startingRun(t, s, newTask(t, s))
-	alive := func(pid int) bool { return pid == 1 }
-	start := func(pid int) error { return s.StartWaiter(ctx, c, pid, alive) }
+	start := func(p Process) error { return s.StartWaiter(ctx, c, p) }
+	this, err := ThisProcess()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone := exec.Command(os.Args[0], "-test.run=^$")
+	if err := gone.Run(); err != nil {
+		t.Fatal(err)
+	}
+	dead := Process{PID: gone.Process.Pid, StartedAt: this.StartedAt}
+	reused := Process{PID: this.PID, StartedAt: this.StartedAt - 1} // an older process that had our pid
 
-	if err := start(1); err != nil { // the run is not bound yet
+	if err := start(this); err != nil { // the run is not bound yet
 		t.Fatal(err)
 	}
 	bind(t, s, c)
-	if err := start(2); !errors.Is(err, ErrWaiter) {
+	if err := start(dead); !errors.Is(err, ErrWaiter) {
 		t.Errorf("second waiter: %v, want ErrWaiter", err)
 	}
-	if err := start(1); err != nil {
-		t.Errorf("a new waiter with the pid of the old one: %v", err)
+	if err := start(this); err != nil {
+		t.Errorf("the same waiter again: %v", err)
 	}
-	if err := s.StopWaiter(ctx, c.RunID, 1); err != nil {
+	if err := s.StopWaiter(ctx, c.RunID, this); err != nil {
 		t.Fatal(err)
 	}
-	for _, pid := range []int{2, 3} { // 2 is dead when 3 comes
-		if err := start(pid); err != nil {
-			t.Errorf("waiter %d: %v", pid, err)
+	for _, p := range []Process{dead, reused, this} { // each earlier one has ended
+		if err := start(p); err != nil {
+			t.Errorf("waiter %+v: %v", p, err)
 		}
 	}
-	if err := s.StopWaiter(ctx, c.RunID, 2); err != nil {
+	if err := s.StopWaiter(ctx, c.RunID, reused); err != nil {
 		t.Fatal(err)
 	}
-	if got := run(t, s, c.RunID).WaiterPID; got != 3 {
-		t.Errorf("waiter = %d, want 3", got)
+	if got := run(t, s, c.RunID).Waiter; got != this || !got.Running() {
+		t.Errorf("waiter = %+v, want %+v", got, this)
 	}
 }
 
@@ -46,7 +57,7 @@ func TestWaiterRun(t *testing.T) {
 		if _, err := s.WaiterRun(t.Context(), c); !errors.Is(err, want) {
 			t.Errorf("%s: %v, want %v", when, err, want)
 		}
-		if err := s.StartWaiter(t.Context(), c, 1, func(int) bool { return false }); !errors.Is(err, want) {
+		if err := s.StartWaiter(t.Context(), c, Process{}); !errors.Is(err, want) {
 			t.Errorf("start %s: %v, want %v", when, err, want)
 		}
 	}
@@ -61,7 +72,7 @@ func TestWaiterRun(t *testing.T) {
 	check("active, other conversation", otherConversation, ErrWrongConversation)
 	endRunNow(t, s, c.RunID)
 	check("ended", c, ErrRunNotActive)
-	if got := run(t, s, c.RunID).WaiterPID; got != 0 {
-		t.Errorf("waiter of an ended run = %d", got)
+	if got := run(t, s, c.RunID).Waiter; got != (Process{}) {
+		t.Errorf("waiter of an ended run = %+v", got)
 	}
 }

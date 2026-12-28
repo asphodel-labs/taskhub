@@ -1,0 +1,432 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// Source says where a question comes from.
+type Source string
+
+// Sources of a question.
+const (
+	SourceNeed       Source = "need"       // "taskhub need"
+	SourcePermission Source = "permission" // a permission request of Claude Code
+	SourceSilence    Source = "silence"    // the last words of an agent that stopped without a report
+	SourceRouter     Source = "router"     // an "ask" of the router to the agent; all others are for the user
+)
+
+// QuestionState is the state of a question.
+type QuestionState string
+
+// States of a question.
+const (
+	QuestionOpen     QuestionState = "open"
+	QuestionAnswered QuestionState = "answered"
+	QuestionClosed   QuestionState = "closed" // no longer needs an answer
+)
+
+// AnswerNo is the option of a permission question that refuses the request.
+const AnswerNo = "No"
+
+// recommendedMark ends the option that the agent would choose.
+const recommendedMark = "(Recommended)"
+
+const (
+	reasonEnded       = "The session ended before this was sent."
+	reasonFinished    = "The task was finished or moved before this was sent."
+	reasonAnswered    = "The question was already answered."
+	reasonNewQuestion = "The agent asked another question before this was sent."
+	noteAlreadyRun    = "It was already allowed in the terminal."
+)
+
+var (
+	// ErrQuestionClosed means that a question is unknown, was answered already, or was closed.
+	ErrQuestionClosed = errors.New("the question is no longer open")
+	// ErrOption means that a permission question has no such option.
+	ErrOption = errors.New("not an option of this question")
+	// ErrNotForAutopilot means that only the user may answer: nothing is recommended, or the user
+	// holds the question.
+	ErrNotForAutopilot = errors.New("autopilot may not answer this question")
+	// ErrNotSent means that an agent answered a request of the router that it has not received.
+	ErrNotSent = errors.New("this question was not sent to you yet, check its number")
+	// ErrOfferClosed means that an offer is unknown, was sent already, or has expired.
+	ErrOfferClosed = errors.New("the offer is no longer open")
+)
+
+// Question is a question to the user, or of the router to an agent. Times are Unix milliseconds.
+type Question struct {
+	ID          int64
+	TaskID      int64
+	RunID       string
+	Source      Source
+	Text        string
+	Options     []string
+	Recommended *int // position in Options, nil if none is recommended
+	State       QuestionState
+	Answer      string
+	AnsweredBy  Author
+	Held        bool // autopilot must not answer
+	OpenedAt    int64
+	ResolvedAt  int64 // 0 while it is open
+	Permission
+}
+
+// Permission is the part of a question that only a permission request has.
+type Permission struct {
+	Hook Process // waits for the answer
+	Request
+}
+
+// Request names a tool call. Claude Code gives a permission request no id of its own.
+type Request struct {
+	AgentID  string // empty for the main agent
+	PromptID string
+	Tool     string
+	Input    string // JSON with sorted keys
+}
+
+// OpenQuestion stores a question of the caller's run to the user. A need or a silence replaces the
+// task's older one, and offers made before it expire.
+func (s *Store) OpenQuestion(ctx context.Context, c Caller, q Question) (id int64, err error) {
+	options, err := json.Marshal(append([]string{}, q.Options...))
+	if err != nil {
+		return 0, fmt.Errorf("encode options: %w", err)
+	}
+	err = s.write(ctx, func(tx *sql.Tx) error {
+		run, err := callerRun(ctx, tx, c)
+		if err != nil {
+			return err
+		}
+		if q.Source != SourcePermission {
+			if _, err := change(ctx, tx, "close older questions", `UPDATE questions SET state = 'closed', resolved_at = ?
+				WHERE task_id = ? AND source IN ('need', 'silence') AND state = 'open'`, nowMS(), run.TaskID); err != nil {
+				return err
+			}
+			if err := expireOffers(ctx, tx, run.TaskID); err != nil {
+				return err
+			}
+		}
+		err = tx.QueryRowContext(ctx, `INSERT INTO questions
+			(task_id, run_id, source, text, options, recommended, opened_at, hook_pid, hook_started, agent_id, prompt_id, tool, input)
+			VALUES (?, ?, ?, ?, ?, ?, ?, nullif(?, 0), nullif(?, 0), ?, ?, ?, ?) RETURNING id`,
+			run.TaskID, run.ID, q.Source, q.Text, string(options), q.Recommended, nowMS(),
+			q.Hook.PID, q.Hook.StartedAt, q.AgentID, q.PromptID, q.Tool, q.Input).Scan(&id)
+		if err != nil {
+			return fmt.Errorf("save question: %w", err)
+		}
+		return nil
+	})
+	return id, err
+}
+
+// Question returns a question by its number.
+func (s *Store) Question(ctx context.Context, id int64) (Question, error) {
+	return getQuestion(ctx, s.db, id)
+}
+
+// Answer stores the answer of the user or of autopilot. Only the first answer to an open question
+// counts. Offers made for the question expire. The answer to a permission request is only shown: its
+// hook reads it from the question.
+// Every other one waits as a message for the agent.
+func (s *Store) Answer(ctx context.Context, questionID int64, by Author, text string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		q, err := getQuestion(ctx, tx, questionID)
+		if errors.Is(err, ErrNotFound) || err == nil && (q.State != QuestionOpen || q.Source == SourceRouter) {
+			return fmt.Errorf("question %d: %w", questionID, ErrQuestionClosed)
+		}
+		if err != nil {
+			return err
+		}
+		if by == AuthorAutopilot && (q.Recommended == nil || q.Held) {
+			return fmt.Errorf("question %d: %w", questionID, ErrNotForAutopilot)
+		}
+		m := Message{TaskID: q.TaskID, Recipient: ToTask, Author: by, Kind: KindAnswer, QuestionID: q.ID,
+			IdleOnly: true, State: MessageQueued}
+		isOption := slices.Contains(q.Options, text)
+		if q.Source == SourcePermission {
+			if !isOption {
+				return fmt.Errorf("question %d: %w: %q", questionID, ErrOption, text)
+			}
+			m.IdleOnly, m.State = false, MessageShown
+		} else {
+			if isOption {
+				text = strings.TrimSuffix(text, recommendedMark)
+			}
+			if text, err = CleanText(text); err != nil {
+				return err
+			}
+		}
+		m.Body = text
+		if err := saveAnswer(ctx, tx, q.ID, by, text); err != nil {
+			return err
+		}
+		_, err = addMessage(ctx, tx, m)
+		return err
+	})
+}
+
+// saveAnswer answers a question, and expires the offers that would answer it again. It changes
+// nothing if the question is not open.
+func saveAnswer(ctx context.Context, tx *sql.Tx, questionID int64, by Author, text string) error {
+	n, err := change(ctx, tx, "answer question", `UPDATE questions
+		SET state = 'answered', answer = ?, answered_by = ?, resolved_at = ? WHERE id = ? AND state = 'open'`,
+		text, by, nowMS(), questionID)
+	if err != nil || n == 0 {
+		return err
+	}
+	_, err = change(ctx, tx, "expire offers", `UPDATE offers SET state = 'expired' WHERE question_id = ? AND state = 'open'`, questionID)
+	return err
+}
+
+// Hold keeps an open question for the user: autopilot must not answer it.
+func (s *Store) Hold(ctx context.Context, questionID int64) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		n, err := change(ctx, tx, "hold question", `UPDATE questions SET held = 1 WHERE id = ? AND state = 'open'`, questionID)
+		if err == nil && n == 0 {
+			err = fmt.Errorf("question %d: %w", questionID, ErrQuestionClosed)
+		}
+		return err
+	})
+}
+
+// CloseQuestion closes a question that no longer needs an answer. It changes nothing if the
+// question is not open.
+func (s *Store) CloseQuestion(ctx context.Context, questionID int64) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		_, err := change(ctx, tx, "close question",
+			`UPDATE questions SET state = 'closed', resolved_at = ? WHERE id = ? AND state = 'open'`, nowMS(), questionID)
+		return err
+	})
+}
+
+// ToolRan handles the end of a tool call: a permission request for it that is still open was
+// allowed in the terminal. If the request was refused in the hub, that came too late, and the
+// conversation says so. Nobody can tell which of several identical requests at the same time ran,
+// so then nothing changes: they close when their hook or their agent ends.
+func (s *Store) ToolRan(ctx context.Context, c Caller, r Request) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		run, err := callerRun(ctx, tx, c)
+		if err != nil {
+			return err
+		}
+		var count int
+		var id int64
+		var answer string // empty while the request is open
+		// a request that was answered before the next identical one is over
+		err = tx.QueryRowContext(ctx, `WITH same AS (SELECT * FROM questions WHERE run_id = ? AND source = 'permission'
+				AND agent_id = ? AND prompt_id = ? AND tool = ? AND input = ?)
+			SELECT count(*), coalesce(max(id), 0), coalesce(max(answer), '') FROM same WHERE state <> 'closed'
+				AND NOT EXISTS (SELECT 1 FROM same AS later WHERE later.id > same.id AND later.opened_at > same.resolved_at)`,
+			run.ID, r.AgentID, r.PromptID, r.Tool, r.Input).Scan(&count, &id, &answer)
+		if err != nil {
+			return fmt.Errorf("find the permission request: %w", err)
+		}
+		if count != 1 || answer != "" && answer != AnswerNo {
+			return nil
+		}
+		if _, err := change(ctx, tx, "close question",
+			`UPDATE questions SET state = 'closed', resolved_at = coalesce(resolved_at, ?) WHERE id = ?`, nowMS(), id); err != nil {
+			return err
+		}
+		if answer == AnswerNo {
+			_, err = addMessage(ctx, tx, Message{TaskID: run.TaskID, Recipient: ToUser, Author: AuthorSystem, Kind: KindNote,
+				Body: noteAlreadyRun, QuestionID: id, State: MessageShown})
+		}
+		return err
+	})
+}
+
+// EndSubagent handles the end of a subagent: its permission requests need no answer any more.
+func (s *Store) EndSubagent(ctx context.Context, c Caller, agentID string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		run, err := callerRun(ctx, tx, c)
+		if err != nil {
+			return err
+		}
+		return closePermissions(ctx, tx, run.ID, agentID)
+	})
+}
+
+// closePermissions closes the permission requests of one agent of a run. agentID is empty for the
+// main agent.
+func closePermissions(ctx context.Context, tx *sql.Tx, runID, agentID string) error {
+	_, err := change(ctx, tx, "close permission questions", `UPDATE questions SET state = 'closed', resolved_at = ?
+		WHERE run_id = ? AND source = 'permission' AND agent_id = ? AND state = 'open'`, nowMS(), runID, agentID)
+	return err
+}
+
+// Reply stores the agent's answer to a question of the router, and queues it for the router. The
+// answer proves that the agent has read the question. It is refused if the question was never sent.
+func (s *Store) Reply(ctx context.Context, c Caller, questionID int64, text string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		run, err := callerRun(ctx, tx, c)
+		if err != nil {
+			return err
+		}
+		n, err := change(ctx, tx, "answer question", `UPDATE questions
+			SET state = 'answered', answer = ?, answered_by = 'agent', resolved_at = ?
+			WHERE id = ? AND run_id = ? AND source = 'router' AND state = 'open'`, text, nowMS(), questionID, run.ID)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return fmt.Errorf("question %d: %w", questionID, ErrQuestionClosed)
+		}
+		var askID, sourceID int64
+		err = tx.QueryRowContext(ctx, `SELECT id, coalesce(source_id, 0) FROM messages
+			WHERE question_id = ? AND recipient = 'task' AND kind = 'question'`, questionID).Scan(&askID, &sourceID)
+		if err != nil {
+			return fmt.Errorf("find the request of question %d: %w", questionID, err)
+		}
+		d, err := scanDelivery(tx.QueryRowContext(ctx,
+			selectDelivery+` WHERE message_id = ? AND run_id = ? AND state <> 'closed'`, askID, run.ID))
+		if errors.Is(err, ErrNotFound) {
+			return fmt.Errorf("question %d: %w", questionID, ErrNotSent)
+		}
+		if err != nil {
+			return err
+		}
+		// before the proof below: the user's message is not judged while a reply waits
+		if _, err := addMessage(ctx, tx, Message{TaskID: run.TaskID, Recipient: ToRouter, Author: AuthorAgent, Kind: KindText,
+			Body: text, SourceID: sourceID, QuestionID: questionID, State: MessageQueued}); err != nil {
+			return err
+		}
+		if d.State == DeliveryDelivered {
+			return nil
+		}
+		return confirm(ctx, tx, d)
+	})
+}
+
+// AddOffer puts a text that the user can approve with one click under a task with an active run.
+// messageID is the user's message that the text comes from. If a need or a silence of the task is
+// open, the offer is an answer to it.
+func (s *Store) AddOffer(ctx context.Context, taskID, messageID int64, text string) (id int64, err error) {
+	err = s.write(ctx, func(tx *sql.Tx) error {
+		run, err := liveRunOf(ctx, tx, taskID)
+		if err != nil {
+			return err
+		}
+		if run.State != RunActive {
+			return fmt.Errorf("task %d: %w", taskID, ErrRunNotActive)
+		}
+		question, err := newestQuestion(ctx, tx, taskID)
+		if err != nil {
+			return err
+		}
+		err = tx.QueryRowContext(ctx, `INSERT INTO offers (task_id, run_id, question_id, message_id, text)
+			VALUES (?, ?, nullif(?, 0), ?, ?) RETURNING id`, taskID, run.ID, question, messageID, text).Scan(&id)
+		if err != nil {
+			return fmt.Errorf("save offer: %w", err)
+		}
+		return nil
+	})
+	return id, err
+}
+
+// SendOffer handles the user's click on an offer: its text waits for the agent as the user's own.
+// If the question that the offer was made for is still open, this answers it. Only the first click
+// on an open offer counts.
+func (s *Store) SendOffer(ctx context.Context, offerID int64) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		m := Message{Recipient: ToTask, Author: AuthorUser, Kind: KindText, OfferID: offerID, IdleOnly: true, State: MessageQueued}
+		var question int64
+		err := tx.QueryRowContext(ctx, `UPDATE offers SET state = 'sent' WHERE id = ? AND state = 'open'
+			RETURNING task_id, coalesce(question_id, 0), message_id, text`, offerID).Scan(&m.TaskID, &question, &m.SourceID, &m.Body)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("offer %d: %w", offerID, ErrOfferClosed)
+		}
+		if err != nil {
+			return fmt.Errorf("send offer: %w", err)
+		}
+		if m.Body, err = CleanText(m.Body); err != nil {
+			return err
+		}
+		if err := saveAnswer(ctx, tx, question, AuthorUser, m.Body); err != nil {
+			return err
+		}
+		_, err = addMessage(ctx, tx, m)
+		return err
+	})
+}
+
+func expireOffers(ctx context.Context, tx *sql.Tx, taskID int64) error {
+	_, err := change(ctx, tx, "expire offers", `UPDATE offers SET state = 'expired' WHERE task_id = ? AND state = 'open'`, taskID)
+	return err
+}
+
+// newestQuestion returns the number of the task's last question that a text can answer, open or
+// not, or 0. A permission request is answered only by its options.
+func newestQuestion(ctx context.Context, tx *sql.Tx, taskID int64) (id int64, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT coalesce(max(id), 0) FROM questions
+		WHERE task_id = ? AND source IN ('need', 'silence')`, taskID).Scan(&id)
+	if err != nil {
+		return 0, fmt.Errorf("find newest question: %w", err)
+	}
+	return id, nil
+}
+
+// stale says why an answer, a text from an offer or a request of the router may no longer be sent:
+// it was meant for one run and one question, and an answer or approval only for the work before a
+// result. It returns "" for every other text.
+func stale(ctx context.Context, tx *sql.Tx, m Message) (string, error) {
+	if m.Expired {
+		return reasonFinished, nil
+	}
+	if m.Recipient != ToTask || m.QuestionID == 0 && m.OfferID == 0 {
+		return "", nil
+	}
+	var run RunState
+	var source Source
+	var state QuestionState
+	var question int64
+	query, id := `SELECT runs.state, source, questions.state, questions.id
+		FROM questions JOIN runs ON runs.id = run_id WHERE questions.id = ?`, m.QuestionID
+	if m.OfferID != 0 {
+		query, id = `SELECT runs.state, '', '', coalesce(question_id, 0)
+			FROM offers JOIN runs ON runs.id = run_id WHERE offers.id = ?`, m.OfferID
+	}
+	if err := tx.QueryRowContext(ctx, query, id).Scan(&run, &source, &state, &question); err != nil {
+		return "", fmt.Errorf("read what message %d was meant for: %w", m.ID, err)
+	}
+	if run == RunEnded {
+		return reasonEnded, nil
+	}
+	if source == SourceRouter {
+		if state != QuestionOpen {
+			return reasonAnswered, nil
+		}
+		return "", nil
+	}
+	newest, err := newestQuestion(ctx, tx, m.TaskID)
+	if err != nil || newest == question {
+		return "", err
+	}
+	return reasonNewQuestion, nil
+}
+
+func getQuestion(ctx context.Context, q querier, id int64) (Question, error) {
+	var a Question
+	var options string
+	err := q.QueryRowContext(ctx, `SELECT id, task_id, run_id, source, text, options, recommended, state, answer, answered_by,
+		held, opened_at, coalesce(resolved_at, 0), coalesce(hook_pid, 0), coalesce(hook_started, 0), agent_id, prompt_id, tool, input
+		FROM questions WHERE id = ?`, id).
+		Scan(&a.ID, &a.TaskID, &a.RunID, &a.Source, &a.Text, &options, &a.Recommended, &a.State, &a.Answer, &a.AnsweredBy,
+			&a.Held, &a.OpenedAt, &a.ResolvedAt, &a.Hook.PID, &a.Hook.StartedAt, &a.AgentID, &a.PromptID, &a.Tool, &a.Input)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Question{}, fmt.Errorf("question %d: %w", id, ErrNotFound)
+	}
+	if err != nil {
+		return Question{}, fmt.Errorf("read question %d: %w", id, err)
+	}
+	if err := json.Unmarshal([]byte(options), &a.Options); err != nil {
+		return Question{}, fmt.Errorf("read options of question %d: %w", id, err)
+	}
+	return a, nil
+}

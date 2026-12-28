@@ -53,7 +53,7 @@ func bind(t *testing.T, s *Store, c Caller) {
 
 func startTurn(t *testing.T, s *Store, c Caller, prompt string) *Message {
 	t.Helper()
-	m, err := s.StartTurn(t.Context(), c, prompt)
+	m, err := s.StartTurn(t.Context(), c, prompt, "p1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestLateAndForeignEvents(t *testing.T) {
 
 	compose := func(Message, string) (string, bool) { return "x", true }
 	events := map[string]func(Caller) error{
-		"start turn": func(c Caller) error { _, err := s.StartTurn(ctx, c, "x"); return err },
+		"start turn": func(c Caller) error { _, err := s.StartTurn(ctx, c, "x", "p1"); return err },
 		"end turn":   func(c Caller) error { return s.EndTurn(ctx, c, "late", 0) },
 		"command":    func(c Caller) error { _, err := s.CheckCaller(ctx, c); return err },
 		"wake":       func(c Caller) error { _, err := s.ClaimWake(ctx, c, compose); return err },

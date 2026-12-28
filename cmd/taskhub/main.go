@@ -113,8 +113,12 @@ func dispatch(cmds map[string]command, args []string, envHub string, stdout, std
 	if !ok {
 		return fail(exitUsage, "unknown command %q", name)
 	}
+	usageCode := exitUsage
+	if name == "hook" { // Claude Code takes 2 from a hook as a wake or a refusal
+		usageCode = 0
+	}
 	if hub != "" && envHub != "" && hub != envHub {
-		return fail(exitUsage, "--hub is %q but %s is %q", hub, hubEnv, envHub)
+		return fail(usageCode, "--hub is %q but %s is %q", hub, hubEnv, envHub)
 	}
 	if hub == "" {
 		hub = envHub
@@ -135,7 +139,7 @@ func dispatch(cmds map[string]command, args []string, envHub string, stdout, std
 		rest = cmdFlags.Args()
 	}
 	if hub == "" && (cmd.noHub == nil || !cmd.noHub(values)) {
-		return fail(exitUsage, "%s needs a hub: use taskhub --hub NAME %s, or set %s", name, name, hubEnv)
+		return fail(usageCode, "%s needs a hub: use taskhub --hub NAME %s, or set %s", name, name, hubEnv)
 	}
 	if cmd.run == nil {
 		return fail(exitError, "%s is not implemented yet", name)

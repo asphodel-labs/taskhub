@@ -262,3 +262,14 @@ func TestLoadRefusesSharedHubs(t *testing.T) {
 		})
 	}
 }
+
+// The folder that "link/.." names on disk is not the one that is left when it is removed from the text.
+func TestExpandHomeKeepsParent(t *testing.T) {
+	for path, want := range map[string]string{
+		"~": "/home/user", "~/current/../bin": "/home/user/current/../bin", "~other/x": "~other/x", "/a/../b": "/a/../b",
+	} {
+		if got := expandHome(path, "/home/user"); got != want {
+			t.Errorf("expandHome(%q) = %q, want %q", path, got, want)
+		}
+	}
+}

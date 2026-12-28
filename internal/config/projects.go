@@ -82,6 +82,18 @@ func (h Hub) Resolve(path string) (string, error) {
 	return resolved, nil
 }
 
+// Inside returns the absolute path of a directory with symlinks resolved. It is false if the
+// directory is not root or below it, or if that cannot be found out. root must be resolved already.
+func Inside(root, path string) (string, bool) {
+	info, err := os.Stat(root)
+	if err != nil {
+		return "", false
+	}
+	h := Hub{Root: root, rootInfo: info}
+	resolved, err := h.Resolve(path)
+	return resolved, err == nil && filepath.IsAbs(path)
+}
+
 // checkRoot returns an error if another directory is now at the root's path. It
 // could belong to another hub, and Load checked only the first one.
 func (h Hub) checkRoot() error {

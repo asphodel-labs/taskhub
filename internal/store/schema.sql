@@ -46,6 +46,7 @@ CREATE TABLE runs (
     last_words      TEXT    NOT NULL DEFAULT '',
     background      INTEGER NOT NULL DEFAULT 0,         -- background tasks still running when the turn ended
     waiter_pid      INTEGER,
+    waiter_started  INTEGER,                            -- microseconds, tells the waiter from a later process with its pid
     log_path        TEXT    NOT NULL DEFAULT '',
     log_offset      INTEGER NOT NULL DEFAULT 0,
     started_at      INTEGER NOT NULL
@@ -68,6 +69,8 @@ CREATE TABLE messages (
     state       TEXT    NOT NULL
         CHECK (state IN ('shown', 'queued', 'sending', 'delivered', 'uncertain', 'unsent', 'checking')),
     resend      INTEGER NOT NULL DEFAULT 0 CHECK (resend IN (0, 1)),
+    reopened    INTEGER NOT NULL DEFAULT 0 CHECK (reopened IN (0, 1)), -- resend has reopened the task
+    expired     INTEGER NOT NULL DEFAULT 0 CHECK (expired IN (0, 1)), -- idle_only, and the task was finished or moved since
     handled     TEXT    NOT NULL DEFAULT '' CHECK (handled IN ('', 'yes', 'no', 'dismissed')),
     reason      TEXT    NOT NULL DEFAULT '',
     created_at  INTEGER NOT NULL
@@ -109,6 +112,7 @@ CREATE TABLE questions (
     resolved_at INTEGER,                                -- when it was answered or closed
     -- the rest is only for a permission request
     hook_pid    INTEGER,
+    hook_started INTEGER,                               -- as waiter_started
     agent_id    TEXT    NOT NULL DEFAULT '',            -- empty for the main agent
     prompt_id   TEXT    NOT NULL DEFAULT '',
     tool        TEXT    NOT NULL DEFAULT '',
@@ -120,7 +124,7 @@ CREATE TABLE offers (
     id          INTEGER PRIMARY KEY,
     task_id     INTEGER NOT NULL REFERENCES tasks (id),
     run_id      TEXT    NOT NULL REFERENCES runs (id),
-    question_id INTEGER REFERENCES questions (id),      -- the question open at that time
+    question_id INTEGER REFERENCES questions (id),      -- the task's newest need or silence at that time; if it is still open, the offer answers it
     message_id  INTEGER NOT NULL REFERENCES messages (id),
     text        TEXT    NOT NULL,
     state       TEXT    NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'sent', 'dismissed', 'expired'))

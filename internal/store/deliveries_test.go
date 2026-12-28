@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
+	"reflect"
 	"sync"
 	"testing"
 )
@@ -603,7 +605,7 @@ func TestArrivedAfterReopening(t *testing.T) {
 				}
 			}
 			proof := LogRead{HookTexts: []string{d.Text}}
-			_, promptErr := s.StartTurn(ctx, old, d.Text)
+			_, promptErr := s.StartTurn(ctx, old, d.Text, "p1")
 			for what, err := range map[string]error{
 				"prompt": promptErr, "log": s.RecordLog(ctx, old.RunID, proof), "end": s.EndRun(ctx, old.RunID, "", proof),
 			} {
@@ -644,7 +646,7 @@ func TestArrivedInLostTask(t *testing.T) {
 func TestResendOfAnswer(t *testing.T) {
 	s := newStore(t)
 	c := activeRun(t, s, newTask(t, s))
-	msg := addMessageOf(t, s, Message{TaskID: 1, Recipient: ToTask, Author: AuthorUser, Kind: KindAnswer, Body: "yes", IdleOnly: true, State: MessageQueued})
+	msg := answered(t, s, c, "yes")
 	d := paste(t, s, c.RunID)
 	markUncertain(t, s, d.ID)
 	resend(t, s, d)
@@ -652,8 +654,8 @@ func TestResendOfAnswer(t *testing.T) {
 	if got := message(t, s, msg); got.State != MessageUncertain || got.Resend {
 		t.Errorf("message = %+v, want uncertain without the mark", got)
 	}
-	if err := s.Resend(t.Context(), msg, d.ID); !errors.Is(err, ErrResend) {
-		t.Errorf("Resend after the run: %v, want ErrResend", err)
+	if err := s.Resend(t.Context(), msg, d.ID); !errors.Is(err, ErrStale) {
+		t.Errorf("Resend after the run: %v, want ErrStale", err)
 	}
 }
 
@@ -670,8 +672,193 @@ func TestResendOfRequest(t *testing.T) {
 	if got := message(t, s, d.MessageID); got.State != MessageUncertain || got.Resend {
 		t.Errorf("message = %+v, want uncertain without the mark", got)
 	}
-	if err := s.Resend(t.Context(), d.MessageID, d.ID); !errors.Is(err, ErrResend) {
-		t.Errorf("Resend after the run: %v, want ErrResend", err)
+	if err := s.Resend(t.Context(), d.MessageID, d.ID); !errors.Is(err, ErrStale) {
+		t.Errorf("Resend after the run: %v, want ErrStale", err)
+	}
+}
+
+// The agent can answer a request although its receipt was missed. The answer proves the receipt.
+func TestReplySettlesRequest(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		spoil func(*testing.T, *Store, Delivery)
+	}{
+		{"before the timeout", func(*testing.T, *Store, Delivery) {}},
+		{"after the proof", func(t *testing.T, s *Store, d Delivery) {
+			if err := s.RecordLog(t.Context(), d.RunID, LogRead{HookTexts: []string{d.Text}}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"before Resend", func(t *testing.T, s *Store, d Delivery) { markUncertain(t, s, d.ID) }},
+		{"between Resend and the claim", func(t *testing.T, s *Store, d Delivery) { markUncertain(t, s, d.ID); resend(t, s, d) }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newStore(t)
+			ctx := t.Context()
+			msg, _, agent := asked(t, s)
+			d, err := s.ClaimWake(ctx, agent, withReceipt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tt.spoil(t, s, d)
+			if err := s.Reply(ctx, agent, 1, "half"); err != nil {
+				t.Fatal(err)
+			}
+			if got := message(t, s, d.MessageID); got.State != MessageDelivered || got.Resend {
+				t.Errorf("request = %+v, want delivered without the mark", got)
+			}
+			if got := delivery(t, s, d.ID).State; got != DeliveryDelivered {
+				t.Errorf("delivery = %s, want delivered", got)
+			}
+			if err := s.Resend(ctx, d.MessageID, d.ID); !errors.Is(err, ErrNotUncertain) {
+				t.Errorf("Resend after the reply: %v, want ErrNotUncertain", err)
+			}
+			got := message(t, s, d.MessageID+1)
+			got.CreatedAt = 0
+			want := Message{ID: got.ID, TaskID: 1, Recipient: ToRouter, Author: AuthorAgent, Kind: KindText, Body: "half", SourceID: msg, QuestionID: 1, State: MessageQueued}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("reply = %+v, want %+v", got, want)
+			}
+			wantHandled(t, s, msg, "") // the reply still waits
+			next := note(t, s, 1, "next")
+			if again, err := s.ClaimWake(ctx, agent, withReceipt); err != nil || again.MessageID != next {
+				t.Errorf("claim = %+v, %v, want message %d", again, err, next)
+			}
+			if err := s.Reply(ctx, agent, 1, "again"); !errors.Is(err, ErrQuestionClosed) {
+				t.Errorf("second reply: %v, want ErrQuestionClosed", err)
+			}
+		})
+	}
+}
+
+// An agent that has read only the first request can answer with the number of the second.
+func TestReplyToUnsentRequest(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	_, router, agent := asked(t, s)
+	d, err := s.ClaimWake(ctx, agent, withReceipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := routed(t, s, router, "and the tests?")
+	mustExec(t, s, `INSERT INTO questions (id, task_id, run_id, source, text, opened_at) VALUES (2, 1, '`+agent.RunID+`', 'router', 'q', 1)`)
+	second := addMessageOf(t, s, Message{TaskID: 1, Recipient: ToTask, Author: AuthorRouter, Kind: KindQuestion, Body: "tests?", SourceID: other, QuestionID: 2, State: MessageQueued})
+	before := revision(t, s)
+	if err := s.Reply(ctx, agent, 2, "half"); !errors.Is(err, ErrNotSent) {
+		t.Errorf("reply to the second request: %v, want ErrNotSent", err)
+	}
+	if got := revision(t, s); got != before {
+		t.Error("the refused reply changed the database")
+	}
+	wantQuestion(t, s, 2, QuestionOpen)
+	wantState(t, s, d.MessageID, MessageSending)
+
+	if err := s.Reply(ctx, agent, 1, "half"); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := s.ClaimWake(ctx, agent, withReceipt); err != nil || d.MessageID != second {
+		t.Fatalf("claim = %+v, %v, want message %d", d, err, second)
+	}
+	if err := s.Reply(ctx, agent, 2, "green"); err != nil {
+		t.Fatal(err)
+	}
+	if got := lastMessage(t, s); got.Body != "green" || got.SourceID != other {
+		t.Errorf("reply = %+v, want it for message %d", got, other)
+	}
+}
+
+// Whatever closed the router's question, its request may not go out again.
+func TestAnsweredRequestIsNotSent(t *testing.T) {
+	const answered = `UPDATE questions SET state = 'answered', resolved_at = 2`
+	t.Run("waiting", func(t *testing.T) {
+		s := newStore(t)
+		_, _, agent := asked(t, s)
+		next := note(t, s, 1, "next")
+		mustExec(t, s, answered)
+		if d, err := s.ClaimWake(t.Context(), agent, withReceipt); err != nil || d.MessageID != next {
+			t.Errorf("claim = %+v, %v, want message %d", d, err, next)
+		}
+		if got := message(t, s, 2); got.State != MessageUnsent || got.Reason == "" {
+			t.Errorf("request = %+v, want unsent with a reason", got)
+		}
+	})
+	for _, clicked := range []bool{false, true} {
+		t.Run(fmt.Sprintf("uncertain, clicked before: %v", clicked), func(t *testing.T) {
+			s := newStore(t)
+			_, _, agent := asked(t, s)
+			d, err := s.ClaimWake(t.Context(), agent, withReceipt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			markUncertain(t, s, d.ID)
+			if clicked {
+				resend(t, s, d)
+			}
+			mustExec(t, s, answered)
+			if !clicked {
+				if err := s.Resend(t.Context(), d.MessageID, d.ID); !errors.Is(err, ErrStale) {
+					t.Errorf("Resend: %v, want ErrStale", err)
+				}
+			}
+			if again, err := s.ClaimWake(t.Context(), agent, withReceipt); !errors.Is(err, ErrUnresolved) {
+				t.Errorf("claim = %+v, %v, want ErrUnresolved", again, err)
+			}
+			if got := message(t, s, d.MessageID); got.State != MessageUncertain || got.Resend {
+				t.Errorf("request = %+v, want uncertain without the mark", got)
+			}
+		})
+	}
+}
+
+// Another text has started the running session, so it does not need the one that is sent again.
+func TestArrivedWhileOtherTextRuns(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	c := activeRun(t, s, newTask(t, s))
+	a := queue(t, s, 1, "a")
+	d := pasted(t, s, c.RunID)
+	endRunNow(t, s, c.RunID)
+	b := queue(t, s, 1, "b")
+	next := startingRun(t, s, 1)
+	first, err := s.ClaimLaunch(ctx, next.RunID)
+	if err != nil || first.MessageID != b {
+		t.Fatalf("first text = %+v, %v, want message %d", first, err, b)
+	}
+	bind(t, s, next)
+	startTurn(t, s, next, "b")
+	resend(t, s, d)
+	if err := s.Arrived(ctx, a, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := message(t, s, a); got.State != MessageDelivered || got.Resend {
+		t.Errorf("message = %+v, want delivered without the mark", got)
+	}
+	wantState(t, s, b, MessageDelivered)
+	endTurn(t, s, next)
+	if err := claimBy(t, s, next, WayPaste); !errors.Is(err, ErrNoMessage) {
+		t.Errorf("claim: %v, want ErrNoMessage", err)
+	}
+	if got := task(t, s, 1).State; got != TaskRunning {
+		t.Errorf("task = %s, want running", got)
+	}
+}
+
+// Resend reopened the task once, but that session is over and another text reopened it again.
+func TestArrivedAfterLaterReopening(t *testing.T) {
+	s := newStore(t)
+	c := activeRun(t, s, newTask(t, s))
+	a := queue(t, s, 1, "a")
+	d := pasted(t, s, c.RunID)
+	endRunNow(t, s, c.RunID)
+	resend(t, s, d)
+	resend(t, s, d)
+	if err := s.Arrived(t.Context(), a, d.ID); !errors.Is(err, ErrResending) {
+		t.Errorf("It arrived after a second click: %v, want ErrResending", err)
+	}
+	endRunNow(t, s, startingRun(t, s, 1).RunID)
+	queue(t, s, 1, "b")
+	if err := s.Arrived(t.Context(), a, d.ID); err != nil {
+		t.Errorf("It arrived: %v", err)
 	}
 }
 
@@ -790,7 +977,7 @@ func TestLateProofAgainstResend(t *testing.T) {
 		var proven *Message
 		atOnce(
 			func() { claimed, claimErr = server.ClaimPaste(t.Context(), c.RunID) },
-			func() { proven, proofErr = hook.StartTurn(t.Context(), c, "a") },
+			func() { proven, proofErr = hook.StartTurn(t.Context(), c, "a", "p1") },
 		)
 		if proofErr != nil {
 			t.Fatal(proofErr)

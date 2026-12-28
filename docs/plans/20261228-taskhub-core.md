@@ -167,11 +167,11 @@ Opened with `_journal_mode=WAL&_busy_timeout=5000&_txlock=immediate&_pragma=fore
 |---|---|
 | `meta` | `key`, `value`: hub name, root, window id, schema version, hub-wide autopilot, `revision` |
 | `tasks` | `id`, `title`, `project_path`, `state`, `stage`, `phrase`, `steps` (JSON), `steps_done`, `left_min`, `left_at`, `autopilot`, `result`, `result_kind`, `unread`, `draft`, `created_at`, `finished_at` |
-| `runs` | `id` (random), `task_id` (null for the router), `state` (`starting`, `active`, `ended`), `session_id`, `pane_id`, `pid`, `conversation_id`, `turn` (`busy`/`idle`), `turn_no`, `turn_ended_at`, `last_words`, `background`, `waiter_pid`, `log_path`, `log_offset`, `started_at` |
-| `messages` | `id`, `task_id`, `recipient` (`task`, `router`, `user`), `author` (`user`, `agent`, `router`, `autopilot`, `system`), `kind` (`text`, `stage`, `step`, `question`, `answer`, `result`, `note`), `body`, `source_id` (the user's original message), `question_id`, `offer_id`, `idle_only`, `run_id` (set when it is sent), `prompt_id`, `state`, `resend` (the user clicked Resend for the current delivery), `handled` (`yes`, `no`, `dismissed`; only for the user's texts to the router), `reason`, `created_at` |
+| `runs` | `id` (random), `task_id` (null for the router), `state` (`starting`, `active`, `ended`), `session_id`, `pane_id`, `pid`, `conversation_id`, `turn` (`busy`/`idle`), `turn_no`, `turn_ended_at`, `last_words`, `background`, `waiter_pid`, `waiter_started`, `log_path`, `log_offset`, `started_at` |
+| `messages` | `id`, `task_id`, `recipient` (`task`, `router`, `user`), `author` (`user`, `agent`, `router`, `autopilot`, `system`), `kind` (`text`, `stage`, `step`, `question`, `answer`, `result`, `note`), `body`, `source_id` (the user's original message), `question_id`, `offer_id`, `idle_only`, `run_id` (set when it is sent), `prompt_id`, `state`, `resend` (the user clicked Resend for the current delivery), `reopened` (that Resend reopened the task), `expired` (an `idle_only` text whose task was finished or moved since), `handled` (`yes`, `no`, `dismissed`; only for the user's texts to the router), `reason`, `created_at` |
 | `deliveries` | `id`, `message_id`, `run_id`, `way` (`launch`, `paste`, `wake`, `tool`), `phase` (`paste pending`, `pasted`, `return pending`; only for `paste`), `text` (what Claude must report), `receipt` (random, only for `wake` and `tool`), `state` (`open`, `delivered`, `uncertain`, `closed`), `started_at` |
-| `questions` | `id`, `task_id`, `run_id`, `source` (`need`, `permission`, `silence`, `router`), `text`, `options` (JSON), `recommended`, `state` (`open`, `answered`, `closed`), `answer`, `answered_by`, `auto_at`, `held`, `opened_at`, `resolved_at` (when it was answered or closed); source `router` is an `ask` to the agent, all others are questions to the user; for a permission request also `hook_pid`, `agent_id` (empty for the main agent), `prompt_id`, `tool`, `input` (JSON with sorted keys) |
-| `offers` | `id`, `task_id`, `run_id`, `question_id` (the question open at that time, if any), `message_id` (the user's original), `text`, `state` (`open`, `sent`, `dismissed`, `expired`) |
+| `questions` | `id`, `task_id`, `run_id`, `source` (`need`, `permission`, `silence`, `router`), `text`, `options` (JSON), `recommended`, `state` (`open`, `answered`, `closed`), `answer`, `answered_by`, `auto_at`, `held`, `opened_at`, `resolved_at` (when it was answered or closed); source `router` is an `ask` to the agent, all others are questions to the user; for a permission request also `hook_pid`, `hook_started`, `agent_id` (empty for the main agent), `prompt_id`, `tool`, `input` (JSON with sorted keys) |
+| `offers` | `id`, `task_id`, `run_id`, `question_id` (the task's newest `need` or `silence` at that time, open or not, if any; if it is still open, the offer answers it), `message_id` (the user's original), `text`, `state` (`open`, `sent`, `dismissed`, `expired`) |
 | `actions` | `id`, `message_id` (null only for a `say` that answers no message), `action`, `target`, `text`, `result` (JSON), `created_at`: what the router did |
 | `attachments` | `id`, `message_id` (null until the text is sent), `position`, `name`, `mime`, `path` (inside the hub's data folder), `created_at` |
 | `estimates` | `task_id`, `given_min`, `given_at`: what the agent reported, before correction |
@@ -198,7 +198,7 @@ Observed behaviour and the tested rules are in `docs/checks.md`.
 
 One delivery carries one message, always the oldest that is `queued`, or `uncertain` with `resend` set. If it cannot go, the later ones wait too. While the run has an `uncertain` message, only that one can go, after Resend, also when an older one waits again.
 
-**`idle_only`** is set on answers and on texts sent from an offer, because they can be an approval. They never go through `hook tool`. The answer's question or the offer names the run and the question the text is meant for. If that run ended or the task got another question before the text was sent, it becomes `unsent` with the reason, and the page can put it back into the input box.
+**`idle_only`** is set on answers and on texts sent from an offer, because they can be an approval. They never go through `hook tool`. The answer's question or the offer names the run and the question the text is meant for. If that run ended or the task got another question (a `need` or the last words of a silent agent, not a permission request) before the text was sent, it becomes `unsent` with the reason, and the page can put it back into the input box. The same happens when the task is finished or moved, by the agent or by `settle`: every waiting `idle_only` text becomes `unsent` at once. One that is already being pasted gets no Return, and an `uncertain` one has no Resend, also after the task is reopened.
 
 **Text of the user**
 1. On save the server changes only what Claude Code would change too: CRLF to LF, a tab to four spaces, no invisible or control characters (a zero-width joiner stays between two emoji), then composed characters (NFC), no blank lines at the start, no white space at the end. What is stored is what the page shows and what is pasted.
@@ -213,7 +213,7 @@ One delivery carries one message, always the oldest that is `queued`, or `uncert
 6. **Proof**: `hook prompt` receives exactly the text of the run's one unresolved delivery, which for a paste must be in phase `return pending` or `uncertain`. It first removes the `<pasted_content>` tags that Claude Code puts around a long paste. It marks the message `delivered` and the turn `busy` in one transaction. It ends before its turn starts, so it cannot confirm a later paste of the same text.
 
 **Hook text**
-1. `taskhub hook wait` runs with `asyncRewake` and `timeout: 2000000` (the value the agterm recipe uses) from `SessionStart`, `UserPromptSubmit`, `PostToolUse` and `Stop`. It exits at once if this run already has a live waiter. It also exits at once for a call that carries `agent_id`: the main agent's own events start a waiter. Otherwise it checks the database every 300 ms. If the turn is idle, the run has no other unresolved delivery and the first message is not the user's, it claims that message, prints it to stderr and exits with code 2, which starts a new turn. It does not change `turn`: the `hook prompt` of the new turn does.
+1. `taskhub hook wait` runs with `asyncRewake` and `timeout: 2000000` (the value the agterm recipe uses) from `SessionStart`, `UserPromptSubmit`, `PostToolUse` and `Stop`. It exits at once if this run already has a live waiter. A saved process counts as live only if its pid and its start time match, because the system uses a pid again; the same check finds a permission question whose hook ended. It also exits at once for a call that carries `agent_id`: the main agent's own events start a waiter. Otherwise it checks the database every 300 ms. If the turn is idle, the run has no other unresolved delivery and the first message is not the user's, it claims that message, prints it to stderr and exits with code 2, which starts a new turn. It does not change `turn`: the `hook prompt` of the new turn does.
 2. `hook tool` (`PostToolUse`, synchronous) prints the first message as `additionalContext`, one per tool call. It skips calls that carry `agent_id`, so a subagent never takes the text. It takes nothing while the run has another unresolved delivery. A text whose complete output is over 10,000 UTF-16 units waits until the agent is idle: Claude Code cuts longer text.
 3. Every text names its author. Tested wordings: `The user wrote in taskhub: "…"`, `Note from the taskhub router (an agent, not the user): …`, `taskhub autopilot answered your question: "…". The user switched autopilot on for this task; the user did not write this answer.` For the user's text, the message number and image paths follow as a separate line. No text tells the model to disregard Claude Code's label or to take hook text as an approval.
 4. The output ends with `(taskhub receipt <random>)`, new for each delivery.
@@ -224,7 +224,7 @@ One delivery carries one message, always the oldest that is `queued`, or `uncert
 - While a run has an `uncertain` delivery, nothing else is sent to it.
 - The page shows "May not have been read" with the text, Open session, Resend and "It arrived", which makes it `delivered`.
 - Resend and "It arrived" name the delivery that the page shows. They are refused if it is not the message's `uncertain` delivery, so a click counts for one attempt and a repeated request does nothing.
-- Resend sets `resend`; it is cleared when the delivery is replaced or settled. When all other checks pass, one transaction closes the old delivery and opens the new one. Until then the message stays `uncertain`, so text still in the input line is not sent twice. That transaction also reopens a closed task: until then a proof or "It arrived" can settle the message, and the result must stay. If the task has no live run, or its run ends while `resend` is set, the task reopens at that moment, so that a new session takes the text. From then on "It arrived" is refused: the result is gone, and the new session would have nothing to do. A late proof cannot come either, because hooks of an ended run are refused. The user's text is never resent through `hook tool`. An `idle_only` text or an `ask` has no Resend once it may no longer be sent.
+- Resend sets `resend`; it is cleared when the delivery is replaced or settled. When all other checks pass, one transaction closes the old delivery and opens the new one. Until then the message stays `uncertain`, so text still in the input line is not sent twice. That transaction also reopens a closed task: until then a proof or "It arrived" can settle the message, and the result must stay. If the task has no live run, or its run ends while `resend` is set, the task reopens at that moment, so that a new session takes the text. From then on "It arrived" is refused, but only if this Resend reopened the task: the result is gone, and the new session would have nothing to do. A late proof cannot come either, because hooks of an ended run are refused. The user's text is never resent through `hook tool`. An `idle_only` text or an `ask` has no Resend once it may no longer be sent.
 - Claude Code runs commands such as `/compact` and `/clear` without `UserPromptSubmit`, so these texts always end here.
 
 This promises that no text is sent twice without a click and that none disappears silently. It does not promise that a paste never mixes with a key pressed at the same moment: agterm has no "paste only if empty". Such a mix is found by the proof and shown as `uncertain`.
@@ -235,14 +235,14 @@ This promises that no text is sent twice without a click and that none disappear
 
 ### Answers
 
-- An answer is one transaction: the question must be `open` and not replaced; it becomes `answered`, and exactly one answer message is created (unique on `question_id`). A second click, a hold and the autopilot all use the same check, so only the first wins.
+- An answer is one transaction: the question must be `open` and not replaced; it becomes `answered`, and exactly one answer message is created (unique on `question_id`). A second click, a hold and the autopilot all use the same check, so only the first wins. An offer made while a `need` or `silence` question is open belongs to that question: a click on it answers the question in the same transaction, and any answer expires the question's other offers. An offer made with no open question answers none.
 - A clicked option is sent without `(Recommended)`. `need` refuses options that start with `!` or `/`, because a click would run them as a command. An answer by autopilot goes through a hook and says so.
 - Both tested models used an autopilot answer to an ordinary question, and refused a "yes, push it" from autopilot or the router. `agent.md` tells the agent to ask for push, merge and publishing without a recommended answer, so autopilot does not answer such a question at all.
 - A new `need` closes the task's older `need`. An answer that arrives for a closed question goes back to the input box with the new question.
 - A permission question belongs to one hook process, which reads the answer from its own question id. Nothing is delivered: the conversation gets the answer as a `shown` entry. Several can be open at once.
-- A permission question closes when its hook process ends, or when a later event shows that the user answered in the terminal. `PostToolUse` and `PostToolUseFailure` match on `agent_id`, `prompt_id`, `tool` and `input`. `Stop`, `StopFailure` and `Interrupt` close only those of the main agent, `SubagentStop` only those of its `agent_id`. Claude Code does not end the hook after a Yes in the terminal, so the hook exits by itself when its question is closed.
+- A permission question closes when its hook process ends, or when a later event shows that the user answered in the terminal. `PostToolUse` and `PostToolUseFailure` match on `agent_id`, `prompt_id`, `tool` and `input`. `Stop`, `StopFailure` and `Interrupt` close only those of the main agent, `SubagentStop` only those of its `agent_id`. Claude Code does not end the hook after a Yes in the terminal, so the hook exits by itself when its question is closed. If several identical requests of one agent are open or were answered at the same time, nothing tells which one ran: none closes and no note is written, and they close when their hook process or that agent ends.
 - After a Yes in the terminal a No from the hub has no effect. If the tool runs after a No, the page says "It was already allowed in the terminal".
-- "Don't ask again" options come only from suggestions of type `addRules`, `addDirectories` or `setMode` with destination `session` or `localSettings`, and `addDirectories` only for directories inside the hub's root. Other suggestions are left out, because they could affect both hubs. Each option shows its rule or directory and where it is saved: "this session" or "this repository".
+- "Don't ask again" options come only from suggestions of type `addRules`, `addDirectories` or `setMode` with destination `session` or `localSettings`, and `addDirectories` only for directories inside the hub's root. Other suggestions are left out, because they could affect both hubs. Each option shows its rule or directory and where it is saved: "this session" or "this repository". A directory is shown and allowed by its path without symlinks. It is checked again after the answer: if the suggestion now leads to another directory, the request is denied.
 
 ### Router messages
 
@@ -253,9 +253,9 @@ This promises that no text is sent twice without a click and that none disappear
 - A message is not judged while an `ask` made for it is open, or while the reply has not reached the router. Chat then shows "Waiting for a reply from task N" with Dismiss. `done` is refused while the `ask` is open. If the agent's run ends without a reply, the message gets `no`.
 - `done` is also refused for a message that waits to be sent again. It works in a later run of the router, because a reply can arrive there, and it changes `no` to `yes`.
 - For a `delivered` message with `no`, Chat shows "The router did not finish this" with the actions already done, Send again and Dismiss. Nothing is repeated by itself. Send again puts the same message back into the queue. A new delivery clears `handled`.
-- `ask` opens a request with its own number (a question with source `router`) and the agent replies with `taskhub reply N 'text'`. The request and the reply name the user's message in `source_id`. The reply goes to the router with the number of the user's message, and the router then calls `answer` and `done`.
+- `ask` opens a request with its own number (a question with source `router`) and the agent replies with `taskhub reply N 'text'`. The reply proves that the request was read: in one transaction it settles the request's delivery and clears a pending Resend. A reply to a request that was not sent to this run yet is refused and changes nothing. A request whose question is no longer open is not sent. The request and the reply name the user's message in `source_id`. The reply goes to the router with the number of the user's message, and the router then calls `answer` and `done`.
 - `start`, `forward` and `offer` accept only messages written by the user. A part cut out of a longer message is shown with a link to the full text.
-- `offer` needs a task with an active run. An offer expires when the task gets a new question, a new run or a result. A click creates one message (unique on `offer_id`).
+- `offer` needs a task with an active run. An offer expires when the task gets a new question, a new run or a result, or when the question it was made for is answered. A click creates one message (unique on `offer_id`).
 
 ### Launch
 
@@ -501,7 +501,7 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 
 **Files:**
 - Create: `internal/hook/hook.go`, `internal/hook/wait.go`, `internal/hook/tool.go`, `internal/hook/hook_test.go`, `internal/hook/wait_test.go`, `internal/hook/tool_test.go`
-- Create: `internal/prompts/hooktext.go`, `internal/store/waiter.go`, `cmd/taskhub/hook.go`
+- Create: `internal/prompts/hooktext.go`, `internal/store/waiter.go`, `internal/store/process.go`, `cmd/taskhub/hook.go`
 - Modify: `internal/store/store.go`, `cmd/taskhub/main.go`
 
 - [x] implement `hook start`: bind conversation id and log path to the run; on `/clear` end the run; on compaction change nothing
@@ -512,6 +512,7 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 - [x] write tests that `hook wait` never takes the user's text, that `hook tool` never takes an `idle_only` text (an answer, a text from an offer), and that neither takes anything while another delivery is unresolved
 - [x] write tests that kill the hook before the claim, between claim and output, and after output: the text ends as `queued`, `sending`, `uncertain` or `delivered`, never missing; a killed waiter leaves the turn idle, and "It arrived" or Resend frees the run
 - [x] write tests for: subagent call, dead pid, changed conversation, ended run
+- [x] ➕ a hook ignores SIGPIPE, so a closed output gives an error and exit 0; it refuses an input without its event, conversation or log path before any change; a hook command with a conflicting or missing hub exits 0, because 2 would wake or block Claude
 - [x] ➕ `hook start` also ends the run when Claude reports another conversation in the run's pane without `/clear` (`resume`, `fork`); `hook wait` starts no waiter for a subagent's tool call; a hook never creates a database
 - [x] run tests - must pass before task 9
 
@@ -520,19 +521,21 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 **Files:**
 - Create: `internal/store/questions.go`, `internal/store/questions_test.go`
 - Create: `internal/hook/turn.go`, `internal/hook/permission.go`, `internal/hook/turn_test.go`, `internal/hook/permission_test.go`
+- Modify: `internal/hook/hook.go`, `internal/hook/tool.go`, `internal/store/deliveries.go`, `internal/store/runs.go`, `internal/config/projects.go`
 
-- [ ] add questions and answers as described in "Answers", with `resolved_at` set each time one is answered or closed, and offers with their expiry
-- [ ] check the question or offer and the run that an `idle_only` text is meant for in three transactions: the claim, Resend and the step to `return pending`. A stale `queued` text becomes `unsent` with the reason, Resend of a stale one is refused, and a paste that became stale gets no Return and becomes `uncertain`. Test each with real question and offer ids; `TestResendOfAnswer` creates an answer without a question, so change it
-- [ ] implement `hook prompt`, `hook stop` (also for `StopFailure` and `SubagentStop`) and `hook interrupt`: turn state, last words, background work; close permission questions as described in "Answers"
-- [ ] `hook prompt` sets the turn `busy` for every prompt, wakes included. It compares the prompt, without `<pasted_content>` tags, with the run's one unresolved paste or launch; on a match it confirms the delivery and returns the facts; any other prompt is saved as `checking` with its `prompt_id`, and the log decides later whether the user wrote it (Task 13)
-- [ ] implement `hook permission`: open a question with `agent_id`, `prompt_id`, the tool, its input, and the options Yes, one per allowed permission suggestion with its scope, and No; wait for the answer to this question id; return the decision JSON
-- [ ] for `ExitPlanMode`, show the plan text and return `updatedInput`, which the docs require for that tool
-- [ ] never set `recommended` on a permission question, so autopilot cannot answer it
-- [ ] write tests for each decision's JSON and for turn changes from the saved hook inputs
-- [ ] write tests for: hook ended while waiting, Yes in the terminal while the hook keeps running, two requests at once, the same call from two subagents of which one ends, a request from a subagent before and after the main agent's `Stop`, a No after a Yes in the terminal, suggestions with `userSettings`, `projectSettings`, an unknown type or a directory outside the root, an answer in the terminal at the same moment as a click, and that a permission answer is never delivered as a message
-- [ ] write tests for `hook prompt`: exact text, tagged text, text mixed with a draft, the same text twice, the same text while the paste is still in phase `paste pending` or `pasted` (not confirmed, the message becomes `uncertain`), a late match, an ended run
-- [ ] write tests for: double click on an answer and on an offer, autopilot against a click, a new `need` before the old answer was picked up, a new question or run before a text from an offer was sent
-- [ ] run tests - must pass before task 10
+- [x] add questions and answers as described in "Answers", with `resolved_at` set each time one is answered or closed, and offers with their expiry
+- [x] check the question or offer and the run that an `idle_only` text is meant for in three transactions: the claim, Resend and the step to `return pending`. A stale `queued` text becomes `unsent` with the reason, Resend of a stale one is refused, and a paste that became stale gets no Return and becomes `uncertain`. Test each with real question and offer ids; `TestResendOfAnswer` creates an answer without a question, so change it
+- [x] implement `hook prompt`, `hook stop` (also for `StopFailure` and `SubagentStop`) and `hook interrupt`: turn state, last words, background work; close permission questions as described in "Answers"
+- [x] `hook prompt` sets the turn `busy` for every prompt, wakes included. It compares the prompt, without `<pasted_content>` tags, with the run's one unresolved paste or launch; on a match it confirms the delivery and returns the facts; any other prompt is saved as `checking` with its `prompt_id`, and the log decides later whether the user wrote it (Task 13)
+- [x] implement `hook permission`: open a question with `agent_id`, `prompt_id`, the tool, its input, and the options Yes, one per allowed permission suggestion with its scope, and No; wait for the answer to this question id; return the decision JSON
+- [x] for `ExitPlanMode`, show the plan text and return `updatedInput`, which the docs require for that tool
+- [x] never set `recommended` on a permission question, so autopilot cannot answer it
+- [x] write tests for each decision's JSON and for turn changes from the saved hook inputs
+- [x] write tests for: hook ended while waiting, Yes in the terminal while the hook keeps running, two requests at once, the same call from two subagents of which one ends, a request from a subagent before and after the main agent's `Stop`, a No after a Yes in the terminal, suggestions with `userSettings`, `projectSettings`, an unknown type or a directory outside the root, an answer in the terminal at the same moment as a click, and that a permission answer is never delivered as a message
+- [x] write tests for `hook prompt`: exact text, tagged text, text mixed with a draft, the same text twice, the same text while the paste is still in phase `paste pending` or `pasted` (not confirmed, the message becomes `uncertain`), a late match, an ended run
+- [x] write tests for: double click on an answer and on an offer, autopilot against a click, a new `need` before the old answer was picked up, a new question or run before a text from an offer was sent
+- [x] ➕ write tests for: an offer for an open question against an answer of the user and of autopilot, in both orders; a result between the click and the claim, between paste and Return and between Resend and the claim, with the task reopened; a reply to a request that was not sent; a link that changes between the question and the answer; two identical requests of one agent
+- [x] run tests - must pass before task 10
 
 ### Task 10: Add the agent's report commands
 
@@ -583,6 +586,7 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 **Files:**
 - Create: `internal/engine/engine.go`, `internal/engine/open.go`, `internal/engine/follow.go`, `internal/engine/paste.go`
 - Create: `internal/engine/engine_test.go`, `internal/engine/paste_test.go`
+- Modify: `internal/hook/hook.go`
 
 - [ ] hold a file lock per hub while the server runs, so a second server for the same hub exits with a message
 - [ ] find the project's session by path in the hub's window, or create it in its workspace; open the companion, the optional second pane, and launch the agent
@@ -592,9 +596,11 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 - [ ] read new assistant text from the log by offset, skipping subagents and lines it does not know; accept a receipt only with the complete text and only from the lines named in "Delivery of a message"; move the offset in the same transaction
 - [ ] show a `checking` prompt as the user's message when the log has its `prompt_id` with `origin.kind: human`, or a `queued_command` with the same text and that origin (one line confirms one prompt); drop it for any other origin
 - [ ] paste the user's text as described in "Delivery of a message", for task runs and the router; at start settle `open` deliveries from proof, or make them `uncertain`
-- [ ] move messages to `uncertain` and report "not listening" under the rules in "Delivery of a message"
+- [ ] move messages to `uncertain` and report "not listening" under the rules in "Delivery of a message"; `Running` of the saved `Process` says whether a waiter or a permission hook is alive
+- [ ] `hook start` reads the rest of the old run's log, from its saved path and offset, before `EndRun`, and passes the proof into the transaction that ends the run
 - [ ] send running tasks a note when another task of this hub starts
 - [ ] write tests for: new project session, existing session, second pane, a crash after each launch step, session gone, unreadable tree, no start, broken log line, hook text without proof, no live waiter
+- [ ] write a test for a receipt that is on disk but not read yet, followed by `/clear`: the message becomes `delivered`
 - [ ] write tests for false proof: a receipt quoted by the user, in raw hook output, in `rendered` only, or with a cut text; and for a human prompt that starts with `<task-notification>`
 - [ ] write tests for the paste: each failed check leaves the text `queued` with a reason; a change between paste and Return sends no Return; a stop of the server at each phase never leads to a second paste or Return; a text for the router with no task open; nothing else is sent to a run with an `uncertain` delivery
 - [ ] measure CPU time per pass with 10 open tasks; record the method and result in `docs/checks.md`

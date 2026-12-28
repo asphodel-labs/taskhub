@@ -1,0 +1,487 @@
+package store
+
+import (
+	"errors"
+	"reflect"
+	"testing"
+)
+
+func ask(t *testing.T, s *Store, c Caller, q Question) int64 {
+	t.Helper()
+	id, err := s.OpenQuestion(t.Context(), c, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func need(t *testing.T, s *Store, c Caller, options ...string) int64 {
+	t.Helper()
+	return ask(t, s, c, Question{Source: SourceNeed, Text: "q", Options: options})
+}
+
+func question(t *testing.T, s *Store, id int64) Question {
+	t.Helper()
+	q, err := s.Question(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return q
+}
+
+func wantQuestion(t *testing.T, s *Store, id int64, want QuestionState) {
+	t.Helper()
+	if got := question(t, s, id); got.State != want || (got.ResolvedAt == 0) != (want == QuestionOpen) {
+		t.Errorf("question %d = %s, resolved at %d, want %s", id, got.State, got.ResolvedAt, want)
+	}
+}
+
+func lastMessage(t *testing.T, s *Store) Message {
+	t.Helper()
+	var id int64
+	if err := s.db.QueryRowContext(t.Context(), `SELECT max(id) FROM messages`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return message(t, s, id)
+}
+
+// answered asks the user a question and returns the message with the answer.
+func answered(t *testing.T, s *Store, c Caller, text string) int64 {
+	t.Helper()
+	if err := s.Answer(t.Context(), need(t, s, c), AuthorUser, text); err != nil {
+		t.Fatal(err)
+	}
+	return lastMessage(t, s).ID
+}
+
+// offered puts an offer under task 1.
+func offered(t *testing.T, s *Store) int64 {
+	t.Helper()
+	id, err := s.AddOffer(t.Context(), 1, queue(t, s, 0, "push it"), "push it")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func offerSent(t *testing.T, s *Store) int64 {
+	t.Helper()
+	if err := s.SendOffer(t.Context(), offered(t, s)); err != nil {
+		t.Fatal(err)
+	}
+	return lastMessage(t, s).ID
+}
+
+func wantOffer(t *testing.T, s *Store, id int64, want string) {
+	t.Helper()
+	var got string
+	if err := s.db.QueryRowContext(t.Context(), `SELECT state FROM offers WHERE id = ?`, id).Scan(&got); err != nil || got != want {
+		t.Errorf("offer %d = %q, %v, want %s", id, got, err, want)
+	}
+}
+
+func TestQuestion(t *testing.T) {
+	s := newStore(t)
+	c := activeRun(t, s, newTask(t, s))
+	recommended := 1
+	want := Question{Source: SourceNeed, Text: "Which?", Options: []string{"Red", "Blue (Recommended)"}, Recommended: &recommended}
+	id := ask(t, s, c, want)
+	got := question(t, s, id)
+	if got.OpenedAt == 0 {
+		t.Error("the question has no time")
+	}
+	got.OpenedAt = 0
+	want.ID, want.TaskID, want.RunID, want.State = id, 1, c.RunID, QuestionOpen
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("question = %+v, want %+v", got, want)
+	}
+	if _, err := s.Question(t.Context(), 99); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown question: %v, want ErrNotFound", err)
+	}
+}
+
+func TestAnswer(t *testing.T) {
+	recommended := 0
+	for _, tt := range []struct {
+		name string
+		by   Author
+		text string
+		want string
+	}{
+		{"recommended option", AuthorUser, "Blue (Recommended)", "Blue"},
+		{"other option", AuthorUser, "Red", "Red"},
+		{"own words", AuthorUser, "Green\r\nplease ", "Green\nplease"},
+		{"autopilot", AuthorAutopilot, "Blue (Recommended)", "Blue"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newStore(t)
+			c := activeRun(t, s, newTask(t, s))
+			id := ask(t, s, c, Question{Source: SourceNeed, Text: "q", Options: []string{"Blue (Recommended)", "Red"}, Recommended: &recommended})
+			if err := s.Answer(t.Context(), id, tt.by, tt.text); err != nil {
+				t.Fatal(err)
+			}
+			wantQuestion(t, s, id, QuestionAnswered)
+			if got := question(t, s, id); got.Answer != tt.want || got.AnsweredBy != tt.by {
+				t.Errorf("question = %+v, want the answer %q", got, tt.want)
+			}
+			got := lastMessage(t, s)
+			got.ID, got.CreatedAt = 0, 0
+			want := Message{TaskID: 1, Recipient: ToTask, Author: tt.by, Kind: KindAnswer, Body: tt.want, QuestionID: id, IdleOnly: true, State: MessageQueued}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("message = %+v, want %+v", got, want)
+			}
+			before := revision(t, s)
+			if err := s.Answer(t.Context(), id, AuthorUser, "Red"); !errors.Is(err, ErrQuestionClosed) {
+				t.Errorf("second click: %v, want ErrQuestionClosed", err)
+			}
+			if got := revision(t, s); got != before {
+				t.Error("the second click changed the database")
+			}
+		})
+	}
+}
+
+func TestAnswerRefused(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	c := activeRun(t, s, newTask(t, s))
+	recommended := 0
+	held := ask(t, s, c, Question{Source: SourceNeed, Options: []string{"a (Recommended)"}, Recommended: &recommended})
+	if err := s.Hold(ctx, held); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Answer(ctx, held, AuthorAutopilot, "a (Recommended)"); !errors.Is(err, ErrNotForAutopilot) {
+		t.Errorf("autopilot after a hold: %v, want ErrNotForAutopilot", err)
+	}
+	if err := s.Answer(ctx, held, AuthorUser, "!ls"); !errors.Is(err, ErrShellCommand) {
+		t.Errorf("shell command: %v, want ErrShellCommand", err)
+	}
+	wantQuestion(t, s, held, QuestionOpen)
+
+	plain := need(t, s, c, "a") // replaces the held one
+	wantQuestion(t, s, held, QuestionClosed)
+	if err := s.Answer(ctx, plain, AuthorAutopilot, "a"); !errors.Is(err, ErrNotForAutopilot) {
+		t.Errorf("autopilot without a recommendation: %v, want ErrNotForAutopilot", err)
+	}
+	permission := ask(t, s, c, Question{Source: SourcePermission, Options: []string{"Yes", AnswerNo}})
+	wantQuestion(t, s, plain, QuestionOpen) // a permission request replaces nothing
+	if err := s.Answer(ctx, permission, AuthorAutopilot, "Yes"); !errors.Is(err, ErrNotForAutopilot) {
+		t.Errorf("autopilot for a permission: %v, want ErrNotForAutopilot", err)
+	}
+	if err := s.Answer(ctx, permission, AuthorUser, "maybe"); !errors.Is(err, ErrOption) {
+		t.Errorf("permission with own words: %v, want ErrOption", err)
+	}
+	mustExec(t, s, `INSERT INTO questions (id, task_id, run_id, source, text, opened_at) VALUES (50, 1, '`+c.RunID+`', 'router', 'q', 1)`)
+	for _, id := range []int64{held, 50, 99} {
+		if err := s.Answer(ctx, id, AuthorUser, "a"); !errors.Is(err, ErrQuestionClosed) {
+			t.Errorf("answer to question %d: %v, want ErrQuestionClosed", id, err)
+		}
+	}
+	if err := s.Hold(ctx, held); !errors.Is(err, ErrQuestionClosed) {
+		t.Errorf("hold of a closed question: %v, want ErrQuestionClosed", err)
+	}
+}
+
+func TestAutopilotAgainstClick(t *testing.T) {
+	dir := t.TempDir()
+	server, other := openBound(t, dir), open(t, dir)
+	c := activeRun(t, server, newTask(t, server))
+	recommended := 0
+	for range 20 {
+		id := ask(t, server, c, Question{Source: SourceNeed, Options: []string{"a", "b"}, Recommended: &recommended})
+		var autopilot, click error
+		atOnce(func() { autopilot = server.Answer(t.Context(), id, AuthorAutopilot, "a") },
+			func() { click = other.Answer(t.Context(), id, AuthorUser, "b") })
+		wantOneWinner(t, autopilot, click, ErrQuestionClosed)
+		want := Message{Author: AuthorAutopilot, Body: "a"}
+		if click == nil {
+			want = Message{Author: AuthorUser, Body: "b"}
+		}
+		if got := lastMessage(t, server); got.QuestionID != id || got.Author != want.Author || got.Body != want.Body {
+			t.Errorf("message = %+v, want %+v", got, want)
+		}
+	}
+}
+
+func TestOffer(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	id := newTask(t, s)
+	c := startingRun(t, s, id)
+	if _, err := s.AddOffer(ctx, id, queue(t, s, 0, "a"), "a"); !errors.Is(err, ErrRunNotActive) {
+		t.Errorf("offer before the start: %v, want ErrRunNotActive", err)
+	}
+	bind(t, s, c)
+	offer := offered(t, s)
+	source := lastMessage(t, s).ID
+	ask(t, s, c, Question{Source: SourcePermission, Options: []string{"Yes", AnswerNo}})
+	if err := s.SendOffer(ctx, offer); err != nil {
+		t.Fatal(err)
+	}
+	got := lastMessage(t, s)
+	got.ID, got.CreatedAt = 0, 0
+	want := Message{TaskID: id, Recipient: ToTask, Author: AuthorUser, Kind: KindText, Body: "push it", SourceID: source, OfferID: offer, IdleOnly: true, State: MessageQueued}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("message = %+v, want %+v", got, want)
+	}
+	if err := s.SendOffer(ctx, offer); !errors.Is(err, ErrOfferClosed) {
+		t.Errorf("second click: %v, want ErrOfferClosed", err)
+	}
+	if d := paste(t, s, c.RunID); d.Text != "push it" { // a permission request does not make it stale
+		t.Errorf("paste = %+v", d)
+	}
+}
+
+func TestOfferExpires(t *testing.T) {
+	for name, event := range map[string]func(*testing.T, *Store, Caller){
+		"new question": func(t *testing.T, s *Store, c Caller) { need(t, s, c) },
+		"end of run":   func(t *testing.T, s *Store, c Caller) { endRunNow(t, s, c.RunID) },
+		"result": func(t *testing.T, s *Store, _ Caller) {
+			if err := s.SetTaskState(t.Context(), 1, TaskDone); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStore(t)
+			c := activeRun(t, s, newTask(t, s))
+			offer := offered(t, s)
+			event(t, s, c)
+			wantOffer(t, s, offer, "expired")
+			if err := s.SendOffer(t.Context(), offer); !errors.Is(err, ErrOfferClosed) {
+				t.Errorf("click: %v, want ErrOfferClosed", err)
+			}
+		})
+	}
+}
+
+// An offer made while a question is open is one more way to answer it. Only the first one counts.
+func TestOfferForQuestion(t *testing.T) {
+	recommended := 0
+	setup := func(t *testing.T) (s *Store, c Caller, question, first, second int64) {
+		s = newStore(t)
+		c = activeRun(t, s, newTask(t, s))
+		question = ask(t, s, c, Question{Source: SourceNeed, Text: "Push?", Options: []string{"No"}, Recommended: &recommended})
+		return s, c, question, offered(t, s), offered(t, s)
+	}
+	for _, by := range []Author{AuthorUser, AuthorAutopilot} {
+		t.Run("answer of "+string(by)+" first", func(t *testing.T) {
+			s, _, id, first, second := setup(t)
+			if err := s.Answer(t.Context(), id, by, "No"); err != nil {
+				t.Fatal(err)
+			}
+			for _, offer := range []int64{first, second} {
+				wantOffer(t, s, offer, "expired")
+				if err := s.SendOffer(t.Context(), offer); !errors.Is(err, ErrOfferClosed) {
+					t.Errorf("click on offer %d: %v, want ErrOfferClosed", offer, err)
+				}
+			}
+			offerSent(t, s) // a later offer is no answer to this question
+			if got := question(t, s, id); got.Answer != "No" || got.AnsweredBy != by {
+				t.Errorf("question = %+v, want the first answer", got)
+			}
+		})
+	}
+	t.Run("offer first", func(t *testing.T) {
+		s, c, id, first, second := setup(t)
+		if err := s.SendOffer(t.Context(), first); err != nil {
+			t.Fatal(err)
+		}
+		msg := lastMessage(t, s).ID
+		wantQuestion(t, s, id, QuestionAnswered)
+		if got := question(t, s, id); got.Answer != "push it" || got.AnsweredBy != AuthorUser {
+			t.Errorf("question = %+v, want the offer's text from the user", got)
+		}
+		wantOffer(t, s, first, "sent")
+		wantOffer(t, s, second, "expired")
+		for _, by := range []Author{AuthorUser, AuthorAutopilot} {
+			if err := s.Answer(t.Context(), id, by, "No"); !errors.Is(err, ErrQuestionClosed) {
+				t.Errorf("answer of %s: %v, want ErrQuestionClosed", by, err)
+			}
+		}
+		if d := paste(t, s, c.RunID); d.MessageID != msg {
+			t.Errorf("claimed message %d, want %d", d.MessageID, msg)
+		}
+	})
+	t.Run("without a question", func(t *testing.T) {
+		s := newStore(t)
+		activeRun(t, s, newTask(t, s))
+		first, second := offered(t, s), offered(t, s)
+		for _, offer := range []int64{first, second} {
+			if err := s.SendOffer(t.Context(), offer); err != nil {
+				t.Errorf("click on offer %d: %v", offer, err)
+			}
+		}
+	})
+}
+
+func TestAutopilotAgainstOffer(t *testing.T) {
+	dir := t.TempDir()
+	server, other := openBound(t, dir), open(t, dir)
+	c := activeRun(t, server, newTask(t, server))
+	recommended := 0
+	for range 20 {
+		id := ask(t, server, c, Question{Source: SourceNeed, Options: []string{"No"}, Recommended: &recommended})
+		offer := offered(t, server)
+		var autopilot, click error
+		atOnce(func() { autopilot = server.Answer(t.Context(), id, AuthorAutopilot, "No") },
+			func() { click = other.SendOffer(t.Context(), offer) })
+		wantOneWinner(t, autopilot, click, ErrQuestionClosed, ErrOfferClosed)
+	}
+}
+
+// An approval is for the work before the result, also when the same session continues the task.
+func TestFinishedTaskStopsApprovals(t *testing.T) {
+	kinds := map[string]func(*testing.T, *Store, Caller) int64{
+		"answer": func(t *testing.T, s *Store, c Caller) int64 { return answered(t, s, c, "yes") },
+		"offer":  func(t *testing.T, s *Store, _ Caller) int64 { return offerSent(t, s) },
+	}
+	for name, send := range kinds {
+		for _, end := range []TaskState{TaskDone, TaskMoved} {
+			setup := func(t *testing.T) (s *Store, c Caller, msg int64, reopen func()) {
+				s = newStore(t)
+				c = activeRun(t, s, newTask(t, s))
+				return s, c, send(t, s, c), func() {
+					t.Helper()
+					for _, to := range []TaskState{end, TaskNew} {
+						if err := s.SetTaskState(t.Context(), 1, to); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+			}
+			name := name + ", " + string(end)
+			t.Run(name+" before the claim", func(t *testing.T) {
+				s, c, msg, reopen := setup(t)
+				reopen()
+				if got := message(t, s, msg); got.State != MessageUnsent || got.Reason != reasonFinished {
+					t.Errorf("message = %+v, want unsent with the reason", got)
+				}
+				next := queue(t, s, 1, "next")
+				if d := paste(t, s, c.RunID); d.MessageID != next {
+					t.Errorf("claimed message %d, want %d", d.MessageID, next)
+				}
+			})
+			t.Run(name+" before Return", func(t *testing.T) {
+				s, c, msg, reopen := setup(t)
+				d := paste(t, s, c.RunID)
+				advance(t, s, d.ID, PhasePasted)
+				reopen()
+				if err := s.AdvancePaste(t.Context(), d.ID, PhaseReturnPending); !errors.Is(err, ErrStale) {
+					t.Errorf("Return: %v, want ErrStale", err)
+				}
+				wantState(t, s, msg, MessageUncertain)
+				if err := s.Resend(t.Context(), msg, d.ID); !errors.Is(err, ErrStale) {
+					t.Errorf("Resend: %v, want ErrStale", err)
+				}
+			})
+			t.Run(name+" between Resend and the claim", func(t *testing.T) {
+				s, c, msg, reopen := setup(t)
+				d := paste(t, s, c.RunID)
+				markUncertain(t, s, d.ID)
+				resend(t, s, d)
+				reopen()
+				if err := claimBy(t, s, c, WayPaste); !errors.Is(err, ErrUnresolved) {
+					t.Errorf("claim: %v, want ErrUnresolved", err)
+				}
+				if got := message(t, s, msg); got.State != MessageUncertain || got.Resend {
+					t.Errorf("message = %+v, want uncertain without the mark", got)
+				}
+			})
+		}
+	}
+}
+
+// An answer and a text from an offer count only for the question and the run that the user saw.
+func TestStaleTexts(t *testing.T) {
+	kinds := map[string]func(*testing.T, *Store, Caller) int64{
+		"answer": func(t *testing.T, s *Store, c Caller) int64 { return answered(t, s, c, "yes") },
+		"offer":  func(t *testing.T, s *Store, _ Caller) int64 { return offerSent(t, s) },
+		"offer beside a question": func(t *testing.T, s *Store, c Caller) int64 {
+			need(t, s, c)
+			return offerSent(t, s)
+		},
+	}
+	for name, send := range kinds {
+		setup := func(t *testing.T) (*Store, Caller, int64) {
+			s := newStore(t)
+			c := activeRun(t, s, newTask(t, s))
+			return s, c, send(t, s, c)
+		}
+		t.Run(name+" is sent", func(t *testing.T) {
+			s, c, msg := setup(t)
+			if d := pasted(t, s, c.RunID); d.MessageID != msg {
+				t.Errorf("claimed message %d, want %d", d.MessageID, msg)
+			}
+		})
+		t.Run(name+" before the claim", func(t *testing.T) {
+			s, c, msg := setup(t)
+			need(t, s, c)
+			if err := claimBy(t, s, c, WayPaste); !errors.Is(err, ErrNoMessage) {
+				t.Errorf("claim: %v, want ErrNoMessage", err)
+			}
+			if got := message(t, s, msg); got.State != MessageUnsent || got.Reason != reasonNewQuestion {
+				t.Errorf("message = %+v, want unsent with the reason", got)
+			}
+			next := queue(t, s, 1, "next")
+			if d := paste(t, s, c.RunID); d.MessageID != next {
+				t.Errorf("claimed message %d, want %d", d.MessageID, next)
+			}
+		})
+		t.Run(name+" before Return", func(t *testing.T) {
+			s, c, msg := setup(t)
+			d := paste(t, s, c.RunID)
+			advance(t, s, d.ID, PhasePasted)
+			need(t, s, c)
+			if err := s.AdvancePaste(t.Context(), d.ID, PhaseReturnPending); !errors.Is(err, ErrStale) {
+				t.Errorf("Return: %v, want ErrStale", err)
+			}
+			wantState(t, s, msg, MessageUncertain)
+			if got := delivery(t, s, d.ID); got.State != DeliveryUncertain || got.Phase != PhasePasted {
+				t.Errorf("delivery = %+v, want uncertain in phase pasted", got)
+			}
+			if err := s.Resend(t.Context(), msg, d.ID); !errors.Is(err, ErrStale) {
+				t.Errorf("Resend: %v, want ErrStale", err)
+			}
+		})
+		t.Run(name+" between Resend and the claim", func(t *testing.T) {
+			s, c, msg := setup(t)
+			d := paste(t, s, c.RunID)
+			markUncertain(t, s, d.ID)
+			resend(t, s, d)
+			need(t, s, c)
+			if err := claimBy(t, s, c, WayPaste); !errors.Is(err, ErrUnresolved) {
+				t.Errorf("claim: %v, want ErrUnresolved", err)
+			}
+			if got := message(t, s, msg); got.State != MessageUncertain || got.Resend {
+				t.Errorf("message = %+v, want uncertain without the mark", got)
+			}
+		})
+		t.Run(name+" after the run", func(t *testing.T) {
+			s, c, msg := setup(t)
+			sent := paste(t, s, c.RunID)
+			endRunNow(t, s, c.RunID)
+			if err := s.Resend(t.Context(), msg, sent.ID); !errors.Is(err, ErrStale) {
+				t.Errorf("Resend: %v, want ErrStale", err)
+			}
+		})
+	}
+}
+
+func TestUnknownPromptIsChecked(t *testing.T) {
+	for _, taskID := range []int64{1, 0} {
+		s := newStore(t)
+		newTask(t, s)
+		c := activeRun(t, s, taskID)
+		startTurn(t, s, c, "typed")
+		got := lastMessage(t, s)
+		got.CreatedAt = 0
+		want := Message{ID: 1, TaskID: taskID, Recipient: ToTask, Author: AuthorUser, Kind: KindText, Body: "typed", RunID: c.RunID, PromptID: "p1", State: MessageChecking}
+		if taskID == 0 {
+			want.Recipient = ToRouter
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("message = %+v, want %+v", got, want)
+		}
+	}
+}

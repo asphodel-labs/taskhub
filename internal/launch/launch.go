@@ -134,7 +134,8 @@ func findProgram(name string, env []string) (string, error) {
 		if !filepath.IsAbs(dir) {
 			continue
 		}
-		if program, err := exec.LookPath(filepath.Join(dir, name)); err == nil {
+		// not filepath.Join: it would remove "link/..", which can name another folder on disk
+		if program, err := exec.LookPath(dir + "/" + name); err == nil {
 			return program, nil
 		}
 	}

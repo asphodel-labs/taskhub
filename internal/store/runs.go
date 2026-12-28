@@ -54,8 +54,8 @@ type Run struct {
 	TurnNo         int64
 	TurnEndedAt    int64
 	LastWords      string
-	Background     int // background tasks still running when the turn ended
-	WaiterPID      int
+	Background     int     // background tasks still running when the turn ended
+	Waiter         Process // waits for texts for this run
 	LogPath        string
 	LogOffset      int64
 	StartedAt      int64
@@ -158,6 +158,9 @@ func (s *Store) BindRun(ctx context.Context, c Caller, logPath string) error {
 		if run.PaneID != c.PaneID {
 			return fmt.Errorf("run %s: %w", run.ID, ErrWrongPane)
 		}
+		if logPath == "" {
+			return fmt.Errorf("run %s: the path of Claude's log is missing", run.ID)
+		}
 		if _, err := change(ctx, tx, "bind run", `UPDATE runs SET state = ?, conversation_id = ?, log_path = ? WHERE id = ?`,
 			RunActive, c.ConversationID, logPath, run.ID); err != nil {
 			return err
@@ -175,11 +178,12 @@ func (s *Store) CheckCaller(ctx context.Context, c Caller) (Run, error) {
 }
 
 // StartTurn handles UserPromptSubmit: the turn becomes busy. If the prompt is exactly the text of
-// the run's unresolved launch or paste, that message is delivered and returned, otherwise nil.
+// the run's unresolved launch or paste, that message is delivered and returned. Any other prompt is
+// stored as checking: a hook, a subagent or the user in the terminal can have written it.
 // A paste that has not reached Return becomes uncertain: the prompt can be an earlier attempt to
 // send the same text, so Return must not follow, not even after this turn.
 // The caller removes the tags that Claude Code puts around a long paste.
-func (s *Store) StartTurn(ctx context.Context, c Caller, prompt string) (delivered *Message, err error) {
+func (s *Store) StartTurn(ctx context.Context, c Caller, prompt, promptID string) (delivered *Message, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		run, err := callerRun(ctx, tx, c)
 		if err != nil {
@@ -197,9 +201,17 @@ func (s *Store) StartTurn(ctx context.Context, c Caller, prompt string) (deliver
 		}
 		if !d.provenByPrompt(prompt) {
 			if d.Way == WayPaste && d.State == DeliveryOpen && d.Phase != PhaseReturnPending {
-				return setDelivery(ctx, tx, d, DeliveryUncertain, MessageUncertain)
+				if err := setDelivery(ctx, tx, d, DeliveryUncertain, MessageUncertain); err != nil {
+					return err
+				}
 			}
-			return nil
+			m := Message{TaskID: run.TaskID, Recipient: ToTask, Author: AuthorUser, Kind: KindText, Body: prompt,
+				RunID: run.ID, PromptID: promptID, State: MessageChecking}
+			if run.TaskID == 0 {
+				m.Recipient = ToRouter
+			}
+			_, err := addMessage(ctx, tx, m)
+			return err
 		}
 		if err := confirm(ctx, tx, d); err != nil {
 			return err
@@ -215,6 +227,7 @@ func (s *Store) StartTurn(ctx context.Context, c Caller, prompt string) (deliver
 }
 
 // EndTurn handles the end of a turn: Claude is idle. background counts the tasks that still run.
+// The main agent's permission requests need no answer any more; a subagent can still wait for one.
 // A user's message that the router leaves unfinished gets handled = no.
 func (s *Store) EndTurn(ctx context.Context, c Caller, lastWords string, background int) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
@@ -226,6 +239,9 @@ func (s *Store) EndTurn(ctx context.Context, c Caller, lastWords string, backgro
 			`UPDATE runs SET turn = ?, turn_ended_at = ?, last_words = ?, background = ? WHERE id = ?`,
 			TurnIdle, nowMS(), lastWords, background, run.ID)
 		if err != nil {
+			return err
+		}
+		if err := closePermissions(ctx, tx, run.ID, ""); err != nil {
 			return err
 		}
 		return judgeRouterMessages(ctx, tx)
@@ -292,13 +308,13 @@ func endRun(ctx context.Context, tx *sql.Tx, runID, reason string, log LogRead) 
 		what, query string
 		args        []any
 	}{
-		{"end run", `UPDATE runs SET state = 'ended', turn = 'idle', waiter_pid = NULL WHERE id = ?`, []any{runID}},
+		{"end run", `UPDATE runs SET state = 'ended', turn = 'idle', waiter_pid = NULL, waiter_started = NULL WHERE id = ?`, []any{runID}},
 		{"close questions", `UPDATE questions SET state = 'closed', resolved_at = ? WHERE run_id = ? AND state = 'open'`,
 			[]any{nowMS(), runID}},
 		{"expire offers", `UPDATE offers SET state = 'expired' WHERE run_id = ? AND state = 'open'`, []any{runID}},
 		// an answer, an approval or a request of the router was meant for this run only
-		{"stop waiting answers", `UPDATE messages SET state = 'unsent', reason = 'The session ended before this was sent.'
-			WHERE recipient = 'task' AND task_id = ? AND (idle_only = 1 OR question_id IS NOT NULL) AND state = 'queued'`, []any{run.TaskID}},
+		{"stop waiting answers", `UPDATE messages SET state = 'unsent', reason = ?
+			WHERE recipient = 'task' AND task_id = ? AND (idle_only = 1 OR question_id IS NOT NULL) AND state = 'queued'`, []any{reasonEnded, run.TaskID}},
 		{"stop repeated answers", `UPDATE messages SET resend = 0
 			WHERE recipient = 'task' AND task_id = ? AND (idle_only = 1 OR question_id IS NOT NULL) AND state = 'uncertain'`, []any{run.TaskID}},
 	} {
@@ -335,7 +351,12 @@ func endRun(ctx context.Context, tx *sql.Tx, runID, reason string, log LogRead) 
 	if again == 0 {
 		return nil
 	}
-	return reopenClosed(ctx, tx, task.ID)
+	if _, err := reopenClosed(ctx, tx, task.ID); err != nil {
+		return err
+	}
+	_, err = change(ctx, tx, "mark messages to resend", `UPDATE messages SET reopened = 1
+		WHERE recipient = 'task' AND task_id = ? AND author = 'user' AND state = 'uncertain' AND resend = 1`, task.ID)
+	return err
 }
 
 // endAllRuns ends the runs that have not ended, without a look at their logs.
@@ -442,9 +463,9 @@ func getRun(ctx context.Context, q querier, id string) (Run, error) {
 	var r Run
 	err := q.QueryRowContext(ctx, `SELECT id, coalesce(task_id, 0), state, session_id, pane_id, coalesce(pid, 0),
 		conversation_id, turn, turn_no, coalesce(turn_ended_at, 0), last_words, background, coalesce(waiter_pid, 0),
-		log_path, log_offset, started_at FROM runs WHERE id = ?`, id).
+		coalesce(waiter_started, 0), log_path, log_offset, started_at FROM runs WHERE id = ?`, id).
 		Scan(&r.ID, &r.TaskID, &r.State, &r.SessionID, &r.PaneID, &r.PID,
-			&r.ConversationID, &r.Turn, &r.TurnNo, &r.TurnEndedAt, &r.LastWords, &r.Background, &r.WaiterPID,
+			&r.ConversationID, &r.Turn, &r.TurnNo, &r.TurnEndedAt, &r.LastWords, &r.Background, &r.Waiter.PID, &r.Waiter.StartedAt,
 			&r.LogPath, &r.LogOffset, &r.StartedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Run{}, fmt.Errorf("run %q: %w", id, ErrNotFound)

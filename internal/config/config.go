@@ -325,12 +325,11 @@ func inside(dir os.FileInfo, path string) (bool, error) {
 	}
 }
 
+// expandHome keeps every part of the path: filepath.Join would remove "link/..", which can name
+// another directory on disk.
 func expandHome(path, home string) string {
-	if path == "~" {
-		return home
-	}
-	if rest, ok := strings.CutPrefix(path, "~/"); ok {
-		return filepath.Join(home, rest)
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		return home + path[1:]
 	}
 	return path
 }

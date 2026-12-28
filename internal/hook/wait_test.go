@@ -20,24 +20,29 @@ import (
 // waiterDir names the data folder for TestHookProcess.
 const waiterDir = "HOOK_TEST_DIR"
 
-// TestHookProcess is "hook wait" in a process of its own, for the tests that kill it.
+// TestHookProcess is a hook in a process of its own, for the tests that kill it.
 func TestHookProcess(t *testing.T) {
 	dir := os.Getenv(waiterDir)
 	if dir == "" {
 		t.Skip("only runs as another process")
 	}
-	os.Exit(Run(context.Background(), "wait", Env{Hub: "work", DataDir: dir, RunID: os.Getenv("HOOK_TEST_RUN"), PaneID: "pane-1",
+	os.Exit(Run(context.Background(), os.Getenv("HOOK_TEST_NAME"), Env{Hub: "work", DataDir: dir, RunID: os.Getenv("HOOK_TEST_RUN"), PaneID: "pane-1",
 		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Poll: poll}))
 }
 
-// process starts the waiter as another process and returns the reading end of its stderr.
+// process starts the waiter as another process and returns the reading end of its output.
 func (s session) process() (*exec.Cmd, *os.File) {
+	s.t.Helper()
+	return s.processOf("wait", s.input("stop.json"))
+}
+
+func (s session) processOf(name, stdin string) (*exec.Cmd, *os.File) {
 	s.t.Helper()
 	r, w, err := os.Pipe()
 	s.must(err)
 	cmd := exec.Command(os.Args[0], "-test.run=^TestHookProcess$")
-	cmd.Env = append(os.Environ(), waiterDir+"="+s.dir, "HOOK_TEST_RUN="+s.caller.RunID)
-	cmd.Stdin, cmd.Stderr = strings.NewReader(s.input("stop.json")), w
+	cmd.Env = append(os.Environ(), waiterDir+"="+s.dir, "HOOK_TEST_RUN="+s.caller.RunID, "HOOK_TEST_NAME="+name)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(stdin), w, w
 	s.must(cmd.Start())
 	s.must(w.Close())
 	s.t.Cleanup(func() { _, _, _ = cmd.Process.Kill(), cmd.Wait(), r.Close() })
@@ -58,7 +63,7 @@ func (s session) waiter(fixture string) <-chan result {
 		code := Run(s.t.Context(), "wait", s.env(stdin, &stdout, &stderr))
 		done <- result{code, stdout.String(), stderr.String()}
 	}()
-	s.until("the waiter is registered", func() bool { return s.run().WaiterPID != 0 })
+	s.until("the waiter is registered", func() bool { return s.run().Waiter.PID != 0 })
 	return done
 }
 
@@ -131,7 +136,7 @@ func TestWaitWakesIdleClaude(t *testing.T) {
 	}
 	first := receipt(t, r.stderr)
 	s.wantState(id, store.MessageSending)
-	if run := s.run(); run.Turn != store.TurnIdle || run.WaiterPID != 0 {
+	if run := s.run(); run.Turn != store.TurnIdle || run.Waiter.PID != 0 {
 		t.Errorf("run = %+v, want idle and without a waiter", run)
 	}
 
@@ -191,10 +196,20 @@ func TestWaitWhilePasteIsOpen(t *testing.T) {
 func TestSecondWaiterEnds(t *testing.T) {
 	s := newSession(t)
 	cmd, _ := s.process()
-	s.until("the waiter is registered", func() bool { return s.run().WaiterPID == cmd.Process.Pid })
+	s.until("the waiter is registered", func() bool { return s.run().Waiter.PID == cmd.Process.Pid })
 	s.quiet("wait", s.input("post_tool_use.json"))
-	if got := s.run().WaiterPID; got != cmd.Process.Pid {
+	if got := s.run().Waiter.PID; got != cmd.Process.Pid {
 		t.Errorf("waiter = %d, want the first one, %d", got, cmd.Process.Pid)
+	}
+}
+
+// The saved waiter was killed, and another program that keeps running got its pid.
+func TestWaitAfterReusedPID(t *testing.T) {
+	s := newSession(t)
+	s.must(s.store.StartWaiter(t.Context(), s.caller, store.Process{PID: os.Getppid(), StartedAt: 1}))
+	s.note("note")
+	if text := s.wake(); !strings.Contains(text, "note") {
+		t.Errorf("text = %q", text)
 	}
 }
 
@@ -241,12 +256,12 @@ func TestWaitEndsWhenOutputIsClosed(t *testing.T) {
 	s := newSession(t)
 	s.userText("not for the waiter")
 	cmd, stderr := s.process()
-	s.until("the waiter is registered", func() bool { return s.run().WaiterPID != 0 })
+	s.until("the waiter is registered", func() bool { return s.run().Waiter.PID != 0 })
 	s.must(stderr.Close())
 	if err := cmd.Wait(); err != nil {
 		t.Errorf("waiter: %v, want exit 0", err)
 	}
-	if got := s.run().WaiterPID; got != 0 {
+	if got := s.run().Waiter.PID; got != 0 {
 		t.Errorf("waiter = %d, want none", got)
 	}
 	s.wantLog("")
@@ -286,12 +301,12 @@ func TestOutputClosed(t *testing.T) {
 func TestSignalEndsWaiter(t *testing.T) {
 	s := newSession(t)
 	cmd, _ := s.process()
-	s.until("the waiter is registered", func() bool { return s.run().WaiterPID != 0 })
+	s.until("the waiter is registered", func() bool { return s.run().Waiter.PID != 0 })
 	s.must(cmd.Process.Signal(syscall.SIGTERM))
 	if err := cmd.Wait(); err != nil {
 		t.Errorf("waiter: %v, want exit 0", err)
 	}
-	if got := s.run().WaiterPID; got != 0 {
+	if got := s.run().Waiter.PID; got != 0 {
 		t.Errorf("waiter = %d, want none", got)
 	}
 }
@@ -305,7 +320,7 @@ func (s session) kill(cmd *exec.Cmd) {
 func TestKilledBeforeClaim(t *testing.T) {
 	s := newSession(t)
 	cmd, _ := s.process()
-	s.until("the waiter is registered", func() bool { return s.run().WaiterPID != 0 })
+	s.until("the waiter is registered", func() bool { return s.run().Waiter.PID != 0 })
 	s.kill(cmd)
 	id := s.note("note")
 	s.wantState(id, store.MessageQueued)
@@ -343,6 +358,24 @@ func TestKilledBeforeOutputEnds(t *testing.T) {
 			s.wantState(next, store.MessageSending)
 		})
 	}
+}
+
+// Claude closes the output while the waiter writes a text that is larger than the pipe.
+func TestOutputClosedDuringWrite(t *testing.T) {
+	s := newSession(t)
+	id := s.note(strings.Repeat("long ", 100_000))
+	cmd, stderr := s.process()
+	_, err := stderr.Read(make([]byte, 1))
+	s.must(err)
+	s.must(stderr.Close())
+	if err := cmd.Wait(); err != nil {
+		t.Errorf("waiter: %v, want exit 0", err)
+	}
+	if got := s.run().Waiter.PID; got != 0 {
+		t.Errorf("waiter = %d, want none", got)
+	}
+	s.wantState(id, store.MessageSending)
+	s.wantLog("print message")
 }
 
 func TestKilledAfterOutput(t *testing.T) {

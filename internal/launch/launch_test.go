@@ -321,6 +321,38 @@ func TestTaskFindsProgramInHubPath(t *testing.T) {
 	}
 }
 
+// PATH has "current/..", and current is a link: the folder on disk is beside the link's target.
+func TestTaskFindsProgramBehindLink(t *testing.T) {
+	dir := t.TempDir()
+	want := filepath.Join(dir, "work", "bin", "claude")
+	for _, program := range []string{want, filepath.Join(dir, "opt", "bin", "claude")} {
+		if err := errors.Join(os.MkdirAll(filepath.Dir(program), 0o755), os.WriteFile(program, nil, 0o755)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(os.Mkdir(filepath.Join(dir, "work", "v1"), 0o755),
+		os.Symlink(filepath.Join(dir, "work", "v1"), filepath.Join(dir, "opt", "current"))); err != nil {
+		t.Fatal(err)
+	}
+	f := newFixture(t)
+	f.Hub.AgentCommand = []string{"claude"}
+	f.Hub.Env["PATH"] = dir + "/opt/current/../bin"
+	if err := f.Task(t.Context(), f.task, f.run); !errors.Is(err, errExec) {
+		t.Fatalf("err = %v", err)
+	}
+	got, err := os.Stat(f.started[0].Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wanted, err := os.Stat(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(got, wanted) {
+		t.Errorf("program = %s, want %s", f.started[0].Path, want)
+	}
+}
+
 func TestSettings(t *testing.T) {
 	dir := t.TempDir()
 	if err := writeFiles(dir, "/opt/bin dir/taskhub", "work"); err != nil {

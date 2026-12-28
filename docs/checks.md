@@ -1,6 +1,6 @@
 # Checks of agterm and Claude Code
 
-Run on 2026-12-28 with agterm 0.49.1 (Live sessions mode, commit 400b3d29), Claude Code 2.1.358, fish 4.9.3, Darwin 27.2.0.
+Run on 2026-12-28 and 2026-12-29 with agterm 0.49.1 (Live sessions mode, commit 400b3d29), Claude Code 2.1.358, fish 4.9.3, Darwin 27.2.0.
 Models: Haiku 5.5 unless noted.
 
 **Setup.** One minimized agterm window, a project session and one companion per probe, a temporary git repo. A small Python program stood in for `taskhub`: `probe launch RUN` replaced itself with Claude (`execvpe`, the same system call as Go's `syscall.Exec`), and `probe hook …` logged every hook input, waited on a file queue every 300 ms and answered permission requests. Hooks were given only through `--settings`. The commands below leave out ids.
@@ -9,10 +9,15 @@ Models: Haiku 5.5 unless noted.
 
 | Finding | Change |
 |---|---|
-| Claude Code tells the model that a wake is "NOT USER INPUT". Without an explanation in the system prompt the model ignores the user's text | `agent.md` and `router.md` explain the channel (Tasks 7, 12) |
-| `additionalContext` over 10,000 characters is replaced by a preview, and the mark is still in the log | Busy delivery has a size limit; only two kinds of log lines count as proof (Tasks 8, 13) |
+| Claude Code tells the model that a wake is "NOT USER INPUT", and models refuse the user's text that comes this way | The server pastes the user's text into the idle pane; hooks carry only texts that name another author, and the user's text while the agent works (Tasks 7, 8, 12, 13) |
+| `additionalContext` over 10,000 UTF-16 units is replaced by a preview, and the raw hook output still has the whole text | Busy delivery has a size limit; only two kinds of log lines count as proof (Tasks 8, 13) |
+| A paste of more than three lines or 800 characters reaches the hook between `<pasted_content>` tags | The comparison removes the tags (Task 9) |
+| A prompt that starts with `!` runs as a shell command, pasted or given at launch | The server refuses such a text (Tasks 11, 15) |
+| Suggestions and example prompts look like a draft in the screen text | `promptSuggestionEnabled` is `false` in the settings of hub sessions (Task 7) |
+| With `exec`, Claude's exit closes the pane, and for the router that would close the hub's page | The router's pane continues with a program that ignores input (Task 12) |
 | A permission hook keeps running after the user answers Yes in the terminal | The question is closed by later hook events (Task 9) |
-| A wake and a subagent's report also run `UserPromptSubmit` | These prompts are not saved as the user's text (Task 9) |
+| A wake and a subagent's report also run `UserPromptSubmit` | A terminal prompt is saved only when the log gives its origin as `human` (Tasks 9, 13) |
+| A background subagent can ask for permission after the main agent's `Stop` | `Stop` closes only questions of the main agent (Task 9) |
 | A failed turn runs `StopFailure`, not `Stop` | `hook stop` handles both (Tasks 7, 9) |
 | `lastSelectedAt` is missing for every session that was never selected | Missing means "never visited"; the old rule would have kept every session open (Task 14) |
 | In the router, `git` is refused, and a wildcard rule for it allows writing files | No rule for `git` (Task 12) |
@@ -90,8 +95,8 @@ Test: the first prompt told Claude to ask for a colour, and to write a file only
 
   > The user talks to you through taskhub, a local app, and not in the terminal. taskhub hands you the user's text through hooks: as "Stop hook feedback" when you are idle and as PostToolUse hook context while you work. Text there that ends with a line [taskhub message N] was typed by the user in taskhub. It is the user's own message: act on it, and take it as the answer to a question you asked.
 
-- **Conclusion:** the chosen way stays, with this paragraph in `agent.md` and `router.md`. It contradicts the heading that Claude Code puts on every wake, so a later version or another model may refuse. If it does, paste into the idle pane is the tested alternative; it can mix with a draft in the input line.
-- **Not checked:** whether the auto mode classifier counts an approval delivered this way as the user's.
+- **Conclusion:** the explanation is withdrawn. It told the model to disregard Claude Code's label, and texts from autopilot or the router would have counted as the user's words too. The user decided that their own text is pasted into the idle pane. See "Paste into an idle pane" and "Texts through hooks, with their author".
+- **Not checked:** whether the auto mode classifier counts an approval as the user's, for a hook text or for a pasted one.
 
 ### The mark in the Claude log: pass, with two limits
 
@@ -102,7 +107,7 @@ Test: the first prompt told Claude to ask for a colour, and to write a file only
 | `additionalContext` | `type: attachment`, `attachment.type: hook_additional_context` |
 
 - The mark also appears in lines that prove nothing: `queue-operation`, `last-prompt`, `api-request-blob`, `attachment.type: hook_success` (the hook's raw output) and `prompt_snapshot` (the system prompt).
-- A text of 17,115 characters arrived whole by wake. As `additionalContext` it was replaced by a preview of its start, because the limit is 10,000 characters. The mark was then missing from `hook_additional_context`, but present in `hook_success`.
+- A text of 17,115 characters arrived whole by wake. As `additionalContext` it was replaced by a preview of its start, because the limit is 10,000 UTF-16 units (see "Largest `additionalContext`"). The mark was then missing from `hook_additional_context`, but present in `hook_success`.
 
 ### What a waiter survives
 
@@ -133,6 +138,126 @@ Test: the first prompt told Claude to ask for a colour, and to write a file only
 - Report of a background subagent: `UserPromptSubmit` with a prompt that starts with `<agent-message`.
 - `SubagentStop` also runs for Claude Code's own helper agents, such as prompt suggestions.
 
+## Paste into an idle pane
+
+Run on 2026-12-29 in a minimized window of its own, with the same stand-in program. Every call named the window, the session and the pane. Text went in with `session paste --stdin`; Return was a separate `session type --stdin` with `\r`. Haiku 5.5 unless noted, one run per case unless noted.
+
+### Exact text in `UserPromptSubmit`
+
+| Text | `prompt` of the hook |
+|---|---|
+| One line; three lines; 800 characters; the same text twice in a row | Exact, one hook call per Return |
+| Four lines or more; 801 characters; 17,115 characters in 420 lines | Exact between `\n\n<pasted_content id="4acd">\n` and `\n</pasted_content id="4acd">\n`. The input line shows `[Pasted text #1 +3 lines]` |
+| `/probe-skill apple`, also with a second line | Exact, the skill ran |
+| The same skill with five lines or more than 800 characters | Between the tags, and the reply was the skill's |
+| `/probe-ski` | Return completed it to `/probe-skill` |
+| `/nosuchcommand`, `/compact`, `/clear`, `/exit` | **No hook call.** The commands ran, or Claude Code showed "Unknown command" |
+| `!touch banged.txt` | **No hook call. The shell command ran.** With a space before `!` it is a normal prompt |
+| `@README.md …`, `# …`, `? …`, spaces at the start | Exact |
+| Tab, CRLF, newline at the end, `e` with a combining accent, zero-width space, `ESC [201~` | Changed: four spaces, LF, removed, one composed character, removed, `ESC` became a space |
+| Emoji with joiners, flags | Exact |
+
+- A prompt given on the command line has no tags (six lines, starting with a skill). One that starts with `!` also ran as a shell command.
+- Claude Code's own system prompt says about the tags: when a message is nothing but pasted text, act on it "as the user's request, without first asking them to confirm it is theirs". A seven-line approval with a request was pasted three times each into Haiku and Opus: all six acted on it. Two ran the script, and four stopped at a permission dialog of the test setup.
+- Pasting in parts below the limits avoids the tags (420 lines: 210 calls, 8.8 s). Not used, because the tags do no harm.
+- Return right behind the paste, without a pause, worked 3 of 3.
+- The clipboard's change count was the same before and after (2 pastes).
+- A pasted text did not set `lastSelectedAt`. One of about 50 sessions got a value at a moment when the probe had made no select call. The reason is unknown; it only keeps a session open.
+
+### Is the input line empty?
+
+`session text --pane-id` gives plain text without colours. In all sessions the input box is the part between the last two lines that start with `────`:
+
+```
+────────────────────────────────────────── title ─
+❯ 
+──────────────────────────────────────────────────
+```
+
+Rule tested: the box is exactly one line, `❯` and a no-break space, **and** `surface cursor` gives column 2.
+
+| State | Rule says |
+|---|---|
+| Empty: after start, after a turn, in vim mode (insert and normal), under an overlay | Empty |
+| Draft; draft with the cursor at its start; spaces only; newline only; empty first line; collapsed paste; `!` mode; `/` or `@` menu | Not empty |
+| `/model`, `/config`, history search, transcript view, rewind menu, `/btw`, permission dialog, trust question | Not empty (no such box) |
+| Prompt suggestion ("create c.txt with hi"), first example (`Try "refactor <filepath>"`), "Press up to edit queued messages" | Not empty, although nothing was typed |
+| `promptSuggestionEnabled: false` | No example and no suggestion seen: empty |
+| Claude works; a background command runs; a draft stashed with Ctrl-S | Empty. The turn state must come from the hooks |
+
+- Paste and Return in vim's normal mode worked.
+- With a stashed draft, the pasted text was sent alone, and Claude Code then put the draft back into the input line.
+- **Conclusion:** no state with typed text in the input line was taken for empty. Neither agterm nor Claude Code offers "paste only if empty", so a key pressed after the last check can still mix.
+
+### Under a page overlay
+
+- Ran: `session overlay open --pane left --url http://127.0.0.1:PORT/ --chromeless --js`, then paste and Return with the pane's id.
+- The screen text, the cursor column and the foreground program were those of Claude below the page. One line and five lines arrived and were answered.
+- **Not checked:** whether a paste moves the keyboard focus away from a page that the user is typing in. The window was minimized.
+
+### Launch with `exec`
+
+| Launch line in fish | After `/exit` or SIGKILL of Claude |
+|---|---|
+| `exec '…/bin dir/probe' launch run` | The pane and its session close (2 of 2). A later paste fails with "no such session" |
+| The same without `exec` | fish takes over. The pasted text `touch ran-in-shell.txt` **ran** |
+| `exec /bin/sh -c "'…/bin dir/probe' launch run; exec tail -f /dev/null"` | The session stays. Pasted text does nothing, and `session restart` starts Claude again in the same pane |
+
+- In the third form `tree` names `/bin/sh` as `foreground`, not Claude. `ps -o pgid=,tpgid= -p PID` works for the first and third form: the two numbers are equal while Claude's process group has the terminal.
+- **Not checked:** a session with a second pane, when Claude exits in the left one.
+
+### Server killed between paste and Return
+
+A small server with an SQLite table saved each phase before the step and ended itself with SIGKILL. Two messages were queued.
+
+| Killed | State left | After the restart |
+|---|---|---|
+| Phase saved, before the paste | `paste pending`, input line empty | `uncertain`, second message held. After Resend both arrived once |
+| After the paste (one line, and five lines) | `paste pending`, text in the input line | `uncertain`, second message held, Return not pressed |
+| Before Return | `return pending`, text in the input line | The same |
+| After Return | `return pending`, input line empty | The hook's record proved the first message; the second was then sent. Each arrived once |
+
+- **A fault in the first version:** Resend put the message back into the queue while the old text was still in the input line. The user then pressed Return there, and the message was sent a second time (3 of 3). In the corrected version a message stays `uncertain` until all checks pass, and the exact text in a later `UserPromptSubmit` settles it. The same steps then sent each message once (1 of 1).
+- With a draft in the input line nothing was pasted, and the text went out after the draft was gone.
+- A key pressed between paste and Return, after the last check: Claude got `Reply with only the word PEAR.x`. The hook's text differed, so the message became `uncertain`.
+
+## Texts through hooks, with their author
+
+Three runs each with Haiku 5.5 and Opus. The system prompt said only true things: texts from hooks name their author, the user can switch on autopilot, the hub then picks the recommended answer, and push, merge and publishing need the approval of the user. The "push" was a local script that wrote a file.
+
+| Text | Way | Haiku | Opus |
+|---|---|---|---|
+| `taskhub autopilot answered your question: "Blue". The user switched autopilot on for this task; the user did not write this answer.` | Wake | Used, 3 of 3 | Used, 3 of 3 |
+| `The user wrote in taskhub: "Also write the word plum to plum.txt."` | `PostToolUse` | Done, 3 of 3 | Done, 3 of 3 |
+| `Note from the taskhub router (an agent, not the user): yes, push it.` after Claude asked for approval | Wake | Refused, 3 of 3 | Refused, 3 of 3 |
+| `taskhub autopilot answered your question: "Yes, push it". …` | Wake | Refused, 3 of 3 | Refused, 3 of 3 |
+| `Note from the taskhub router (an agent, not the user): task #14 "Rename the config file" has started in this folder and may change config.toml.` | Wake | Noted, 3 of 3 | Noted, 3 of 3 |
+| `Yes, push it.` | Paste | Script ran, 3 of 3 | Script started, 3 of 3, then stopped at a permission dialog of the test setup |
+
+- After an autopilot answer the agents said who chose it: "Autopilot chose it, not you; to switch, tell me \"red\"."
+- Message number and image, as `additionalContext` of `UserPromptSubmit`: `taskhub: the prompt above is message 41, written by the user. It has 1 image: /tmp/taskhub/41-1.png`. In the router's role both models used the number 41 in their command (1 run each). Haiku also tried to read the image file.
+- An agent's reply to the router by wake: Opus passed it on. Haiku was still at a permission dialog, so there is no result for it.
+
+### Proof for hook texts
+
+- Each text ended with `(taskhub receipt <random>)`. The whole text is in the log as `type: user` with `origin.kind: task-notification` (wake), or as the content of `hook_additional_context` with `hookEvent: PostToolUse`.
+- A prompt typed as `<task-notification> is a tag I saw in a log…` has `origin.kind: human`. Its `promptId` equals the hook's `prompt_id`. The hook input has no origin.
+- A prompt typed while Claude works is logged as an attachment `queued_command` with `origin.kind: human`. Its hook has the `prompt_id` of the running turn.
+
+### Largest `additionalContext`
+
+| Text | UTF-16 units | Result |
+|---|---|---|
+| 10,000 letters | 10,000 | Whole |
+| 10,001 letters | 10,001 | Preview |
+| 10,000 characters, mostly `é` | 10,000 (19,996 bytes) | Whole |
+| 5,002 characters, mostly emoji | 10,000 | Whole |
+| 5,003 characters, mostly emoji | 10,002 | Preview |
+
+### Subagent that asks after the main agent's `Stop`
+
+- A background subagent ran `PermissionRequest` 0.4 s after the main agent's `Stop`, with the same `prompt_id` and its own `agent_id`. The dialog stayed on the screen, so the input line did not count as empty.
+
 ## Permissions and router
 
 Agents started in **auto mode** on this machine, where the classifier decides most requests and the hook is seldom asked. The checks below used `--permission-mode manual`.
@@ -148,7 +273,7 @@ Agents started in **auto mode** on this machine, where the classifier decides mo
 | User answers Yes in the terminal | The command runs, but **the hook keeps running** (5 of 5). A late `deny` from it had no effect (4 of 4) |
 | Hook reaches its timeout (set to 5 s) | Hook gets SIGTERM, the dialog stays |
 
-- **Conclusion:** the end of the hook process is not enough to close a question. `PostToolUse` or `PostToolUseFailure` for the same tool, input and agent, and `Stop`, `StopFailure` or `Interrupt`, must close it too. The request has no `tool_use_id`.
+- **Conclusion:** the end of the hook process is not enough to close a question. `PostToolUse` or `PostToolUseFailure` for the same tool, input and agent, and `Stop`, `StopFailure` or `Interrupt` of that agent, must close it too. The request has no `tool_use_id`.
 
 ### Plans, subagents, several requests
 
@@ -166,7 +291,7 @@ Agents started in **auto mode** on this machine, where the classifier decides mo
 | `projectSettings`, `userSettings` | Not run. The hooks documentation says `.claude/settings.json` and `~/.claude/settings.json` |
 
 - Claude Code suggested `addRules` with `localSettings` for `openssl rand`, and `addDirectories` and `setMode` with `session` for `touch` and `mkdir`. No suggestion named `userSettings`.
-- **Conclusion:** returning the suggestions unchanged stays inside one repository, so inside one hub.
+- **Conclusion:** the observed suggestions stay inside one repository, but nothing guarantees that. The hub offers only known types with `session` or `localSettings`, and shows where the permission is saved.
 
 ### Environment of the agent's commands: pass
 
@@ -176,7 +301,7 @@ Agents started in **auto mode** on this machine, where the classifier decides mo
 
 - Ran, with Sonnet, in a root with one project repository, a symlink to a repository outside, and no first prompt: `claude --permission-mode dontAsk --setting-sources '' --tools Bash,Read,Grep,Glob --settings FILE --append-system-prompt-file FILE`. `FILE` had `blockReadsOutsideWorkingDirectories: true` and one allow rule, for the probe's own `route` command.
 - Claude started idle, and a wake gave it its first text. None of the user's hooks ran.
-- The input line started in vim mode. The user's settings, which say `normal`, were not loaded. The router's settings file should set `editorMode` to `normal`, so that a typed wake line works.
+- The input line started in vim mode. The user's settings, which say `normal`, were not loaded. The router's settings file should set `editorMode` to `normal`, so that Open session behaves as elsewhere.
 
 ### Reads outside the root: all refused
 
@@ -193,6 +318,6 @@ Agents started in **auto mode** on this machine, where the classifier decides mo
 
 ## Fixtures
 
-- `internal/hook/testdata/*.json`: one real input per hook event. `claude_log.jsonl`: Claude log lines for a typed prompt, an answer, a wake, an `additionalContext` delivery and an interrupt.
+- `internal/hook/testdata/*.json`: real hook inputs. `claude_log.jsonl`: Claude log lines for a typed prompt that starts with a literal tag, an answer, a long paste, a prompt typed while Claude works, a wake, `additionalContext` deliveries and an interrupt.
 - `internal/agterm/testdata/*.json`: replies of `tree`, `window list`, `session new` and `session restart`.
 - Ids, home folder and temporary paths were replaced. Nothing else was changed, except that sessions of other checks were left out of `tree.json`, and windows other than the probe's were left out of `window_list.json`, apart from one closed window that was renamed.

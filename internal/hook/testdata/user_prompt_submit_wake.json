@@ -1,11 +1,11 @@
 {
-  "session_id": "00000000-0000-4000-8000-000000000005",
-  "transcript_path": "/home/user/.claude/projects/-tmp-probe-repo/00000000-0000-4000-8000-000000000005.jsonl",
+  "session_id": "00000000-0000-4000-8000-000000000204",
+  "transcript_path": "/home/user/.claude/projects/-tmp-probe-repo/00000000-0000-4000-8000-000000000204.jsonl",
   "cwd": "/tmp/probe/repo",
   "scratchpad_dir": "/tmp/claude/scratchpad",
-  "prompt_id": "00000000-0000-4000-8000-000000000008",
-  "permission_mode": "auto",
+  "prompt_id": "00000000-0000-4000-8000-000000000205",
+  "permission_mode": "acceptEdits",
   "hook_event_name": "UserPromptSubmit",
-  "prompt": "<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command \"SessionStart:startup\": Reply with only the word OK.\n[taskhub message 2]\n\n</system-reminder>",
-  "session_title": "basic"
+  "prompt": "<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command \"SessionStart:startup\": Reply of the agent of task #7 to your question 12 (written by an agent, not by the user): \"The export job is finished, the file has 214 rows.\"\n(taskhub receipt 0f3a9c51d27e88b1)\n</system-reminder>",
+  "session_title": "ctx-opus"
 }

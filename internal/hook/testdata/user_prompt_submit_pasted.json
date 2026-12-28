@@ -1,0 +1,11 @@
+{
+  "session_id": "00000000-0000-4000-8000-000000000202",
+  "transcript_path": "/home/user/.claude/projects/-tmp-probe-repo/00000000-0000-4000-8000-000000000202.jsonl",
+  "cwd": "/tmp/probe/repo",
+  "scratchpad_dir": "/tmp/claude/scratchpad",
+  "prompt_id": "00000000-0000-4000-8000-000000000203",
+  "permission_mode": "auto",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "\n\n<pasted_content id=\"4acd\">\n/probe-skill apple\nb\nc\nd\ne\n</pasted_content id=\"4acd\">\n",
+  "session_title": "skill"
+}

@@ -1,0 +1,330 @@
+// Package config loads and checks the taskhub TOML config file, and finds the projects of a hub.
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/pelletier/go-toml/v2"
+)
+
+const (
+	defaultScanDepth = 1
+	defaultWorkspace = "projects"
+)
+
+var (
+	defaultRouterCommand = []string{"claude", "--model", "opus", "--effort", "low"}
+	defaultAgentCommand  = []string{"claude"}
+
+	hubName = regexp.MustCompile(`^[a-z0-9-]+$`)
+
+	// reservedEnv are the prefixes of the variables that taskhub and agterm set themselves.
+	reservedEnv = []string{"TASKHUB_", "AGTERM_"}
+)
+
+// Config is the checked config file.
+type Config struct {
+	Hubs map[string]Hub
+}
+
+// Hub is the config of one hub.
+type Hub struct {
+	Name  string
+	Title string
+	// Root is the absolute path of the projects root, with symlinks resolved.
+	Root string
+	// Window is the name of the hub's agterm window.
+	Window string
+	Port   int
+	// RouterCommand and AgentCommand start Claude; both have at least one word.
+	RouterCommand []string
+	AgentCommand  []string
+	// SecondCommand starts the agent in the right pane; empty means no second agent.
+	SecondCommand []string
+	// Env is the extra environment of the hub's sessions.
+	Env map[string]string
+
+	// rootInfo identifies the directory that was at Root when the config was loaded.
+	rootInfo  os.FileInfo
+	scanDepth int
+	exclude   []string // paths relative to Root
+	overrides []fileProject
+}
+
+type fileConfig struct {
+	Hubs map[string]fileHub `toml:"hubs"`
+}
+
+type fileHub struct {
+	Title     string            `toml:"title"`
+	Root      string            `toml:"root"`
+	Window    string            `toml:"window"`
+	Port      int               `toml:"port"`
+	ScanDepth *int              `toml:"scan_depth"`
+	Exclude   []string          `toml:"exclude"`
+	Router    fileRouter        `toml:"router"`
+	Agent     fileAgent         `toml:"agent"`
+	Env       map[string]string `toml:"env"`
+	Projects  []fileProject     `toml:"projects"`
+}
+
+type fileRouter struct {
+	Command []string `toml:"command"`
+}
+
+type fileAgent struct {
+	Command []string `toml:"command"`
+	Second  []string `toml:"second"`
+}
+
+type fileProject struct {
+	Path        string `toml:"path"`
+	Workspace   string `toml:"workspace"`
+	Description string `toml:"description"`
+}
+
+// DefaultPath returns ~/.config/taskhub/config.toml.
+func DefaultPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("find home directory: %w", err)
+	}
+	return filepath.Join(home, ".config", "taskhub", "config.toml"), nil
+}
+
+// Load reads and checks the config file at path. All hubs are checked, because
+// the check that two hubs share nothing needs every one of them.
+func Load(path string) (*Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read config: %w", err)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, fmt.Errorf("find home directory: %w", err)
+	}
+	cfg, err := parse(data, home)
+	if err != nil {
+		return nil, fmt.Errorf("config %s: %w", path, err)
+	}
+	return cfg, nil
+}
+
+func parse(data []byte, home string) (*Config, error) {
+	var fc fileConfig
+	if err := toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields().Decode(&fc); err != nil {
+		return nil, decodeError(err)
+	}
+	if len(fc.Hubs) == 0 {
+		return nil, errors.New("no hubs")
+	}
+
+	cfg := &Config{Hubs: map[string]Hub{}}
+	names := slices.Sorted(maps.Keys(fc.Hubs))
+	for i, name := range names {
+		hub, err := newHub(name, fc.Hubs[name], home)
+		if err != nil {
+			return nil, fmt.Errorf("hub %q: %w", name, err)
+		}
+		for _, other := range names[:i] {
+			if err := checkSeparate(cfg.Hubs[other], hub); err != nil {
+				return nil, fmt.Errorf("hubs %q and %q: %w", other, name, err)
+			}
+		}
+		cfg.Hubs[name] = hub
+	}
+	return cfg, nil
+}
+
+// decodeError adds the position, and for unknown keys the names, to an error of the TOML decoder.
+func decodeError(err error) error {
+	var missing *toml.StrictMissingError
+	if errors.As(err, &missing) {
+		var keys []string
+		for _, e := range missing.Errors {
+			line, _ := e.Position()
+			keys = append(keys, fmt.Sprintf("%s (line %d)", strings.Join(e.Key(), "."), line))
+		}
+		return fmt.Errorf("unknown keys: %s", strings.Join(keys, ", "))
+	}
+	var de *toml.DecodeError
+	if errors.As(err, &de) {
+		line, _ := de.Position()
+		return fmt.Errorf("line %d: %w", line, err)
+	}
+	return err
+}
+
+// newHub checks the values of one hub and fills the defaults.
+func newHub(name string, fh fileHub, home string) (Hub, error) {
+	switch {
+	case !hubName.MatchString(name):
+		return Hub{}, errors.New("the name may have only a-z, 0-9 and -")
+	case strings.TrimSpace(fh.Title) == "":
+		return Hub{}, errors.New("title is empty")
+	case strings.TrimSpace(fh.Window) == "":
+		return Hub{}, errors.New("window is empty")
+	case fh.Port < 1 || fh.Port > 65535:
+		return Hub{}, fmt.Errorf("port %d must be from 1 to 65535", fh.Port)
+	}
+
+	hub := Hub{
+		Name:      name,
+		Title:     fh.Title,
+		Window:    fh.Window,
+		Port:      fh.Port,
+		Env:       map[string]string{},
+		scanDepth: defaultScanDepth,
+		overrides: slices.Clone(fh.Projects),
+	}
+	if err := checkNoParent(fh.Root); err != nil {
+		return Hub{}, fmt.Errorf("root: %w", err)
+	}
+	var err error
+	if hub.Root, hub.rootInfo, err = resolveRoot(expandHome(fh.Root, home)); err != nil {
+		return Hub{}, err
+	}
+	if fh.ScanDepth != nil {
+		if hub.scanDepth = *fh.ScanDepth; hub.scanDepth < 1 {
+			return Hub{}, fmt.Errorf("scan_depth %d must be at least 1", hub.scanDepth)
+		}
+	}
+	if hub.RouterCommand, err = command("router.command", fh.Router.Command, defaultRouterCommand, home); err != nil {
+		return Hub{}, err
+	}
+	if hub.AgentCommand, err = command("agent.command", fh.Agent.Command, defaultAgentCommand, home); err != nil {
+		return Hub{}, err
+	}
+	if len(fh.Agent.Second) > 0 {
+		if hub.SecondCommand, err = command("agent.second", fh.Agent.Second, nil, home); err != nil {
+			return Hub{}, err
+		}
+	}
+	for key, value := range fh.Env {
+		for _, prefix := range reservedEnv {
+			if strings.HasPrefix(key, prefix) {
+				return Hub{}, fmt.Errorf("env must not set %s: %s* is reserved", key, prefix)
+			}
+		}
+		hub.Env[key] = expandHome(value, home)
+	}
+	for i, path := range fh.Exclude {
+		if err := checkNoParent(path); err != nil {
+			return Hub{}, fmt.Errorf("exclude[%d]: %w", i, err)
+		}
+		hub.exclude = append(hub.exclude, filepath.Clean(path))
+	}
+	for i, p := range hub.overrides {
+		if p.Path == "" {
+			return Hub{}, fmt.Errorf("projects[%d]: path is empty", i)
+		}
+		if err := checkNoParent(p.Path); err != nil {
+			return Hub{}, fmt.Errorf("projects[%d]: %w", i, err)
+		}
+		hub.overrides[i].Path = expandHome(p.Path, home)
+	}
+	return hub, nil
+}
+
+// checkNoParent refuses a path with a ".." part. filepath.Join removes "link/.."
+// before symlinks are resolved, so the result could be another directory than
+// the one that the path names on disk.
+func checkNoParent(path string) error {
+	if slices.Contains(strings.Split(path, string(filepath.Separator)), "..") {
+		return fmt.Errorf("path %q must not contain \"..\"", path)
+	}
+	return nil
+}
+
+// resolveRoot returns root with symlinks resolved, and its file info. The root must
+// exist: without it nobody can tell whether it is inside another hub's root.
+func resolveRoot(root string) (string, os.FileInfo, error) {
+	if !filepath.IsAbs(root) {
+		return "", nil, fmt.Errorf("root %q must be an absolute path or start with ~/", root)
+	}
+	resolved, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", nil, fmt.Errorf("resolve root: %w", err)
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return "", nil, fmt.Errorf("resolve root: %w", err)
+	}
+	if !info.IsDir() {
+		return "", nil, fmt.Errorf("root %s is not a directory", root)
+	}
+	return resolved, info, nil
+}
+
+// command returns words, or def when the key is missing.
+func command(key string, words, def []string, home string) ([]string, error) {
+	if words == nil {
+		return slices.Clone(def), nil
+	}
+	if len(words) == 0 || words[0] == "" {
+		return nil, fmt.Errorf("%s has no program", key)
+	}
+	expanded := make([]string, len(words))
+	for i, w := range words {
+		expanded[i] = expandHome(w, home)
+	}
+	return expanded, nil
+}
+
+// checkSeparate returns an error if two hubs share a window, a port or a part of their roots.
+func checkSeparate(a, b Hub) error {
+	if a.Window == b.Window {
+		return fmt.Errorf("both use window %q", a.Window)
+	}
+	if a.Port == b.Port {
+		return fmt.Errorf("both use port %d", a.Port)
+	}
+	for _, pair := range [][2]Hub{{a, b}, {b, a}} {
+		in, err := inside(pair[0].rootInfo, pair[1].Root)
+		if err != nil {
+			return err
+		}
+		if in {
+			return fmt.Errorf("root %s contains root %s", pair[0].Root, pair[1].Root)
+		}
+	}
+	return nil
+}
+
+// inside reports whether path is dir or is below it. The path must be absolute, with
+// symlinks resolved. It compares files, not text: on macOS one directory can be
+// written in upper or lower case.
+func inside(dir os.FileInfo, path string) (bool, error) {
+	for {
+		info, err := os.Stat(path)
+		if err != nil {
+			return false, fmt.Errorf("check path: %w", err)
+		}
+		if os.SameFile(dir, info) {
+			return true, nil
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			return false, nil
+		}
+		path = parent
+	}
+}
+
+func expandHome(path, home string) string {
+	if path == "~" {
+		return home
+	}
+	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+		return filepath.Join(home, rest)
+	}
+	return path
+}

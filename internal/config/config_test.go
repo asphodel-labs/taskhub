@@ -1,0 +1,260 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// testHome makes a temporary home directory with the given directories in it.
+// The returned path has symlinks resolved, as macOS temporary paths go through one.
+func testHome(t *testing.T, dirs ...string) string {
+	t.Helper()
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	for _, d := range dirs {
+		mkdir(t, filepath.Join(home, d))
+	}
+	return home
+}
+
+func mkdir(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func symlink(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func load(t *testing.T, body string) (*Config, error) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return Load(path)
+}
+
+func wantError(t *testing.T, err error, want string) {
+	t.Helper()
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("error = %v, want it to contain %q", err, want)
+	}
+}
+
+func TestLoadTwoHubs(t *testing.T) {
+	home := testHome(t, "work", "personal")
+	cfg, err := load(t, `
+[hubs.work]
+title = "Work"
+root = "~/work"
+window = "work"
+port = 7801
+scan_depth = 2
+exclude = ["old-repo/"]
+[hubs.work.router]
+command = ["claude", "--model", "sonnet"]
+[hubs.work.agent]
+command = ["~/bin/claude", "--verbose"]
+second = ["codex", "--no-daemon"]
+[hubs.work.env]
+GH_CONFIG_DIR = "~/.config/gh-work"
+MODE = "x"
+[[hubs.work.projects]]
+path = "backend"
+workspace = "services"
+description = "API and jobs"
+
+[hubs.personal]
+title = "Personal"
+root = "~/personal"
+window = "personal"
+port = 7802
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]Hub{
+		"work": {
+			Name: "work", Title: "Work", Root: filepath.Join(home, "work"), Window: "work", Port: 7801,
+			RouterCommand: []string{"claude", "--model", "sonnet"},
+			AgentCommand:  []string{filepath.Join(home, "bin/claude"), "--verbose"},
+			SecondCommand: []string{"codex", "--no-daemon"},
+			Env:           map[string]string{"GH_CONFIG_DIR": filepath.Join(home, ".config/gh-work"), "MODE": "x"},
+			scanDepth:     2,
+			exclude:       []string{"old-repo"},
+			overrides:     []fileProject{{Path: "backend", Workspace: "services", Description: "API and jobs"}},
+		},
+		// only the required keys: the rest are defaults
+		"personal": {
+			Name: "personal", Title: "Personal", Root: filepath.Join(home, "personal"), Window: "personal", Port: 7802,
+			RouterCommand: []string{"claude", "--model", "opus", "--effort", "low"},
+			AgentCommand:  []string{"claude"},
+			Env:           map[string]string{},
+			scanDepth:     1,
+		},
+	}
+	for name, w := range want {
+		got := cfg.Hubs[name]
+		got.rootInfo = nil // has no expected value; TestRootReplacedAfterLoad needs it
+		if !reflect.DeepEqual(got, w) {
+			t.Errorf("hub %s:\n got %+v\nwant %+v", name, got, w)
+		}
+	}
+	if len(cfg.Hubs) != len(want) {
+		t.Errorf("got %d hubs, want %d", len(cfg.Hubs), len(want))
+	}
+}
+
+func TestLoadExample(t *testing.T) {
+	testHome(t, "sources/work", "sources/personal")
+	cfg, err := Load(filepath.Join("..", "..", "config.example.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"work", "personal"} {
+		if _, ok := cfg.Hubs[name]; !ok {
+			t.Errorf("no hub %q", name)
+		}
+	}
+}
+
+func TestLoadRootThroughSymlink(t *testing.T) {
+	home := testHome(t, "real")
+	symlink(t, filepath.Join(home, "real"), filepath.Join(home, "link"))
+	cfg, err := load(t, hub("work", "~/link", "work", 7801, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := cfg.Hubs["work"].Root, filepath.Join(home, "real"); got != want {
+		t.Errorf("Root = %q, want %q", got, want)
+	}
+}
+
+func TestDefaultPath(t *testing.T) {
+	home := testHome(t)
+	got, err := DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(home, ".config/taskhub/config.toml"); got != want {
+		t.Errorf("DefaultPath = %q, want %q", got, want)
+	}
+}
+
+// hub returns the TOML of one hub; extra is appended to its table.
+func hub(name, root, window string, port int, extra string) string {
+	return strings.NewReplacer("NAME", name, "ROOT", root, "WINDOW", window, "PORT", strconv.Itoa(port)).Replace(`
+[hubs."NAME"]
+title = "T"
+root = "ROOT"
+window = "WINDOW"
+port = PORT
+`) + extra + "\n"
+}
+
+func TestLoadRefusesOneHub(t *testing.T) {
+	// without the refusal of "..", each of these paths would silently mean a directory in work
+	home := testHome(t, "work/api", "work/sub", "outside/sub", "outside/api")
+	symlink(t, filepath.Join(home, "outside", "sub"), filepath.Join(home, "work", "link"))
+	if err := os.WriteFile(filepath.Join(home, "file"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ok := func(extra string) string { return hub("work", "~/work", "work", 7801, extra) }
+	tests := map[string]struct{ body, want string }{
+		"empty file":             {"", "no hubs"},
+		"broken TOML":            {"[hubs.work\n", "line 1"},
+		"wrong type":             {"[hubs.work]\nport = \"x\"\n", "line 2"},
+		"unknown top key":        {"debug = true\n", "debug (line 1)"},
+		"unknown hub key":        {ok(`colour = "red"`), "hubs.work.colour (line 7)"},
+		"unknown router key":     {ok("[hubs.work.router]\nmodel = \"x\""), "hubs.work.router.model"},
+		"unknown agent key":      {ok("[hubs.work.agent]\nthird = []"), "hubs.work.agent.third"},
+		"unknown project key":    {ok("[[hubs.work.projects]]\npath = \"a\"\nname = \"b\""), "hubs.work.projects.name"},
+		"upper case name":        {hub("Work", "~/work", "work", 7801, ""), "a-z, 0-9 and -"},
+		"name with a path":       {hub("../work", "~/work", "work", 7801, ""), "a-z, 0-9 and -"},
+		"empty name":             {hub("", "~/work", "work", 7801, ""), "a-z, 0-9 and -"},
+		"no title":               {"[hubs.work]\nroot = \"~/work\"\nwindow = \"w\"\nport = 1\n", "title is empty"},
+		"no window":              {hub("work", "~/work", "", 7801, ""), "window is empty"},
+		"port 0":                 {hub("work", "~/work", "work", 0, ""), "port 0"},
+		"port too high":          {hub("work", "~/work", "work", 65536, ""), "port 65536"},
+		"no root":                {hub("work", "", "work", 7801, ""), "must be an absolute path"},
+		"relative root":          {hub("work", "work", "work", 7801, ""), "must be an absolute path"},
+		"missing root":           {hub("work", "~/absent", "work", 7801, ""), "resolve root"},
+		"root is a file":         {hub("work", "~/file", "work", 7801, ""), "not a directory"},
+		"scan_depth 0":           {ok("scan_depth = 0"), "scan_depth 0"},
+		"empty router command":   {ok("[hubs.work.router]\ncommand = []"), "router.command has no program"},
+		"empty agent program":    {ok("[hubs.work.agent]\ncommand = [\"\"]"), "agent.command has no program"},
+		"empty second program":   {ok("[hubs.work.agent]\nsecond = [\"\"]"), "agent.second has no program"},
+		"TASKHUB_ variable":      {ok("[hubs.work.env]\nTASKHUB_HUB = \"personal\""), "env must not set TASKHUB_HUB"},
+		"AGTERM_ variable":       {ok("[hubs.work.env]\nAGTERM_PANE_ID = \"1\""), "env must not set AGTERM_PANE_ID"},
+		"root with ..":           {hub("work", "~/work/link/../api", "work", 7801, ""), "root: path"},
+		"exclude with ..":        {ok(`exclude = ["old", "link/../api"]`), "exclude[1]: path"},
+		"project with ..":        {ok("[[hubs.work.projects]]\npath = \"link/../api\""), "projects[0]: path"},
+		"project with ~ and ..":  {ok("[[hubs.work.projects]]\npath = \"~/work/link/../api\""), "projects[0]: path"},
+		"project without a path": {ok("[[hubs.work.projects]]\nworkspace = \"x\""), "projects[0]: path is empty"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := load(t, tt.body)
+			wantError(t, err, tt.want)
+		})
+	}
+}
+
+func TestLoadRefusesMissingFile(t *testing.T) {
+	testHome(t)
+	_, err := Load(filepath.Join(t.TempDir(), "absent.toml"))
+	wantError(t, err, "absent.toml")
+}
+
+func TestLoadRefusesSharedHubs(t *testing.T) {
+	home := testHome(t, "a/inner", "b", "ab")
+	symlink(t, filepath.Join(home, "a"), filepath.Join(home, "same"))
+	symlink(t, filepath.Join(home, "a", "inner"), filepath.Join(home, "nested"))
+
+	tests := map[string]struct {
+		rootA, rootB, windowB string
+		portB                 int
+		want                  string // empty means that the config loads
+	}{
+		"separate":               {"~/a", "~/b", "two", 2, ""},
+		"common name prefix":     {"~/a", "~/ab", "two", 2, ""},
+		"same window":            {"~/a", "~/b", "one", 2, `both use window "one"`},
+		"same port":              {"~/a", "~/b", "two", 1, "both use port 1"},
+		"same root":              {"~/a", "~/a/", "two", 2, "contains root"},
+		"second inside first":    {"~/a", "~/a/inner", "two", 2, "contains root"},
+		"first inside second":    {"~/a/inner", "~/a", "two", 2, "contains root"},
+		"same through symlink":   {"~/a", "~/same", "two", 2, "contains root"},
+		"nested through symlink": {"~/a", "~/nested", "two", 2, "contains root"},
+	}
+	// macOS volumes are usually case-insensitive: there "~/A" is the same directory
+	if _, err := os.Stat(filepath.Join(home, "A")); err == nil {
+		tt := tests["same root"]
+		tt.rootB = "~/A"
+		tests["same root in another case"] = tt
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := load(t, hub("one", tt.rootA, "one", 1, "")+hub("two", tt.rootB, tt.windowB, tt.portB, ""))
+			if tt.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			wantError(t, err, tt.want)
+		})
+	}
+}

@@ -1,0 +1,33 @@
+# Copy to ~/.config/taskhub/config.toml. An unknown key is an error.
+# Each hub needs its own root, window and port. A root must exist, and must not
+# be inside the root of another hub.
+
+[hubs.work]
+title = "Work"
+root = "~/sources/work"
+window = "work"            # agterm window name, created if missing
+port = 7801
+scan_depth = 1             # look for git repos this deep under root
+# exclude = ["old-repo"]   # paths relative to root
+
+[hubs.work.router]
+command = ["claude", "--model", "opus", "--effort", "low"]
+
+[hubs.work.agent]
+command = ["claude"]
+# second = ["codex", "--no-daemon"]   # optional right pane
+
+[hubs.work.env]            # extra environment for this hub's sessions
+# GH_CONFIG_DIR = "~/.config/gh-work"
+
+# Optional, only to override what the scan finds.
+# [[hubs.work.projects]]
+# path = "backend"         # relative to root
+# workspace = "services"   # agterm workspace, default "projects"
+# description = "API and jobs"
+
+[hubs.personal]
+title = "Personal"
+root = "~/sources/personal"
+window = "personal"
+port = 7802

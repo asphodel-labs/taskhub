@@ -27,7 +27,8 @@ func TestHookFixtures(t *testing.T) {
 		"stop.json":                               {"last_assistant_message", "background_tasks"},
 		"stop_background.json":                    {"last_assistant_message", "background_tasks"},
 		"stop_failure.json":                       {"last_assistant_message", "error"},
-		"user_prompt_submit.json":                 {"prompt"},
+		"user_prompt_submit.json":                 {"prompt", "prompt_id"},
+		"user_prompt_submit_pasted.json":          {"prompt", "prompt_id"},
 		"user_prompt_submit_subagent_report.json": {"prompt"},
 		"user_prompt_submit_wake.json":            {"prompt"},
 	}
@@ -62,33 +63,59 @@ func TestHookFixtures(t *testing.T) {
 	}
 }
 
-// TestClaudeLogFixture checks that the log lines that prove a delivery are present for all three ways.
+// TestClaudeLogFixture checks that the log has the lines that prove a delivery by hook,
+// and the lines that name the author of a prompt.
 func TestClaudeLogFixture(t *testing.T) {
 	data, err := os.ReadFile("testdata/claude_log.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}
-	marked := map[string]bool{}
+	receipts := map[string]bool{}
+	authors := map[string]bool{}
 	for line := range bytes.Lines(data) {
 		var entry struct {
-			Type   string `json:"type"`
-			Origin struct {
+			Type     string `json:"type"`
+			PromptID string `json:"promptId"`
+			Origin   struct {
 				Kind string `json:"kind"`
 			} `json:"origin"`
+			Message struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"message"`
 			Attachment struct {
-				Type string `json:"type"`
+				Type      string          `json:"type"`
+				HookEvent string          `json:"hookEvent"`
+				Content   json.RawMessage `json:"content"`
+				Origin    struct {
+					Kind string `json:"kind"`
+				} `json:"origin"`
 			} `json:"attachment"`
 		}
 		if err := json.Unmarshal(line, &entry); err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(line), "[taskhub message ") {
-			marked[entry.Type+" "+entry.Origin.Kind+entry.Attachment.Type] = true
+		// Only the canonical content counts: the raw hook output and "rendered" repeat the text.
+		if strings.Contains(string(entry.Message.Content)+string(entry.Attachment.Content), "(taskhub receipt ") {
+			receipts[entry.Type+" "+entry.Origin.Kind+entry.Attachment.Type+entry.Attachment.HookEvent] = true
+		}
+		if entry.PromptID != "" && entry.Origin.Kind != "" {
+			authors[entry.Origin.Kind] = true
+		}
+		if entry.Attachment.Type == "queued_command" {
+			authors["queued "+entry.Attachment.Origin.Kind] = true
 		}
 	}
-	for _, kind := range []string{"user human", "user task-notification", "attachment hook_additional_context"} {
-		if !marked[kind] {
-			t.Errorf("no marked log line of kind %q", kind)
+	for _, kind := range []string{"user task-notification", "attachment hook_additional_contextPostToolUse"} {
+		if !receipts[kind] {
+			t.Errorf("no log line with a receipt of kind %q", kind)
+		}
+	}
+	if len(receipts) != 2 {
+		t.Errorf("got receipts in %d kinds of lines, want 2: %v", len(receipts), receipts)
+	}
+	for _, kind := range []string{"human", "task-notification", "queued human"} {
+		if !authors[kind] {
+			t.Errorf("no log line with a prompt of origin %q", kind)
 		}
 	}
 }

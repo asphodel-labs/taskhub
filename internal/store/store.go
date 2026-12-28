@@ -82,6 +82,14 @@ func Open(ctx context.Context, dir, hub string) (*Store, error) {
 	return s, nil
 }
 
+// OpenExisting is Open for a hook: it creates nothing if the hub has no database.
+func OpenExisting(ctx context.Context, dir, hub string) (*Store, error) {
+	if _, err := os.Stat(filepath.Join(dir, dbFile)); err != nil {
+		return nil, fmt.Errorf("find the hub's database: %w", err)
+	}
+	return Open(ctx, dir, hub)
+}
+
 // Close closes the database.
 func (s *Store) Close() error {
 	return s.db.Close()

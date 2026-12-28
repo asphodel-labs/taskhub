@@ -63,7 +63,7 @@ var commands = map[string]command{
 	"settle":   {},
 
 	// internal
-	"hook":   {},
+	"hook":   {run: runHook},
 	"serve":  {flags: []string{"demo"}, noHub: func(f map[string]bool) bool { return f["demo"] }},
 	"launch": {run: runLaunch},
 }

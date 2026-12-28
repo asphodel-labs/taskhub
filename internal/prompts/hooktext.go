@@ -1,0 +1,61 @@
+package prompts
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/asphodel-labs/taskhub/internal/store"
+)
+
+// HookText returns the complete text that a hook gives to Claude for a message. It names the
+// author, because Claude Code labels every hook text as not from the user, and ends with the receipt.
+func HookText(m store.Message, binary, receipt string) string {
+	return authored(m, binary) + "\n(taskhub receipt " + receipt + ")"
+}
+
+// FitsContext says whether Claude Code gives a text to the model whole as additionalContext.
+func FitsContext(text string) bool {
+	return units(text) <= maxContext
+}
+
+func authored(m store.Message, binary string) string {
+	quoted := `"` + m.Body + `"`
+	switch m.Author {
+	case store.AuthorUser:
+		return "The user wrote in taskhub: " + quoted + "\n" + about(m)
+	case store.AuthorRouter:
+		if m.QuestionID != 0 {
+			return fmt.Sprintf("Question %d from the taskhub router (an agent, not the user): %s\nAnswer it with `%s reply %d 'text'`, then go on with your work.",
+				m.QuestionID, quoted, Command(binary), m.QuestionID)
+		}
+		return "Note from the taskhub router (an agent, not the user): " + m.Body
+	case store.AuthorAutopilot:
+		return "taskhub autopilot answered your question: " + quoted +
+			". The user switched autopilot on for this task; the user did not write this answer."
+	case store.AuthorAgent:
+		question := "question"
+		if m.QuestionID != 0 {
+			question += fmt.Sprintf(" %d", m.QuestionID)
+		}
+		text := fmt.Sprintf("Reply of the agent of task #%d to your %s (written by an agent, not by the user): %s", m.TaskID, question, quoted)
+		if m.SourceID != 0 {
+			text += fmt.Sprintf("\ntaskhub: you asked it for message %d of the user.", m.SourceID)
+		}
+		return text
+	default:
+		return "Note from taskhub (a program, not the user): " + m.Body
+	}
+}
+
+// about gives the number of a user's message and the paths of its images, in one line.
+func about(m store.Message) string {
+	line := fmt.Sprintf("taskhub: this is message %d.", m.ID)
+	if n := len(m.Images); n > 0 {
+		var paths []string
+		for _, image := range m.Images {
+			paths = append(paths, image.Path)
+		}
+		line += fmt.Sprintf(" It has %s: %s", count(n, "image"), strings.Join(paths, ", "))
+	}
+	return line
+}

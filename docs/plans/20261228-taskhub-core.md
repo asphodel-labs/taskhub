@@ -213,7 +213,7 @@ One delivery carries one message, always the oldest that is `queued`, or `uncert
 6. **Proof**: `hook prompt` receives exactly the text of the run's one unresolved delivery, which for a paste must be in phase `return pending` or `uncertain`. It first removes the `<pasted_content>` tags that Claude Code puts around a long paste. It marks the message `delivered` and the turn `busy` in one transaction. It ends before its turn starts, so it cannot confirm a later paste of the same text.
 
 **Hook text**
-1. `taskhub hook wait` runs with `asyncRewake` and `timeout: 2000000` (the value the agterm recipe uses) from `SessionStart`, `UserPromptSubmit`, `PostToolUse` and `Stop`. It exits at once if this run already has a live waiter. Otherwise it checks the database every 300 ms. If the turn is idle, the run has no other unresolved delivery and the first message is not the user's, it claims that message, prints it to stderr and exits with code 2, which starts a new turn. It does not change `turn`: the `hook prompt` of the new turn does.
+1. `taskhub hook wait` runs with `asyncRewake` and `timeout: 2000000` (the value the agterm recipe uses) from `SessionStart`, `UserPromptSubmit`, `PostToolUse` and `Stop`. It exits at once if this run already has a live waiter. It also exits at once for a call that carries `agent_id`: the main agent's own events start a waiter. Otherwise it checks the database every 300 ms. If the turn is idle, the run has no other unresolved delivery and the first message is not the user's, it claims that message, prints it to stderr and exits with code 2, which starts a new turn. It does not change `turn`: the `hook prompt` of the new turn does.
 2. `hook tool` (`PostToolUse`, synchronous) prints the first message as `additionalContext`, one per tool call. It skips calls that carry `agent_id`, so a subagent never takes the text. It takes nothing while the run has another unresolved delivery. A text whose complete output is over 10,000 UTF-16 units waits until the agent is idle: Claude Code cuts longer text.
 3. Every text names its author. Tested wordings: `The user wrote in taskhub: "…"`, `Note from the taskhub router (an agent, not the user): …`, `taskhub autopilot answered your question: "…". The user switched autopilot on for this task; the user did not write this answer.` For the user's text, the message number and image paths follow as a separate line. No text tells the model to disregard Claude Code's label or to take hook text as an approval.
 4. The output ends with `(taskhub receipt <random>)`, new for each delivery.
@@ -500,17 +500,20 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 ### Task 8: Deliver messages through hooks
 
 **Files:**
-- Create: `internal/hook/hook.go`, `internal/hook/wait.go`, `internal/hook/tool.go`, `internal/hook/wait_test.go`, `internal/hook/tool_test.go`
+- Create: `internal/hook/hook.go`, `internal/hook/wait.go`, `internal/hook/tool.go`, `internal/hook/hook_test.go`, `internal/hook/wait_test.go`, `internal/hook/tool_test.go`
+- Create: `internal/prompts/hooktext.go`, `internal/store/waiter.go`, `cmd/taskhub/hook.go`
+- Modify: `internal/store/store.go`, `cmd/taskhub/main.go`
 
-- [ ] implement `hook start`: bind conversation id and log path to the run; on `/clear` end the run; on compaction change nothing
-- [ ] implement `hook wait` and `hook tool` as described in "Delivery of a message", for task runs and the router run: one message per delivery, author in every text, a new receipt per delivery, the size limit in UTF-16 units
-- [ ] `hook wait` exits 0 when its run ended, Claude's pid is gone, or its parent closed the output pipe
-- [ ] on an internal error a hook writes to `<data>/hook.log` and exits 0, so it never breaks the agent's turn
-- [ ] write tests for delivery when idle and when busy, the wording for each author, the order of several messages over several calls, a text at and over the size limit with emoji, and that a second waiter exits
-- [ ] write tests that `hook wait` never takes the user's text, that `hook tool` never takes an `idle_only` text (an answer, a text from an offer), and that neither takes anything while another delivery is unresolved
-- [ ] write tests that kill the hook before the claim, between claim and output, and after output: the text ends as `queued`, `sending`, `uncertain` or `delivered`, never missing; a killed waiter leaves the turn idle, and "It arrived" or Resend frees the run
-- [ ] write tests for: subagent call, dead pid, changed conversation, ended run
-- [ ] run tests - must pass before task 9
+- [x] implement `hook start`: bind conversation id and log path to the run; on `/clear` end the run; on compaction change nothing
+- [x] implement `hook wait` and `hook tool` as described in "Delivery of a message", for task runs and the router run: one message per delivery, author in every text, a new receipt per delivery, the size limit in UTF-16 units
+- [x] `hook wait` exits 0 when its run ended, Claude's pid is gone, or its parent closed the output pipe
+- [x] on an internal error a hook writes to `<data>/hook.log` and exits 0, so it never breaks the agent's turn
+- [x] write tests for delivery when idle and when busy, the wording for each author, the order of several messages over several calls, a text at and over the size limit with emoji, and that a second waiter exits
+- [x] write tests that `hook wait` never takes the user's text, that `hook tool` never takes an `idle_only` text (an answer, a text from an offer), and that neither takes anything while another delivery is unresolved
+- [x] write tests that kill the hook before the claim, between claim and output, and after output: the text ends as `queued`, `sending`, `uncertain` or `delivered`, never missing; a killed waiter leaves the turn idle, and "It arrived" or Resend frees the run
+- [x] write tests for: subagent call, dead pid, changed conversation, ended run
+- [x] ➕ `hook start` also ends the run when Claude reports another conversation in the run's pane without `/clear` (`resume`, `fork`); `hook wait` starts no waiter for a subagent's tool call; a hook never creates a database
+- [x] run tests - must pass before task 9
 
 ### Task 9: Track turns, questions and permission requests
 

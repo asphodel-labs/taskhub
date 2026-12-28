@@ -19,7 +19,8 @@ See `docs/plans/` for the design.
 - `internal/execx`: the `Runner` interface for external commands.
 - `internal/agterm`: one agterm window through `agtermctl`: tree, sessions, paste, screen, the rules for an empty input line.
 - `internal/launch`: replace the process in a pane with Claude: flags, settings file, environment, first prompt. Tests replace `Launcher.Exec`.
-- `internal/prompts`: the texts for the agents: `agent.md` and the facts that go with a prompt.
+- `internal/hook`: the hooks of a hub session. A failure goes to `hook.log` and exits 0; only `hook wait` exits 2, which wakes Claude.
+- `internal/prompts`: the texts for the agents: `agent.md`, the facts that go with a prompt, and the texts of hooks.
 
 ## Rules
 

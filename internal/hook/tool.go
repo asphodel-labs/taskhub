@@ -1,0 +1,42 @@
+package hook
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/asphodel-labs/taskhub/internal/prompts"
+	"github.com/asphodel-labs/taskhub/internal/store"
+)
+
+type output struct {
+	Specific specificOutput `json:"hookSpecificOutput"`
+}
+
+type specificOutput struct {
+	Event   string `json:"hookEventName"`
+	Context string `json:"additionalContext"`
+}
+
+// tool handles PostToolUse: it gives the working agent the first text that waits. A failed tool
+// call takes none, because only a text of PostToolUse can be proven in the log. A subagent takes
+// none, because the text is for the main agent.
+func (c call) tool(ctx context.Context) (int, error) {
+	if c.in.Event != "PostToolUse" || c.in.AgentID != "" {
+		return 0, nil
+	}
+	d, err := c.store.ClaimTool(ctx, c.caller, func(m store.Message, receipt string) (string, bool) {
+		text := prompts.HookText(m, c.Binary, receipt)
+		return text, prompts.FitsContext(text) // a longer one waits until Claude is idle
+	})
+	if notMine(err) || nothingToSend(err) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if err := json.NewEncoder(c.Stdout).Encode(output{specificOutput{Event: c.in.Event, Context: d.Text}}); err != nil {
+		return 0, fmt.Errorf("print message %d: %w", d.MessageID, err)
+	}
+	return 0, nil
+}

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"time"
 
 	_ "modernc.org/sqlite" // the "sqlite" driver
 )
@@ -38,6 +39,8 @@ var (
 	ErrMismatch = errors.New("database does not match the config")
 	// ErrOpenTasks means that a rebind was refused because a task is open.
 	ErrOpenTasks = errors.New("a task is still open")
+	// ErrNotFound means that the database has no row with the given id.
+	ErrNotFound = errors.New("not found")
 )
 
 // Store is the open database of one hub.
@@ -105,23 +108,39 @@ func (s *Store) Bind(ctx context.Context, root, windowID string) error {
 	})
 }
 
-// Rebind replaces the saved root and window. It returns ErrOpenTasks while a task is open.
+// Rebind replaces the saved root and window, and ends every run that is still alive: it works in
+// the old ones. It returns ErrOpenTasks and changes nothing if a task is open, or if the end of its
+// run would reopen it for a text that waits to be sent again. The caller must hold the server's
+// lock, so that no server works with the old values.
 func (s *Store) Rebind(ctx context.Context, root, windowID string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		var open int
-		err := tx.QueryRowContext(ctx,
-			`SELECT count(*) FROM tasks WHERE state IN ('new', 'opening', 'running')`).Scan(&open)
-		if err != nil {
-			return fmt.Errorf("count open tasks: %w", err)
+		if err := refuseOpenTasks(ctx, tx); err != nil {
+			return err
 		}
-		if open > 0 {
-			return fmt.Errorf("%w (%d)", ErrOpenTasks, open)
+		if err := endAllRuns(ctx, tx); err != nil {
+			return err
+		}
+		if err := refuseOpenTasks(ctx, tx); err != nil {
+			return err
 		}
 		if err := setMeta(ctx, tx, metaRoot, root); err != nil {
 			return err
 		}
 		return setMeta(ctx, tx, metaWindow, windowID)
 	})
+}
+
+func refuseOpenTasks(ctx context.Context, tx *sql.Tx) error {
+	var open int
+	err := tx.QueryRowContext(ctx,
+		`SELECT count(*) FROM tasks WHERE state IN ('new', 'opening', 'running')`).Scan(&open)
+	if err != nil {
+		return fmt.Errorf("count open tasks: %w", err)
+	}
+	if open > 0 {
+		return fmt.Errorf("%w (%d)", ErrOpenTasks, open)
+	}
+	return nil
 }
 
 // Read calls fn in one read transaction and returns the revision that belongs to what fn has
@@ -171,7 +190,24 @@ func (s *Store) prepare(ctx context.Context, hub string) error {
 // querier is a database or a transaction.
 type querier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
+
+// change runs one statement and returns the number of changed rows. what names it in an error.
+func change(ctx context.Context, tx *sql.Tx, what, query string, args ...any) (int64, error) {
+	res, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", what, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", what, err)
+	}
+	return n, nil
+}
+
+// nowMS is the current time as it is stored.
+func nowMS() int64 { return time.Now().UnixMilli() }
 
 func hasSchema(ctx context.Context, db *sql.DB) (bool, error) {
 	var n int

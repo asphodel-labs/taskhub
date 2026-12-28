@@ -15,7 +15,7 @@ See `docs/plans/` for the design.
 
 - `cmd/taskhub/`: parse `--hub`, choose the subcommand.
 - `internal/config`: load and check `config.toml`, find the projects of a hub.
-- `internal/store`: the SQLite database of one hub: schema, transactions, revision.
+- `internal/store`: the SQLite database of one hub: schema, revision, tasks, runs, messages, deliveries. A change that must be all-or-nothing is one exported method with one write transaction.
 - `internal/execx`: the `Runner` interface for external commands.
 
 ## Rules

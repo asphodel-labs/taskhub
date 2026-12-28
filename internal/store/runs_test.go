@@ -1,0 +1,532 @@
+package store
+
+import (
+	"errors"
+	"testing"
+)
+
+func run(t *testing.T, s *Store, id string) Run {
+	t.Helper()
+	got, err := s.Run(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// startingRun starts a run up to the moment when Claude runs. taskID is 0 for the router.
+func startingRun(t *testing.T, s *Store, taskID int64) Caller {
+	t.Helper()
+	ctx := t.Context()
+	r, err := s.StartRun(ctx, taskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := Caller{RunID: r.ID, PaneID: "pane-" + r.ID, ConversationID: "conv-" + r.ID}
+	if err := s.SetRunSession(ctx, r.ID, "session", c.PaneID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LaunchRun(ctx, r.ID, c.PaneID, 42); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// activeRun is a run after SessionStart, with an idle turn.
+func activeRun(t *testing.T, s *Store, taskID int64) Caller {
+	t.Helper()
+	c := startingRun(t, s, taskID)
+	bind(t, s, c)
+	return c
+}
+
+func bind(t *testing.T, s *Store, c Caller) {
+	t.Helper()
+	if err := s.BindRun(t.Context(), c, "/log"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func startTurn(t *testing.T, s *Store, c Caller, prompt string) *Message {
+	t.Helper()
+	m, err := s.StartTurn(t.Context(), c, prompt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func endTurn(t *testing.T, s *Store, c Caller) {
+	t.Helper()
+	if err := s.EndTurn(t.Context(), c, "", 0); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func endRunNow(t *testing.T, s *Store, id string) {
+	t.Helper()
+	if err := s.EndRun(t.Context(), id, "", LogRead{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRunOfTask(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	id := newTask(t, s)
+	c := startingRun(t, s, id)
+	if got := task(t, s, id).State; got != TaskOpening {
+		t.Errorf("task = %s, want opening", got)
+	}
+	if _, err := s.CheckCaller(ctx, c); !errors.Is(err, ErrRunNotActive) {
+		t.Errorf("caller before SessionStart: %v, want ErrRunNotActive", err)
+	}
+	if err := s.LaunchRun(ctx, c.RunID, c.PaneID, 43); !errors.Is(err, ErrLaunched) {
+		t.Errorf("second launch: %v, want ErrLaunched", err)
+	}
+	for range 2 { // SessionStart comes again after a compaction
+		bind(t, s, c)
+	}
+	if got := task(t, s, id).State; got != TaskRunning {
+		t.Errorf("task = %s, want running", got)
+	}
+
+	startTurn(t, s, c, "a")
+	startTurn(t, s, c, "typed while Claude works")
+	if got := run(t, s, c.RunID); got.Turn != TurnBusy || got.TurnNo != 1 {
+		t.Errorf("turn = %s %d, want busy 1", got.Turn, got.TurnNo)
+	}
+	if err := s.EndTurn(ctx, c, "last", 2); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.CheckCaller(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.TurnEndedAt == 0 || got.StartedAt == 0 {
+		t.Errorf("times = %d, %d, want both set", got.TurnEndedAt, got.StartedAt)
+	}
+	got.TurnEndedAt, got.StartedAt = 0, 0
+	want := Run{ID: c.RunID, TaskID: id, State: RunActive, SessionID: "session", PaneID: c.PaneID, PID: 42,
+		ConversationID: c.ConversationID, Turn: TurnIdle, TurnNo: 1, LastWords: "last", Background: 2, LogPath: "/log"}
+	if got != want {
+		t.Errorf("run = %+v, want %+v", got, want)
+	}
+}
+
+func TestOneLiveRun(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	id := newTask(t, s)
+	for _, owner := range []int64{id, 0} { // the task's and the router's run live side by side
+		first := activeRun(t, s, owner)
+		if _, err := s.StartRun(ctx, owner); !errors.Is(err, ErrRunExists) {
+			t.Errorf("second run of %d: %v, want ErrRunExists", owner, err)
+		}
+		if got := run(t, s, first.RunID).TaskID; got != owner {
+			t.Errorf("run belongs to %d, want %d", got, owner)
+		}
+	}
+	mustExec(t, s, `UPDATE runs SET state = 'ended'`)
+	if _, err := s.StartRun(ctx, id); !errors.Is(err, ErrTaskState) {
+		t.Errorf("run of a running task: %v, want ErrTaskState", err)
+	}
+	if _, err := s.StartRun(ctx, 99); !errors.Is(err, ErrNotFound) {
+		t.Errorf("run of an unknown task: %v, want ErrNotFound", err)
+	}
+}
+
+func TestLaunchRefusesWrongPane(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	r, err := s.StartRun(ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetRunSession(ctx, r.ID, "s", "p1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LaunchRun(ctx, r.ID, "p2", 1); !errors.Is(err, ErrWrongPane) {
+		t.Errorf("launch: %v, want ErrWrongPane", err)
+	}
+	if err := s.LaunchRun(ctx, r.ID, "p1", 1); err != nil {
+		t.Errorf("a refused launch changed the run: %v", err)
+	}
+	if err := s.BindRun(ctx, Caller{RunID: r.ID, PaneID: "p2", ConversationID: "c"}, ""); !errors.Is(err, ErrWrongPane) {
+		t.Errorf("SessionStart: %v, want ErrWrongPane", err)
+	}
+}
+
+func TestLateAndForeignEvents(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	id := newTask(t, s)
+	old := activeRun(t, s, id)
+	neverBound := startingRun(t, s, 0)
+	endRunNow(t, s, neverBound.RunID)
+	endRunNow(t, s, old.RunID)
+	if err := s.SetTaskState(ctx, id, TaskNew); err != nil {
+		t.Fatal(err)
+	}
+	current := activeRun(t, s, id)
+	startTurn(t, s, current, "work")
+
+	compose := func(Message, string) (string, bool) { return "x", true }
+	events := map[string]func(Caller) error{
+		"start turn": func(c Caller) error { _, err := s.StartTurn(ctx, c, "x"); return err },
+		"end turn":   func(c Caller) error { return s.EndTurn(ctx, c, "late", 0) },
+		"command":    func(c Caller) error { _, err := s.CheckCaller(ctx, c); return err },
+		"wake":       func(c Caller) error { _, err := s.ClaimWake(ctx, c, compose); return err },
+		"tool":       func(c Caller) error { _, err := s.ClaimTool(ctx, c, compose); return err },
+	}
+	events["session start"] = func(c Caller) error { return s.BindRun(ctx, c, "/late") }
+	wrongPane, wrongConversation := current, current
+	wrongPane.PaneID = "other"
+	wrongConversation.ConversationID = "other"
+	before := revision(t, s)
+	for name, event := range events {
+		for _, tt := range []struct {
+			name   string
+			caller Caller
+			want   error
+		}{
+			{"ended run", old, ErrRunNotActive},
+			{"run that ended before SessionStart", neverBound, ErrRunNotActive},
+			{"unknown run", Caller{RunID: "x"}, ErrRunNotActive},
+			{"wrong pane", wrongPane, ErrWrongPane},
+			{"wrong conversation", wrongConversation, ErrWrongConversation},
+		} {
+			if err := event(tt.caller); !errors.Is(err, tt.want) {
+				t.Errorf("%s, %s: %v, want %v", name, tt.name, err, tt.want)
+			}
+		}
+	}
+	for name, err := range map[string]error{
+		"session": s.SetRunSession(ctx, old.RunID, "s", "p"),
+		"launch":  s.LaunchRun(ctx, old.RunID, old.PaneID, 1),
+		"log":     s.RecordLog(ctx, old.RunID, LogRead{Offset: 9}),
+		"end":     s.EndRun(ctx, old.RunID, "again", LogRead{}),
+	} {
+		if !errors.Is(err, ErrRunNotActive) {
+			t.Errorf("%s of an ended run: %v, want ErrRunNotActive", name, err)
+		}
+	}
+	if got := revision(t, s); got != before {
+		t.Errorf("refused events changed the database, revision %d -> %d", before, got)
+	}
+}
+
+func TestRecordLogNeverGoesBack(t *testing.T) {
+	s := newStore(t)
+	c := activeRun(t, s, 0)
+	for _, offset := range []int64{10, 5} {
+		if err := s.RecordLog(t.Context(), c.RunID, LogRead{Offset: offset}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := run(t, s, c.RunID).LogOffset; got != 10 {
+		t.Errorf("offset = %d, want 10", got)
+	}
+}
+
+func TestEndRunSettlesWhatWaits(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	id := newTask(t, s)
+	other := newTask(t, s)
+	c := activeRun(t, s, id)
+	mustExec(t, s, `INSERT INTO questions (id, task_id, run_id, source, text, opened_at) VALUES (1, 1, '`+c.RunID+`', 'need', 'q', 1)`)
+	open := queue(t, s, id, "open")
+	mustExec(t, s, `INSERT INTO offers (id, task_id, run_id, message_id, text) VALUES (1, 1, '`+c.RunID+`', 1, 'o')`)
+	if _, err := s.ClaimPaste(ctx, c.RunID); err != nil {
+		t.Fatal(err)
+	}
+	answer := addMessageOf(t, s, Message{TaskID: id, Recipient: ToTask, Author: AuthorUser, Kind: KindAnswer, Body: "yes", IdleOnly: true, State: MessageQueued})
+	waiting := queue(t, s, id, "waiting")
+	foreign := addMessageOf(t, s, Message{TaskID: other, Recipient: ToTask, Author: AuthorUser, Kind: KindAnswer, Body: "yes", IdleOnly: true, State: MessageQueued})
+
+	if err := s.EndRun(ctx, c.RunID, "Claude is gone.", LogRead{}); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[int64]MessageState{open: MessageUncertain, answer: MessageUnsent, waiting: MessageQueued, foreign: MessageQueued} {
+		if got := message(t, s, id); got.State != want {
+			t.Errorf("message %q = %s, want %s", got.Body, got.State, want)
+		}
+	}
+	if message(t, s, answer).Reason == "" {
+		t.Error("the unsent answer has no reason")
+	}
+	for query, want := range map[string]string{
+		`SELECT state FROM questions`:                   "closed",
+		`SELECT resolved_at > opened_at FROM questions`: "1",
+		`SELECT state FROM offers`:                      "expired",
+		`SELECT state FROM runs`:                        "ended",
+		`SELECT author || kind || state || body FROM messages WHERE recipient = 'user'`: "systemnoteshownClaude is gone.",
+	} {
+		var got string
+		if err := s.db.QueryRowContext(ctx, query).Scan(&got); err != nil || got != want {
+			t.Errorf("%s = %q, %v, want %q", query, got, err, want)
+		}
+	}
+	if got := task(t, s, id).State; got != TaskLost {
+		t.Errorf("task = %s, want lost", got)
+	}
+
+	// the next run gets the waiting text, and the uncertain one does not block it
+	if err := s.SetTaskState(ctx, id, TaskNew); err != nil {
+		t.Fatal(err)
+	}
+	next := startingRun(t, s, id)
+	d, err := s.ClaimLaunch(ctx, next.RunID)
+	if err != nil || d.MessageID != waiting {
+		t.Errorf("first message of the next run = %+v, %v, want message %d", d, err, waiting)
+	}
+}
+
+func TestEndRunTakesProof(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		texts func(sent string) []string
+		want  MessageState
+	}{
+		{"proof", func(sent string) []string { return []string{"other", "<tag>" + sent + "</tag>"} }, MessageDelivered},
+		{"cut text", func(sent string) []string { return []string{sent[1:]} }, MessageUncertain},
+		{"nothing", func(string) []string { return nil }, MessageUncertain},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newStore(t)
+			c := activeRun(t, s, newTask(t, s))
+			id := addMessageOf(t, s, Message{TaskID: 1, Recipient: ToTask, Author: AuthorRouter, Kind: KindNote, Body: "note", State: MessageQueued})
+			d, err := s.ClaimWake(t.Context(), c, withReceipt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.EndRun(t.Context(), c.RunID, "", LogRead{Offset: 7, HookTexts: tt.texts(d.Text)}); err != nil {
+				t.Fatal(err)
+			}
+			if got := message(t, s, id).State; got != tt.want {
+				t.Errorf("message = %s, want %s", got, tt.want)
+			}
+			if got := run(t, s, c.RunID).LogOffset; got != 7 {
+				t.Errorf("offset = %d, want 7", got)
+			}
+		})
+	}
+}
+
+func TestEndRunKeepsFinishedTask(t *testing.T) {
+	s := newStore(t)
+	id := newTask(t, s)
+	c := activeRun(t, s, id)
+	if err := s.SetTaskState(t.Context(), id, TaskDone); err != nil {
+		t.Fatal(err)
+	}
+	endRunNow(t, s, c.RunID)
+	if got := task(t, s, id).State; got != TaskDone {
+		t.Errorf("task = %s, want done", got)
+	}
+}
+
+func TestEndRouterRun(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	c := activeRun(t, s, 0)
+	sent, waiting := queue(t, s, 0, "sent"), queue(t, s, 0, "waiting")
+	pasted(t, s, c.RunID)
+	startTurn(t, s, c, "sent")
+	endRunNow(t, s, c.RunID)
+	if got := message(t, s, sent); got.State != MessageDelivered || got.Handled != "no" {
+		t.Errorf("sent message = %s, handled %q, want delivered and no", got.State, got.Handled)
+	}
+	if got := message(t, s, waiting); got.State != MessageQueued || got.Handled != "" {
+		t.Errorf("waiting message = %s, handled %q, want queued", got.State, got.Handled)
+	}
+	next := activeRun(t, s, 0)
+	if d, err := s.ClaimPaste(ctx, next.RunID); err != nil || d.MessageID != waiting {
+		t.Errorf("claim of the next run = %+v, %v, want message %d", d, err, waiting)
+	}
+}
+
+// routed gives the router a text of the user and starts its turn.
+func routed(t *testing.T, s *Store, c Caller, text string) int64 {
+	t.Helper()
+	id := queue(t, s, 0, text)
+	pasted(t, s, c.RunID)
+	startTurn(t, s, c, text)
+	return id
+}
+
+func wantHandled(t *testing.T, s *Store, id int64, want string) {
+	t.Helper()
+	if got := message(t, s, id).Handled; got != want {
+		t.Errorf("message %d: handled = %q, want %q", id, got, want)
+	}
+}
+
+func TestTurnEndJudgesRouterMessage(t *testing.T) {
+	s := newStore(t)
+	c := activeRun(t, s, 0)
+	done := routed(t, s, c, "a")
+	wantHandled(t, s, done, "")
+	mustExec(t, s, `UPDATE messages SET handled = 'yes'`)
+	endTurn(t, s, c)
+	wantHandled(t, s, done, "yes")
+
+	// the first part was started, then the second attempt does nothing
+	unfinished := routed(t, s, c, "b")
+	mustExec(t, s, `INSERT INTO actions (message_id, action, result, created_at) VALUES (2, 'start', '{}', 1)`)
+	endTurn(t, s, c)
+	wantHandled(t, s, unfinished, "no")
+	mustExec(t, s, `UPDATE messages SET state = 'queued' WHERE id = 2`) // Send again
+	pasted(t, s, c.RunID)
+	wantHandled(t, s, unfinished, "")
+	startTurn(t, s, c, "b")
+	endTurn(t, s, c)
+	wantHandled(t, s, unfinished, "no")
+}
+
+func TestProofAfterTurnEndJudgesRouterMessage(t *testing.T) {
+	s := newStore(t)
+	c := activeRun(t, s, 0)
+	startTurn(t, s, c, "typed")
+	msg := queue(t, s, 0, "a")
+	d, err := s.ClaimTool(t.Context(), c, withReceipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endTurn(t, s, c)
+	wantHandled(t, s, msg, "")
+	if err := s.RecordLog(t.Context(), c.RunID, LogRead{HookTexts: []string{d.Text}}); err != nil {
+		t.Fatal(err)
+	}
+	wantHandled(t, s, msg, "no")
+}
+
+// asked is a router message whose turn ended after an ask to the agent of a running task.
+func asked(t *testing.T, s *Store) (msg int64, router, agent Caller) {
+	t.Helper()
+	id := newTask(t, s)
+	router, agent = activeRun(t, s, 0), activeRun(t, s, id)
+	msg = routed(t, s, router, "how far is it?")
+	mustExec(t, s, `INSERT INTO questions (id, task_id, run_id, source, text, opened_at) VALUES (1, 1, '`+agent.RunID+`', 'router', 'q', 1)`)
+	addMessageOf(t, s, Message{TaskID: id, Recipient: ToTask, Author: AuthorRouter, Kind: KindQuestion, Body: "q", SourceID: msg, QuestionID: 1, State: MessageQueued})
+	endTurn(t, s, router)
+	return msg, router, agent
+}
+
+func TestAskKeepsRouterMessageOpen(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	msg, router, _ := asked(t, s)
+	wantHandled(t, s, msg, "")
+
+	mustExec(t, s, `UPDATE questions SET state = 'answered', resolved_at = 2`)
+	addMessageOf(t, s, Message{TaskID: 1, Recipient: ToRouter, Author: AuthorAgent, Kind: KindText, Body: "half", SourceID: msg, State: MessageQueued})
+	startTurn(t, s, router, "typed")
+	endTurn(t, s, router)
+	wantHandled(t, s, msg, "") // the reply still waits
+
+	d, err := s.ClaimWake(ctx, router, withReceipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTurn(t, s, router, d.Text)
+	if err := s.RecordLog(ctx, router.RunID, LogRead{HookTexts: []string{d.Text}}); err != nil {
+		t.Fatal(err)
+	}
+	wantHandled(t, s, msg, "")
+	endTurn(t, s, router)
+	wantHandled(t, s, msg, "no")
+}
+
+func TestAskWithoutReply(t *testing.T) {
+	s := newStore(t)
+	msg, router, agent := asked(t, s)
+	endRunNow(t, s, router.RunID)
+	wantHandled(t, s, msg, "") // the next router run can still get the reply
+	endRunNow(t, s, agent.RunID)
+	wantHandled(t, s, msg, "no")
+
+	// the request was for the ended run, so the next one does not get it
+	if got := message(t, s, 2); got.State != MessageUnsent || got.Reason == "" {
+		t.Errorf("request = %+v, want unsent with a reason", got)
+	}
+	if err := s.SetTaskState(t.Context(), 1, TaskNew); err != nil {
+		t.Fatal(err)
+	}
+	next := activeRun(t, s, 1)
+	if d, err := s.ClaimWake(t.Context(), next, withReceipt); !errors.Is(err, ErrNoMessage) {
+		t.Errorf("claim of the next run = %+v, %v, want ErrNoMessage", d, err)
+	}
+}
+
+func TestReplyInNextRouterRun(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	msg, router, _ := asked(t, s)
+	endRunNow(t, s, router.RunID)
+	mustExec(t, s, `UPDATE questions SET state = 'answered', resolved_at = 2`)
+	addMessageOf(t, s, Message{TaskID: 1, Recipient: ToRouter, Author: AuthorAgent, Kind: KindText, Body: "half", SourceID: msg, State: MessageQueued})
+
+	next := activeRun(t, s, 0)
+	d, err := s.ClaimWake(ctx, next, withReceipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTurn(t, s, next, d.Text)
+	if err := s.RecordLog(ctx, next.RunID, LogRead{HookTexts: []string{d.Text}}); err != nil {
+		t.Fatal(err)
+	}
+	wantHandled(t, s, msg, "") // the router works on the reply
+	endTurn(t, s, next)
+	wantHandled(t, s, msg, "no")
+}
+
+func TestFailLaunch(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	id := newTask(t, s)
+	msg := queue(t, s, id, "do it")
+	c := startingRun(t, s, id)
+	d, err := s.ClaimLaunch(ctx, c.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FailLaunch(ctx, c.RunID, "claude is missing"); err != nil {
+		t.Fatal(err)
+	}
+	if got := message(t, s, msg); got.State != MessageQueued || got.RunID != "" {
+		t.Errorf("message = %+v, want queued without a run", got)
+	}
+	if got := delivery(t, s, d.ID).State; got != DeliveryClosed {
+		t.Errorf("delivery = %s, want closed", got)
+	}
+	if got := task(t, s, id).State; got != TaskLost {
+		t.Errorf("task = %s, want lost", got)
+	}
+	if err := s.FailLaunch(ctx, c.RunID, "again"); !errors.Is(err, ErrRunNotActive) {
+		t.Errorf("second failure: %v, want ErrRunNotActive", err)
+	}
+}
+
+// A server that starts while the launch is on its way gives up the delivery before the launch fails.
+func TestFailLaunchAfterUncertain(t *testing.T) {
+	s := newStore(t)
+	id := newTask(t, s)
+	msg := queue(t, s, id, "do it")
+	c := startingRun(t, s, id)
+	d, err := s.ClaimLaunch(t.Context(), c.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	markUncertain(t, s, d.ID)
+	if err := s.FailLaunch(t.Context(), c.RunID, "claude is missing"); err != nil {
+		t.Fatal(err)
+	}
+	if got := message(t, s, msg); got.State != MessageQueued || got.RunID != "" {
+		t.Errorf("message = %+v, want queued without a run", got)
+	}
+	if got := delivery(t, s, d.ID).State; got != DeliveryClosed {
+		t.Errorf("delivery = %s, want closed", got)
+	}
+}

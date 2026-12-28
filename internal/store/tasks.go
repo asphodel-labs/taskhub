@@ -1,0 +1,195 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+)
+
+// TaskState is the state of a task.
+type TaskState string
+
+// States of a task. "Needs you" is not one of them, it follows from questions, offers and results.
+const (
+	TaskNew     TaskState = "new"
+	TaskOpening TaskState = "opening"
+	TaskRunning TaskState = "running"
+	TaskDone    TaskState = "done"
+	TaskLost    TaskState = "lost"  // the session was gone before a result
+	TaskMoved   TaskState = "moved" // another session took the work
+)
+
+// nextTaskStates lists the allowed changes of a task's state.
+var nextTaskStates = map[TaskState][]TaskState{
+	TaskNew:     {TaskOpening},
+	TaskOpening: {TaskRunning, TaskLost},
+	TaskRunning: {TaskDone, TaskLost, TaskMoved},
+	TaskDone:    {TaskNew},
+	TaskLost:    {TaskNew},
+	TaskMoved:   {TaskNew},
+}
+
+// ErrTaskState means that a task cannot change from its state to the wanted one.
+var ErrTaskState = errors.New("task state does not allow this")
+
+// Task is one task of the hub. Times are Unix milliseconds, 0 if not set.
+type Task struct {
+	ID          int64
+	Title       string
+	ProjectPath string
+	State       TaskState
+	Stage       string
+	Phrase      string
+	Steps       []string
+	StepsDone   int
+	LeftMin     *int64 // nil if the agent gave no estimate
+	LeftAt      int64
+	Autopilot   bool
+	Result      string
+	ResultKind  string
+	Unread      bool
+	Draft       string
+	CreatedAt   int64
+	FinishedAt  int64
+}
+
+// Estimate is the time left that an agent reported, unchanged.
+type Estimate struct {
+	GivenMin int64
+	GivenAt  int64
+}
+
+// CreateTask adds a task in state new and returns its number.
+func (s *Store) CreateTask(ctx context.Context, title, projectPath string) (id int64, err error) {
+	err = s.write(ctx, func(tx *sql.Tx) error {
+		id, err = createTask(ctx, tx, title, projectPath)
+		return err
+	})
+	return id, err
+}
+
+// Task returns a task by its number.
+func (s *Store) Task(ctx context.Context, id int64) (Task, error) {
+	return getTask(ctx, s.db, id)
+}
+
+// SetTaskState changes the state of a task, or returns ErrTaskState.
+// A task that goes back to new while its run is alive continues in that run: it ends in
+// state running, or opening if the run has not started yet.
+func (s *Store) SetTaskState(ctx context.Context, id int64, to TaskState) error {
+	return s.write(ctx, func(tx *sql.Tx) error { return setTaskState(ctx, tx, id, to) })
+}
+
+// SetDraft saves the text in a task's input box.
+func (s *Store) SetDraft(ctx context.Context, id int64, text string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		n, err := change(ctx, tx, "save draft", `UPDATE tasks SET draft = ? WHERE id = ?`, text, id)
+		if err == nil && n == 0 {
+			return fmt.Errorf("task %d: %w", id, ErrNotFound)
+		}
+		return err
+	})
+}
+
+// AddEstimate stores the minutes left that an agent reported.
+func (s *Store) AddEstimate(ctx context.Context, id, minutes int64) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		_, err := change(ctx, tx, "save estimate",
+			`INSERT INTO estimates (task_id, given_min, given_at) VALUES (?, ?, ?)`, id, minutes, nowMS())
+		return err
+	})
+}
+
+// Estimates returns the reported estimates of a task, the oldest first.
+func (s *Store) Estimates(ctx context.Context, id int64) (estimates []Estimate, err error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT given_min, given_at FROM estimates WHERE task_id = ? ORDER BY rowid`, id)
+	if err != nil {
+		return nil, fmt.Errorf("read estimates: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var e Estimate
+		if err := rows.Scan(&e.GivenMin, &e.GivenAt); err != nil {
+			return nil, fmt.Errorf("read estimates: %w", err)
+		}
+		estimates = append(estimates, e)
+	}
+	return estimates, rows.Err()
+}
+
+func createTask(ctx context.Context, tx *sql.Tx, title, projectPath string) (id int64, err error) {
+	err = tx.QueryRowContext(ctx, `INSERT INTO tasks (title, project_path, created_at) VALUES (?, ?, ?) RETURNING id`,
+		title, projectPath, nowMS()).Scan(&id)
+	if err != nil {
+		return 0, fmt.Errorf("create task: %w", err)
+	}
+	return id, nil
+}
+
+func getTask(ctx context.Context, q querier, id int64) (Task, error) {
+	var t Task
+	var steps string
+	err := q.QueryRowContext(ctx, `SELECT id, title, project_path, state, stage, phrase, steps, steps_done,
+		left_min, coalesce(left_at, 0), autopilot, result, result_kind, unread, draft, created_at, coalesce(finished_at, 0)
+		FROM tasks WHERE id = ?`, id).
+		Scan(&t.ID, &t.Title, &t.ProjectPath, &t.State, &t.Stage, &t.Phrase, &steps, &t.StepsDone,
+			&t.LeftMin, &t.LeftAt, &t.Autopilot, &t.Result, &t.ResultKind, &t.Unread, &t.Draft, &t.CreatedAt, &t.FinishedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
+	}
+	if err != nil {
+		return Task{}, fmt.Errorf("read task %d: %w", id, err)
+	}
+	if err := json.Unmarshal([]byte(steps), &t.Steps); err != nil {
+		return Task{}, fmt.Errorf("read steps of task %d: %w", id, err)
+	}
+	return t, nil
+}
+
+func setTaskState(ctx context.Context, tx *sql.Tx, id int64, to TaskState) error {
+	task, err := getTask(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(nextTaskStates[task.State], to) {
+		return fmt.Errorf("task %d: %w: %s to %s", id, ErrTaskState, task.State, to)
+	}
+	switch to {
+	case TaskNew:
+		live, err := liveRunOf(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		switch live.State {
+		case RunStarting:
+			to = TaskOpening
+		case RunActive:
+			to = TaskRunning
+		}
+		_, err = change(ctx, tx, "reopen task",
+			`UPDATE tasks SET state = ?, result = '', result_kind = '', unread = 0, finished_at = NULL WHERE id = ?`, to, id)
+		return err
+	case TaskDone, TaskMoved:
+		_, err = change(ctx, tx, "finish task", `UPDATE tasks SET state = ?, finished_at = ? WHERE id = ?`, to, nowMS(), id)
+		return err
+	default:
+		_, err = change(ctx, tx, "change task state", `UPDATE tasks SET state = ? WHERE id = ?`, to, id)
+		return err
+	}
+}
+
+// reopenClosed gives a done, lost or moved task back to the queue of new work.
+func reopenClosed(ctx context.Context, tx *sql.Tx, id int64) error {
+	task, err := getTask(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	switch task.State {
+	case TaskDone, TaskLost, TaskMoved:
+		return setTaskState(ctx, tx, id, TaskNew)
+	}
+	return nil
+}

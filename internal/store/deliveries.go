@@ -1,0 +1,414 @@
+package store
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"errors"
+	"fmt"
+)
+
+// Way says how a message is given to Claude.
+type Way string
+
+// Ways of a delivery.
+const (
+	WayLaunch Way = "launch" // the first prompt on the command line
+	WayPaste  Way = "paste"  // pasted into the idle pane
+	WayWake   Way = "wake"   // printed by hook wait, starts a turn
+	WayTool   Way = "tool"   // printed by hook tool while Claude works
+)
+
+// Phase says how far a paste got.
+type Phase string
+
+// Phases of a paste. Each is saved before or after the step it names, so that a restarted
+// server knows what may have happened.
+const (
+	PhasePastePending  Phase = "paste pending"
+	PhasePasted        Phase = "pasted"
+	PhaseReturnPending Phase = "return pending"
+)
+
+// DeliveryState is the state of one attempt to send a message.
+type DeliveryState string
+
+// States of a delivery. Open and uncertain are the unresolved ones; a run has at most one,
+// and so has a message.
+const (
+	DeliveryOpen      DeliveryState = "open"
+	DeliveryDelivered DeliveryState = "delivered"
+	DeliveryUncertain DeliveryState = "uncertain"
+	DeliveryClosed    DeliveryState = "closed" // replaced by Resend, or never sent
+)
+
+var (
+	// ErrNoMessage means that no message waits, or that the first one must go another way.
+	ErrNoMessage = errors.New("no message to send this way")
+	// ErrUnresolved means that the run has a message without proof that it was read.
+	ErrUnresolved = errors.New("an earlier message is not confirmed")
+	// ErrTurn means that Claude works although it must be idle, or the reverse.
+	ErrTurn = errors.New("wrong moment in Claude's turn")
+	// ErrSubagentQuestion means that a permission dialog of a subagent covers the input line.
+	ErrSubagentQuestion = errors.New("a subagent waits for a permission")
+	// ErrPhase means that a paste is no longer open, or not in the phase before the wanted one.
+	ErrPhase = errors.New("the paste cannot continue")
+	// ErrNotUncertain means that the user decided about an attempt that is no longer uncertain.
+	ErrNotUncertain = errors.New("this attempt to send the message is already settled")
+	// ErrResend means that an answer, an approval or a request of the router may not be sent again,
+	// because its run ended.
+	ErrResend = errors.New("the session this was meant for has ended")
+	// ErrResending means that Resend has already given the text to the task's next session.
+	ErrResending = errors.New("this text already waits for a new session")
+)
+
+// Delivery is one attempt to send one message to one run.
+type Delivery struct {
+	ID        int64
+	MessageID int64
+	RunID     string
+	Way       Way
+	Phase     Phase  // only for a paste
+	Text      string // what Claude must report
+	Receipt   string // only for a wake or a tool
+	State     DeliveryState
+	StartedAt int64 // Unix milliseconds
+}
+
+// Compose returns the complete text that a hook prints for a message, with the receipt in it, or
+// false if the message cannot go this way. It runs inside a write transaction, so it must be fast.
+type Compose func(m Message, receipt string) (string, bool)
+
+// ClaimLaunch takes the first message of a starting run as Claude's first prompt.
+func (s *Store) ClaimLaunch(ctx context.Context, runID string) (Delivery, error) {
+	return s.claim(ctx, WayLaunch, nil, func(tx *sql.Tx) (Run, error) {
+		return runIn(ctx, tx, runID, RunStarting)
+	})
+}
+
+// ClaimPaste takes the first message, if the user wrote it and Claude is idle.
+func (s *Store) ClaimPaste(ctx context.Context, runID string) (Delivery, error) {
+	return s.claim(ctx, WayPaste, nil, func(tx *sql.Tx) (Run, error) {
+		return pasteRun(ctx, tx, runID)
+	})
+}
+
+// ClaimWake takes the first message, if the user did not write it and Claude is idle.
+func (s *Store) ClaimWake(ctx context.Context, c Caller, compose Compose) (Delivery, error) {
+	return s.claim(ctx, WayWake, compose, func(tx *sql.Tx) (Run, error) {
+		return callerRunIn(ctx, tx, c, TurnIdle)
+	})
+}
+
+// ClaimTool takes the first message while Claude works, unless it may be sent only to an idle agent.
+func (s *Store) ClaimTool(ctx context.Context, c Caller, compose Compose) (Delivery, error) {
+	return s.claim(ctx, WayTool, compose, func(tx *sql.Tx) (Run, error) {
+		return callerRunIn(ctx, tx, c, TurnBusy)
+	})
+}
+
+// AdvancePaste saves the next phase of an open paste. For PhaseReturnPending it checks the run,
+// the turn and the questions again.
+func (s *Store) AdvancePaste(ctx context.Context, deliveryID int64, to Phase) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		d, err := scanDelivery(tx.QueryRowContext(ctx, selectDelivery+` WHERE id = ?`, deliveryID))
+		if err != nil {
+			return err
+		}
+		from := map[Phase]Phase{PhasePasted: PhasePastePending, PhaseReturnPending: PhasePasted}[to]
+		if d.State != DeliveryOpen || from == "" || d.Phase != from {
+			return fmt.Errorf("delivery %d: %w", deliveryID, ErrPhase)
+		}
+		if to == PhaseReturnPending {
+			if _, err := pasteRun(ctx, tx, d.RunID); err != nil {
+				return err
+			}
+		}
+		_, err = change(ctx, tx, "save phase", `UPDATE deliveries SET phase = ? WHERE id = ?`, to, d.ID)
+		return err
+	})
+}
+
+// Unresolved returns the open or uncertain delivery of a run. Its ID is 0 if there is none.
+func (s *Store) Unresolved(ctx context.Context, runID string) (Delivery, error) {
+	return unresolvedOf(ctx, s.db, runID)
+}
+
+// MarkUncertain gives up waiting for the proof of an open delivery. It changes nothing if the
+// delivery is settled in the meantime.
+func (s *Store) MarkUncertain(ctx context.Context, deliveryID int64) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		d, err := scanDelivery(tx.QueryRowContext(ctx, selectDelivery+` WHERE id = ?`, deliveryID))
+		if err != nil || d.State != DeliveryOpen {
+			return err
+		}
+		return setDelivery(ctx, tx, d, DeliveryUncertain, MessageUncertain)
+	})
+}
+
+// Resend lets an uncertain message be sent again. It stays uncertain until a claim takes it. As
+// with a new text, the user's words reopen a closed task: now if the task has no live run,
+// otherwise when the message is claimed, because a proof can still come first. deliveryID is the
+// attempt that the user saw: a click counts only for that one.
+func (s *Store) Resend(ctx context.Context, messageID, deliveryID int64) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if _, err := uncertainDelivery(ctx, tx, messageID, deliveryID); err != nil {
+			return err
+		}
+		m, err := getMessage(ctx, tx, messageID)
+		if err != nil {
+			return err
+		}
+		if m.IdleOnly || m.QuestionID != 0 {
+			if _, err := runIn(ctx, tx, m.RunID, RunStarting, RunActive); errors.Is(err, ErrRunNotActive) {
+				return fmt.Errorf("message %d: %w", messageID, ErrResend)
+			} else if err != nil {
+				return err
+			}
+		}
+		if m.Author == AuthorUser && m.Recipient == ToTask {
+			live, err := liveRunOf(ctx, tx, m.TaskID)
+			if err != nil {
+				return err
+			}
+			if live.ID == "" {
+				if err := reopenClosed(ctx, tx, m.TaskID); err != nil {
+					return err
+				}
+			}
+		}
+		_, err = change(ctx, tx, "resend message", `UPDATE messages SET resend = 1 WHERE id = ?`, messageID)
+		return err
+	})
+}
+
+// Arrived records that the user saw an uncertain message arrive. deliveryID is the attempt that
+// the user saw. It returns ErrResending once Resend has reopened the task: the old result is gone,
+// and without the text the new session would have nothing to do.
+func (s *Store) Arrived(ctx context.Context, messageID, deliveryID int64) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		d, err := uncertainDelivery(ctx, tx, messageID, deliveryID)
+		if err != nil {
+			return err
+		}
+		waits, err := waitsForNewSession(ctx, tx, d)
+		if err != nil {
+			return err
+		}
+		if waits {
+			return fmt.Errorf("message %d: %w", messageID, ErrResending)
+		}
+		return confirm(ctx, tx, d)
+	})
+}
+
+// waitsForNewSession says whether the user's text is to be sent again to an open task, after the
+// run that it was sent to has ended.
+func waitsForNewSession(ctx context.Context, tx *sql.Tx, d Delivery) (bool, error) {
+	m, err := getMessage(ctx, tx, d.MessageID)
+	if err != nil || !m.Resend || m.Author != AuthorUser || m.Recipient != ToTask {
+		return false, err
+	}
+	run, err := getRun(ctx, tx, d.RunID)
+	if err != nil || run.State != RunEnded {
+		return false, err
+	}
+	task, err := getTask(ctx, tx, m.TaskID)
+	if err != nil {
+		return false, err
+	}
+	switch task.State {
+	case TaskNew, TaskOpening, TaskRunning:
+		return true, nil
+	}
+	return false, nil
+}
+
+// claim takes the first message of the run that check returns, in one write transaction.
+func (s *Store) claim(ctx context.Context, way Way, compose Compose, check func(*sql.Tx) (Run, error)) (d Delivery, err error) {
+	err = s.write(ctx, func(tx *sql.Tx) error {
+		run, err := check(tx)
+		if err != nil {
+			return err
+		}
+		m, err := firstMessage(ctx, tx, run)
+		if err != nil {
+			return err
+		}
+		if !m.canGo(way) {
+			return ErrNoMessage
+		}
+		text, receipt := m.Body, ""
+		if compose != nil {
+			receipt = rand.Text()
+			var ok bool
+			if text, ok = compose(m, receipt); !ok {
+				return ErrNoMessage
+			}
+		}
+		if m.Resend && m.Author == AuthorUser && m.Recipient == ToTask {
+			if err := reopenClosed(ctx, tx, m.TaskID); err != nil {
+				return err
+			}
+		}
+		phase := Phase("")
+		if way == WayPaste {
+			phase = PhasePastePending
+		}
+		if _, err := change(ctx, tx, "close old delivery",
+			`UPDATE deliveries SET state = 'closed' WHERE message_id = ? AND state = 'uncertain'`, m.ID); err != nil {
+			return err
+		}
+		if _, err := change(ctx, tx, "take message",
+			`UPDATE messages SET state = 'sending', run_id = ?, resend = 0, handled = '' WHERE id = ?`, run.ID, m.ID); err != nil {
+			return err
+		}
+		d, err = scanDelivery(tx.QueryRowContext(ctx,
+			`INSERT INTO deliveries (message_id, run_id, way, phase, text, receipt, started_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+			RETURNING `+deliveryColumns, m.ID, run.ID, way, phase, text, receipt, nowMS()))
+		return err
+	})
+	if err != nil {
+		return Delivery{}, err
+	}
+	return d, nil
+}
+
+// canGo says whether the author and the kind of a message allow this way.
+func (m Message) canGo(way Way) bool {
+	switch way {
+	case WayLaunch, WayPaste:
+		return m.Author == AuthorUser
+	case WayWake:
+		return m.Author != AuthorUser
+	default: // the user's text is sent again only by paste
+		return !m.IdleOnly && (m.Author != AuthorUser || m.State == MessageQueued)
+	}
+}
+
+// firstMessage returns the only message that may be sent to the run now: its uncertain one after
+// Resend, otherwise the oldest that waits.
+func firstMessage(ctx context.Context, tx *sql.Tx, run Run) (Message, error) {
+	d, err := unresolvedOf(ctx, tx, run.ID)
+	if err != nil {
+		return Message{}, err
+	}
+	if d.ID != 0 {
+		m, err := getMessage(ctx, tx, d.MessageID)
+		if err == nil && !m.Resend {
+			err = ErrUnresolved
+		}
+		return m, err
+	}
+	recipient := ToTask
+	if run.TaskID == 0 {
+		recipient = ToRouter
+	}
+	var id int64
+	err = tx.QueryRowContext(ctx, `SELECT id FROM messages
+		WHERE recipient = ?1 AND (?1 = 'router' OR task_id = ?2) AND (state = 'queued' OR state = 'uncertain' AND resend = 1)
+		ORDER BY id LIMIT 1`, recipient, run.TaskID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Message{}, ErrNoMessage
+	}
+	if err != nil {
+		return Message{}, fmt.Errorf("find first message: %w", err)
+	}
+	return getMessage(ctx, tx, id)
+}
+
+// pasteRun returns the run if its pane can take a paste now, as far as the database knows.
+func pasteRun(ctx context.Context, tx *sql.Tx, runID string) (Run, error) {
+	run, err := runIn(ctx, tx, runID, RunActive)
+	if err != nil {
+		return Run{}, err
+	}
+	if run.Turn != TurnIdle {
+		return Run{}, fmt.Errorf("run %s: %w", runID, ErrTurn)
+	}
+	var questions int
+	err = tx.QueryRowContext(ctx, `SELECT count(*) FROM questions
+		WHERE run_id = ? AND state = 'open' AND agent_id <> ''`, runID).Scan(&questions)
+	if err != nil {
+		return Run{}, fmt.Errorf("count questions: %w", err)
+	}
+	if questions > 0 {
+		return Run{}, fmt.Errorf("run %s: %w", runID, ErrSubagentQuestion)
+	}
+	return run, nil
+}
+
+func callerRunIn(ctx context.Context, tx *sql.Tx, c Caller, turn Turn) (Run, error) {
+	run, err := callerRun(ctx, tx, c)
+	if err == nil && run.Turn != turn {
+		err = fmt.Errorf("run %s: %w", run.ID, ErrTurn)
+	}
+	return run, err
+}
+
+func uncertainDelivery(ctx context.Context, tx *sql.Tx, messageID, deliveryID int64) (Delivery, error) {
+	d, err := scanDelivery(tx.QueryRowContext(ctx,
+		selectDelivery+` WHERE id = ? AND message_id = ? AND state = 'uncertain'`, deliveryID, messageID))
+	if errors.Is(err, ErrNotFound) {
+		err = fmt.Errorf("message %d: %w", messageID, ErrNotUncertain)
+	}
+	return d, err
+}
+
+// provenByPrompt says whether the prompt that Claude reports proves this launch or paste. A paste
+// proves nothing before Return: the same text can come from the terminal.
+func (d Delivery) provenByPrompt(prompt string) bool {
+	switch d.Way {
+	case WayLaunch:
+	case WayPaste:
+		if d.Phase != PhaseReturnPending && d.State != DeliveryUncertain {
+			return false
+		}
+	default:
+		return false
+	}
+	return d.Text == prompt
+}
+
+func confirm(ctx context.Context, tx *sql.Tx, d Delivery) error {
+	if err := setDelivery(ctx, tx, d, DeliveryDelivered, MessageDelivered); err != nil {
+		return err
+	}
+	return judgeRouterMessages(ctx, tx) // the proof can come after the end of the turn
+}
+
+// setDelivery changes a delivery and its message together.
+func setDelivery(ctx context.Context, tx *sql.Tx, d Delivery, state DeliveryState, message MessageState) error {
+	if _, err := change(ctx, tx, "change delivery", `UPDATE deliveries SET state = ? WHERE id = ?`, state, d.ID); err != nil {
+		return err
+	}
+	_, err := change(ctx, tx, "change message", `UPDATE messages SET state = ?, resend = 0 WHERE id = ?`, message, d.MessageID)
+	return err
+}
+
+const (
+	deliveryColumns = `id, message_id, run_id, way, phase, text, receipt, state, started_at`
+	selectDelivery  = `SELECT ` + deliveryColumns + ` FROM deliveries`
+)
+
+// unresolvedOf returns an empty delivery if the run has no unresolved one.
+func unresolvedOf(ctx context.Context, q querier, runID string) (Delivery, error) {
+	d, err := scanDelivery(q.QueryRowContext(ctx,
+		selectDelivery+` WHERE run_id = ? AND state IN ('open', 'uncertain')`, runID))
+	if errors.Is(err, ErrNotFound) {
+		return Delivery{}, nil
+	}
+	return d, err
+}
+
+func scanDelivery(row *sql.Row) (Delivery, error) {
+	var d Delivery
+	err := row.Scan(&d.ID, &d.MessageID, &d.RunID, &d.Way, &d.Phase, &d.Text, &d.Receipt, &d.State, &d.StartedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Delivery{}, fmt.Errorf("delivery: %w", ErrNotFound)
+	}
+	if err != nil {
+		return Delivery{}, fmt.Errorf("read delivery: %w", err)
+	}
+	return d, nil
+}

@@ -53,8 +53,8 @@ func seed(t *testing.T, s *Store) {
 	mustExec(t, s, `INSERT INTO runs (id, task_id, started_at) VALUES ('r1', 1, 1), ('r2', 1, 1)`)
 	mustExec(t, s, `INSERT INTO messages (id, recipient, author, kind, body, state, created_at)
 		VALUES (1, 'router', 'user', 'text', 'a', 'queued', 1), (2, 'router', 'user', 'text', 'b', 'queued', 1)`)
-	mustExec(t, s, `INSERT INTO questions (id, task_id, run_id, source, text)
-		VALUES (1, 1, 'r1', 'need', 'q'), (2, 1, 'r1', 'need', 'q')`)
+	mustExec(t, s, `INSERT INTO questions (id, task_id, run_id, source, text, opened_at)
+		VALUES (1, 1, 'r1', 'need', 'q', 1), (2, 1, 'r1', 'need', 'q', 1)`)
 	mustExec(t, s, `INSERT INTO offers (id, task_id, run_id, message_id, text)
 		VALUES (1, 1, 'r1', 1, 'o'), (2, 1, 'r1', 1, 'o')`)
 }
@@ -206,6 +206,71 @@ func TestRebind(t *testing.T) {
 	}
 }
 
+func TestRebindEndsLiveRuns(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	id := newTask(t, s)
+	router, agent := activeRun(t, s, 0), activeRun(t, s, id)
+	if err := s.SetTaskState(ctx, id, TaskDone); err != nil {
+		t.Fatal(err)
+	}
+	sent, waiting := queue(t, s, 0, "sent"), queue(t, s, 0, "waiting")
+	pasted(t, s, router.RunID)
+
+	if err := s.Rebind(ctx, "/other", "w2"); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []Caller{router, agent} {
+		if _, err := s.CheckCaller(ctx, c); !errors.Is(err, ErrRunNotActive) {
+			t.Errorf("command of an old run: %v, want ErrRunNotActive", err)
+		}
+	}
+	wantState(t, s, sent, MessageUncertain)
+	if got := task(t, s, id).State; got != TaskDone {
+		t.Errorf("task = %s, want done", got)
+	}
+	if d := paste(t, s, activeRun(t, s, 0).RunID); d.MessageID != waiting {
+		t.Errorf("the new router got message %d, want %d", d.MessageID, waiting)
+	}
+}
+
+func TestRefusedRebindKeepsRuns(t *testing.T) {
+	s := newStore(t)
+	router := activeRun(t, s, 0)
+	newTask(t, s)
+	if err := s.Rebind(t.Context(), "/other", "w2"); !errors.Is(err, ErrOpenTasks) {
+		t.Fatalf("Rebind = %v, want ErrOpenTasks", err)
+	}
+	if _, err := s.CheckCaller(t.Context(), router); err != nil {
+		t.Errorf("the router was ended: %v", err)
+	}
+}
+
+// The end of the run would reopen the finished task, because its text waits to be sent again.
+func TestRebindRefusedWhileResendWaits(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	if err := s.Bind(ctx, "/root", "w1"); err != nil {
+		t.Fatal(err)
+	}
+	c, d := finishedResend(t, s)
+	if err := s.Rebind(ctx, "/other", "w2"); !errors.Is(err, ErrOpenTasks) {
+		t.Fatalf("Rebind = %v, want ErrOpenTasks", err)
+	}
+	if err := s.Bind(ctx, "/root", "w1"); err != nil {
+		t.Errorf("saved values: %v", err)
+	}
+	if got := task(t, s, 1); got.State != TaskDone || got.Result != "r" {
+		t.Errorf("task = %+v, want done with its result", got)
+	}
+	if _, err := s.CheckCaller(ctx, c); err != nil {
+		t.Errorf("the run was ended: %v", err)
+	}
+	if got := message(t, s, d.MessageID); got.State != MessageUncertain || !got.Resend {
+		t.Errorf("message = %+v, want uncertain and marked", got)
+	}
+}
+
 func TestEveryChangeRaisesRevision(t *testing.T) {
 	s := newStore(t)
 	seed(t, s)
@@ -346,9 +411,18 @@ func TestUniqueIndexes(t *testing.T) {
 			first: delivery + `(1, 'r1', 'uncertain', 'paste', 'a', 1)`,
 			again: delivery + `(2, 'r1', 'open', 'wake', 'b', 1)`,
 			other: []string{
-				delivery + `(1, 'r2', 'open', 'paste', 'a', 1)`,
+				delivery + `(2, 'r2', 'open', 'paste', 'a', 1)`,
 				delivery + `(1, 'r1', 'delivered', 'paste', 'a', 1)`,
 				delivery + `(1, 'r1', 'closed', 'paste', 'a', 1)`,
+			},
+		},
+		{
+			name:  "unresolved delivery per message",
+			first: delivery + `(1, 'r1', 'uncertain', 'paste', 'a', 1)`,
+			again: delivery + `(1, 'r2', 'open', 'paste', 'a', 1)`,
+			other: []string{
+				delivery + `(1, 'r2', 'closed', 'paste', 'a', 1)`,
+				delivery + `(2, 'r2', 'open', 'paste', 'b', 1)`,
 			},
 		},
 		{
@@ -396,6 +470,7 @@ func TestSchemaRefuses(t *testing.T) {
 	for name, query := range map[string]string{
 		"unknown state":             `UPDATE tasks SET state = 'open'`,
 		"unknown row":               `UPDATE runs SET task_id = 99`,
+		"closed without a time":     `UPDATE questions SET state = 'closed'`,
 		"action without a message":  `INSERT INTO actions (action, result, created_at) VALUES ('start', '{}', 1)`,
 		"action without its target": `INSERT INTO actions (message_id, action, target, result, created_at) VALUES (1, 'start', NULL, '{}', 1)`,
 	} {

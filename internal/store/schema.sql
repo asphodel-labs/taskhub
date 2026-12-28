@@ -90,6 +90,7 @@ CREATE TABLE deliveries (
 ) STRICT;
 
 CREATE UNIQUE INDEX one_unresolved_delivery_per_run ON deliveries (run_id) WHERE state IN ('open', 'uncertain');
+CREATE UNIQUE INDEX one_unresolved_delivery_per_message ON deliveries (message_id) WHERE state IN ('open', 'uncertain');
 
 CREATE TABLE questions (
     id          INTEGER PRIMARY KEY,
@@ -104,12 +105,15 @@ CREATE TABLE questions (
     answered_by TEXT    NOT NULL DEFAULT '',
     auto_at     INTEGER,
     held        INTEGER NOT NULL DEFAULT 0 CHECK (held IN (0, 1)),
+    opened_at   INTEGER NOT NULL,
+    resolved_at INTEGER,                                -- when it was answered or closed
     -- the rest is only for a permission request
     hook_pid    INTEGER,
     agent_id    TEXT    NOT NULL DEFAULT '',            -- empty for the main agent
     prompt_id   TEXT    NOT NULL DEFAULT '',
     tool        TEXT    NOT NULL DEFAULT '',
-    input       TEXT    NOT NULL DEFAULT ''             -- JSON with sorted keys
+    input       TEXT    NOT NULL DEFAULT '',            -- JSON with sorted keys
+    CHECK ((state = 'open') = (resolved_at IS NULL))
 ) STRICT;
 
 CREATE TABLE offers (

@@ -200,12 +200,12 @@ This contradicts task 3.
 - Create: `internal/server/document.go`, `internal/server/document_test.go`
 - Modify: `internal/server/markdown.go`
 
-- [ ] add a second goldmark instance with the same parsers and the same safe links, but without hard line breaks
-- [ ] set `data-from` and `data-to` on headings, paragraphs, list items (from their text), table rows (from their cells) and rulers (from `Pos`)
-- [ ] render code blocks, `text` and `diff` line by line; show front matter as code and keep the line numbers after it
-- [ ] write tests with a table of markdown cases and their expected lines: ordinary, nested and loose list, empty list item, ruler, table, empty table cell, quote, fenced and indented code, task list, front matter, CRLF line ends
-- [ ] write tests that script, raw HTML and a `javascript:` link in a document, a diff or a file name stay text
-- [ ] run tests - must pass before task 5
+- [x] add a second goldmark instance with the same parsers and the same safe links, but without hard line breaks
+- [x] set `data-from` and `data-to` on headings, paragraphs, list items (from their text), table rows and rulers (both from `Pos`: goldmark 1.8.8 sets it for rows too, also if all cells are empty)
+- [x] render code blocks, `text` and `diff` line by line; show front matter as code and keep the line numbers after it
+- [x] write tests with a table of markdown cases and their expected lines: ordinary, nested and loose list, empty list item, ruler, table, empty table cell, quote, fenced and indented code, task list, front matter, CRLF line ends
+- [x] write tests that script, raw HTML and a `javascript:` link in a document, a diff or a file name stay text
+- [x] run tests - must pass before task 5
 
 ### Task 5: Add the routes
 

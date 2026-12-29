@@ -86,6 +86,8 @@ type Question struct {
 	// Images belong to the question's entry in the conversation. Only OpenQuestion uses them; their
 	// ID is ignored.
 	Images []Attachment
+	// Document is what the user reviews. Only OpenQuestion uses it, without its notes; Store.Document reads it.
+	Document *Document
 }
 
 // Permission is the part of a question that only a permission request has.
@@ -152,6 +154,11 @@ func addQuestion(ctx context.Context, tx *sql.Tx, run Run, author Author, q Ques
 		if _, err := change(ctx, tx, "save image",
 			`INSERT INTO attachments (message_id, position, name, mime, path, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
 			entry, i, image.Name, image.MIME, image.Path, nowMS()); err != nil {
+			return 0, err
+		}
+	}
+	if q.Document != nil {
+		if err := addDocument(ctx, tx, id, *q.Document); err != nil {
 			return 0, err
 		}
 	}

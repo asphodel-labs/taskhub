@@ -158,15 +158,15 @@ This contradicts task 3.
 **Files:**
 - Modify: `internal/store/store.go`, `internal/store/questions.go`
 - Create: `internal/store/documents.sql`, `internal/store/documents.go`, `internal/store/documents_test.go`
-- Modify: `internal/store/store_test.go`
+- Modify: `internal/store/store_test.go`, `internal/store/pulls_test.go` (its upgrade test moved to `store_test.go`)
 
-- [ ] add `documents.sql` and set `schemaVersion` to 3; a new database gets the table too
-- [ ] let `upgrade` go step by step from the saved version, so that versions 1 and 2 both end as version 3
-- [ ] add `Question.Document`, saved by `OpenQuestion` in the same transaction as the question
-- [ ] add `Store.Document` and `Store.SaveNotes`; `SaveNotes` checks the notes, refuses a closed question, and sets `held` if there is at least one note
-- [ ] write tests for the upgrade: files of version 1 and of version 2 keep their tasks, questions and pull requests, two processes at once, a newer version is still refused, a change of `documents` raises the revision
-- [ ] write tests for saving and reading a document and its notes, wrong ranges, a closed question, and that autopilot does not answer after a note
-- [ ] run tests - must pass before task 2
+- [x] add `documents.sql` and set `schemaVersion` to 3; a new database gets the table too
+- [x] let `upgrade` go step by step from the saved version, so that versions 1 and 2 both end as version 3
+- [x] add `Question.Document`, saved by `OpenQuestion` in the same transaction as the question
+- [x] add `Store.Document` and `Store.SaveNotes`; `SaveNotes` checks the notes, refuses a closed question, and sets `held` if there is at least one note
+- [x] write tests for the upgrade: files of version 1 and of version 2 keep their tasks, questions and pull requests, two processes at once, a newer version is still refused, a change of `documents` raises the revision
+- [x] write tests for saving and reading a document and its notes, wrong ranges, a closed question, and that autopilot does not answer after a note
+- [x] run tests - must pass before task 2
 
 ### Task 2: Send the notes with the answer
 

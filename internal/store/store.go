@@ -15,8 +15,8 @@ import (
 	_ "modernc.org/sqlite" // the "sqlite" driver
 )
 
-// schemaVersion is the version of schema.sql with pulls.sql.
-const schemaVersion = 2
+// schemaVersion is the version of schema.sql with all of laterTables.
+const schemaVersion = 3
 
 // Keys of the meta table. schema.sql adds "revision" and the hub-wide autopilot, "0" or "1".
 const (
@@ -38,7 +38,13 @@ const (
 var schema string
 
 //go:embed pulls.sql
-var pullsSchema string // what version 2 adds
+var pullsSchema string
+
+//go:embed documents.sql
+var documentsSchema string
+
+// laterTables has the table that each version after the first adds, from version 2 on.
+var laterTables = []struct{ name, schema string }{{"pulls", pullsSchema}, {"documents", documentsSchema}}
 
 var (
 	// ErrMismatch means that the database belongs to another hub, root or window than the config names.
@@ -229,17 +235,19 @@ func (s *Store) prepare(ctx context.Context, hub string) error {
 	return s.write(ctx, func(tx *sql.Tx) error { return upgrade(ctx, tx, hub) })
 }
 
-// upgrade brings a database of version 1 to version 2, unless another process has done it since.
+// upgrade adds the tables of the versions after the one of the database, unless another process has done it since.
 func upgrade(ctx context.Context, tx *sql.Tx, hub string) error {
 	version, err := check(ctx, tx, hub)
 	if err != nil || version == schemaVersion {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, pullsSchema); err != nil {
-		return fmt.Errorf("upgrade tables: %w", err)
-	}
-	if err := addRevisionTriggers(ctx, tx, []string{"pulls"}); err != nil {
-		return err
+	for _, table := range laterTables[version-1:] {
+		if _, err := tx.ExecContext(ctx, table.schema); err != nil {
+			return fmt.Errorf("add table %s: %w", table.name, err)
+		}
+		if err := addRevisionTriggers(ctx, tx, []string{table.name}); err != nil {
+			return err
+		}
 	}
 	return setMeta(ctx, tx, metaVersion, fmt.Sprint(schemaVersion))
 }
@@ -295,8 +303,13 @@ func check(ctx context.Context, db querier, hub string) (version int, err error)
 }
 
 func create(ctx context.Context, tx *sql.Tx, hub string) error {
-	if _, err := tx.ExecContext(ctx, schema+pullsSchema); err != nil {
+	if _, err := tx.ExecContext(ctx, schema); err != nil {
 		return fmt.Errorf("create tables: %w", err)
+	}
+	for _, table := range laterTables {
+		if _, err := tx.ExecContext(ctx, table.schema); err != nil {
+			return fmt.Errorf("create table %s: %w", table.name, err)
+		}
 	}
 	if err := setMeta(ctx, tx, metaHub, hub); err != nil {
 		return err

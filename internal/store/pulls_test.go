@@ -2,44 +2,11 @@ package store
 
 import (
 	"errors"
-	"sync"
 	"testing"
 	"time"
 )
 
 const pullA, pullB = "https://github.com/o/r/pull/1", "https://github.com/o/r/pull/2"
-
-func TestUpgradeFromVersion1(t *testing.T) {
-	dir := t.TempDir()
-	s := openBound(t, dir)
-	seed(t, s)
-	mustExec(t, s, `DROP TABLE pulls`)
-	mustExec(t, s, `UPDATE meta SET value = '1' WHERE key = 'schema_version'`)
-	var wg sync.WaitGroup
-	for range 8 { // hooks can start at once after an update
-		wg.Go(func() {
-			s, err := Open(t.Context(), dir, "work")
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			_ = s.Close()
-		})
-	}
-	wg.Wait()
-	s = open(t, dir)
-	if version, err := getMeta(t.Context(), s.db, metaVersion); err != nil || version != "2" {
-		t.Errorf("version = %q, %v", version, err)
-	}
-	if got := task(t, s, 1); got.Title != "t" {
-		t.Errorf("task = %+v", got)
-	}
-	before := revision(t, s)
-	mustExec(t, s, `INSERT INTO pulls (task_id, url) VALUES (1, 'u')`)
-	if revision(t, s) <= before {
-		t.Error("a new pull request does not raise the revision")
-	}
-}
 
 func TestPulls(t *testing.T) {
 	s := newStore(t)

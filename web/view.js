@@ -117,7 +117,7 @@ export function inboxRow(item, task, { time, selected }) {
         item.task ? null : button(start, 'inbox-start', { id: item.id }, { title: 'Starts a task in this project. The agent asks before it pushes or writes on GitHub.' }),
         item.kind === 'pull' ? button('Revdiff', 'inbox-revdiff', { id: item.id }, { title: 'Opens the changes in revdiff, in agterm. Your notes go to GitHub as comments after you confirm it.' }) : null,
         item.kind === 'pull' ? button('Approve…', 'inbox-approve', { id: item.id }, { title: 'Shows how the pull request is now, and asks before it approves it on GitHub' }) : null,
-        item.kind === 'pull' ? button('Merge…', 'inbox-merge', { id: item.id }, { title: 'Shows how the pull request is now, and asks before it merges it on GitHub' }) : null,
+        item.kind === 'pull' ? button('Merge…', 'inbox-merge', { id: item.id }, { title: 'Shows how the pull request is now, and asks before it merges it on GitHub, adds it to the merge queue or takes it out' }) : null,
         item.kind === 'pull' ? button('Browser', 'inbox-browser', { id: item.id }, { title: browserTitle }) : null,
         item.kind === 'pull' ? draftButton(item, 'inbox-draft', { id: item.id }) : null,
         button('Hide', 'inbox-hide', { id: item.id }, { title: 'Hides this until something changes in it on GitHub' }))));

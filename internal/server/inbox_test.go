@@ -137,7 +137,12 @@ func (g *reviewGH) Run(ctx context.Context, stdin, name string, args ...string) 
 		return "", "", 0, nil
 	case args[0] == "pr":
 		return "", g.refuse, 1, nil
-	case stdin == "":
+	case strings.Contains(strings.Join(args, " "), "resource("):
+		return `{"data":{"resource":{"id":"P7","headRefOid":"abc"}}}`, "", 0, nil
+	case strings.Contains(strings.Join(args, " "), "query=mutation") && g.refuse == "":
+		g.sent = append(g.sent, strings.Join(args, " "))
+		return `{"data":{}}`, "", 0, nil
+	case stdin == "" && g.refuse == "":
 		return `{"data":{"repository":{"pullRequest":{"title":"Faster","state":"OPEN","headRefOid":"abc"}}}}`, "", 0, nil
 	case g.refuse != "":
 		return "", g.refuse, 1, nil
@@ -230,6 +235,32 @@ func TestMerge(t *testing.T) {
 	const merge = "pr merge https://github.com/o/r/pull/7 "
 	if want := []string{merge + "--squash --match-head-commit abc", merge + "--merge --match-head-commit abc --auto"}; !slices.Equal(gh.sent, want) {
 		t.Errorf("sent = %q, want %q", gh.sent, want)
+	}
+}
+
+func TestMergeQueue(t *testing.T) {
+	h, _ := newInboxHub(t)
+	gh := &reviewGH{}
+	h.server.GitHub = github.Client{Runner: gh, User: "me"}
+	h.must(h.store.SaveInbox(t.Context(), []store.InboxItem{
+		{URL: "https://github.com/o/r/pull/7", Kind: store.InboxPull, Reason: store.InboxOpen, ProjectPath: "/p"},
+		{URL: "https://github.com/o/r/issues/8", Kind: store.InboxIssue, Reason: store.InboxAssigned, ProjectPath: "/p"}}, ""))
+	h.post(http.StatusBadRequest, "/api/inbox/1/merge", `{"queue":true}`)
+	h.post(http.StatusBadRequest, "/api/inbox/1/dequeue", "{}")
+	h.post(http.StatusBadRequest, "/api/inbox/2/dequeue", `{"commit":"abc"}`)
+	gh.refuse = "Pull request is not in the queue"
+	if got := h.post(http.StatusBadGateway, "/api/inbox/1/dequeue", `{"commit":"abc"}`); !strings.Contains(got.body, "not in the queue") {
+		t.Errorf("a refusal = %s", got.body)
+	}
+	if len(h.server.refresh) != 1 {
+		t.Error("the inbox is not checked after a failure")
+	}
+	gh.refuse = ""
+	h.post(http.StatusNoContent, "/api/inbox/1/merge", `{"commit":"abc","queue":true}`)
+	h.post(http.StatusNoContent, "/api/inbox/1/dequeue", `{"commit":"abc"}`)
+	h.post(http.StatusNoContent, "/api/inbox/1/merge", `{"commit":"abc","queue":true,"auto":true}`)
+	if len(gh.sent) != 3 || gh.sent[2] != "pr merge https://github.com/o/r/pull/7 --match-head-commit abc --auto" || !strings.Contains(gh.sent[0], "enqueuePullRequest(") || !strings.Contains(gh.sent[0], "commit=abc") || !strings.Contains(gh.sent[1], "dequeuePullRequest(") {
+		t.Errorf("sent = %q", gh.sent)
 	}
 }
 

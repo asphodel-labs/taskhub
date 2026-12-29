@@ -528,18 +528,22 @@ const actions = {
   'inbox-merge': async ({ id }) => {
     const pull = await (await call('GET', `/api/inbox/${id}/pull`)).json();
     const lastKey = `taskhub ${hub} merge method ${logic.repositoryOf(pull.url)}`;
-    const { note, question, text, yes, auto, method, methods } = logic.merging(pull, localStorage.getItem(lastKey));
+    const { note, question, text, yes, path, body, methods, done } = logic.merging(pull, localStorage.getItem(lastKey));
     if (note) {
       say(note);
       return;
     }
-    const select = h('select', {}, ...methods.map(({ value, label }) => h('option', { value }, label)));
-    select.value = method;
-    if (await confirm(question, text, yes, 'Cancel', h('label', {}, 'Method', select))) {
-      const body = JSON.stringify({ commit: pull.commit, method: select.value, auto });
-      await call('POST', `/api/inbox/${id}/merge`, body, {}, false, mergeTimeout);
-      localStorage.setItem(lastKey, select.value);
-      say(auto ? `GitHub merges ${logic.pullName(pull.url)} as soon as it can.` : `${logic.pullName(pull.url)} is merged.`);
+    const select = methods.length > 0 ? h('select', {}, ...methods.map(({ value, label }) => h('option', { value }, label))) : null;
+    if (select) {
+      select.value = body.method;
+    }
+    if (await confirm(question, text, yes, 'Cancel', select && h('label', {}, 'Method', select))) {
+      const sent = select ? { ...body, method: select.value } : body;
+      await call('POST', `/api/inbox/${id}/${path}`, JSON.stringify(sent), {}, false, mergeTimeout);
+      if (select) {
+        localStorage.setItem(lastKey, select.value);
+      }
+      say(done);
     }
   },
   'inbox-revdiff': ({ id }) => post(`/api/inbox/${id}/revdiff`),

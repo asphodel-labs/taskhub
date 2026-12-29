@@ -407,32 +407,39 @@ func readDocument(dataDir, project, path string) (store.Document, error) {
 // documentName returns the path relative to the project, or the absolute path of a file outside it. Only the folders
 // are resolved: a file that is itself a symlink keeps the name that the agent uses.
 func documentName(project, path string) (string, error) {
-	path, err := filepath.Abs(path)
-	if err != nil {
-		return "", err
-	}
-	dir, err := filepath.EvalSymlinks(filepath.Dir(path))
+	dir, file := filepath.Split(path)
+	dir, err := resolve(dir)
 	if err != nil {
 		return "", err
 	}
 	if root, err := filepath.EvalSymlinks(project); err == nil {
 		project = root
 	}
-	resolved := filepath.Join(dir, filepath.Base(path))
+	resolved := filepath.Join(dir, file)
 	if name, err := filepath.Rel(project, resolved); err == nil && filepath.IsLocal(name) {
 		return name, nil
 	}
-	return path, nil
+	return resolved, nil
+}
+
+// resolve returns the absolute path without symlinks. filepath.Abs would remove a ".." before the symlink in front of it
+// is followed, and so could name another file.
+func resolve(path string) (string, error) {
+	if !filepath.IsAbs(path) {
+		dir, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		path = dir + string(filepath.Separator) + path
+	}
+	return filepath.EvalSymlinks(path)
 }
 
 // readFile reads a file that an agent names, of at most limit bytes; size is the limit in words.
 // It refuses a file of another hub, also behind a symlink.
 func readFile(dataDir, path string, limit int64, size string) ([]byte, error) {
-	source, err := filepath.EvalSymlinks(path)
+	source, err := resolve(path)
 	if err != nil {
-		return nil, err
-	}
-	if source, err = filepath.Abs(source); err != nil {
 		return nil, err
 	}
 	foreign, err := inOtherHub(dataDir, source)

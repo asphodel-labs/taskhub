@@ -320,7 +320,8 @@ func TestReview(t *testing.T) {
 	if !strings.Contains(out, "End your turn now") {
 		t.Errorf("output = %q, want the next step", out)
 	}
-	if err := os.Remove(path); err != nil {
+	name, err := filepath.EvalSymlinks(path)
+	if err := errors.Join(err, os.Remove(path)); err != nil {
 		t.Fatal(err)
 	}
 	q, err := s.store.Question(t.Context(), 1)
@@ -328,7 +329,7 @@ func TestReview(t *testing.T) {
 		!reflect.DeepEqual(q.Options, []string{"Approve", "Change it (Recommended)"}) {
 		t.Errorf("question = %+v, %v", q, err)
 	}
-	want := store.Document{Name: path, Kind: store.DocumentMarkdown, Body: "# Plan\r\n\n" + hardText, Notes: []store.Note{}}
+	want := store.Document{Name: name, Kind: store.DocumentMarkdown, Body: "# Plan\r\n\n" + hardText, Notes: []store.Note{}}
 	if d, err := s.store.Document(t.Context(), 1); err != nil || !reflect.DeepEqual(d, want) {
 		t.Errorf("document = %+v, %v, want %+v", d, err, want)
 	}
@@ -376,6 +377,32 @@ func TestDocumentName(t *testing.T) {
 	} {
 		if got, err := documentName(tt.project, tt.path); err != nil || got != tt.want {
 			t.Errorf("%s: name = %q, %v, want %q", tt.name, got, err, tt.want)
+		}
+	}
+}
+
+// The name is the one of the file that is read, also if ".." follows a symlink in the path or in the current folder.
+func TestDocumentBehindSymlink(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, other, data := filepath.Join(base, "api"), filepath.Join(base, "shared", "plan.md"), filepath.Join(base, "hubs", "work")
+	component := filepath.Join(project, "component")
+	if err := errors.Join(os.Mkdir(project, 0o700), os.MkdirAll(data, 0o700), os.MkdirAll(filepath.Join(base, "shared", "pkg"), 0o700),
+		os.Symlink(filepath.Join(base, "shared", "pkg"), component), os.WriteFile(other, []byte("shared"), 0o600),
+		os.WriteFile(filepath.Join(project, "plan.md"), []byte("own"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ dir, path, name, body string }{
+		{project, "component/../plan.md", other, "shared"},
+		{project, component + "/../plan.md", other, "shared"},
+		{component, "../plan.md", other, "shared"},
+		{project, "plan.md", "plan.md", "own"},
+	} {
+		t.Chdir(tt.dir)
+		if d, err := readDocument(data, project, tt.path); err != nil || d.Name != tt.name || d.Body != tt.body {
+			t.Errorf("%s in %s = %q with %q, %v, want %q with %q", tt.path, tt.dir, d.Name, d.Body, err, tt.name, tt.body)
 		}
 	}
 }

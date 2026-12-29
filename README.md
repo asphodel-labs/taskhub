@@ -49,6 +49,9 @@ Keep the program at one place: running agents call it by its full path. The path
 
 For a new version, stop each hub with `taskhub --hub NAME down`, build again, then run `taskhub up --all`.
 
+- A new version can upgrade the database of a hub when it opens it. Your tasks and conversations stay, but an older taskhub refuses the upgraded database. If you may want to go back, copy `~/.local/share/taskhub` after `down` and before you build.
+- An agent that runs already does not learn new commands, such as `review`. Agents that start after the update know them.
+
 ## Config
 
 The config is `~/.config/taskhub/config.toml`. Create the folder with `mkdir -p ~/.config/taskhub`. This is a complete config for two hubs:
@@ -139,9 +142,19 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 **Answer.** "Needs you" at the top counts what waits for you:
 
 - a question of an agent: click an answer (or press Option+1 to 9, then Enter), or write your own
+- a document to review, see below
 - a permission that Claude Code asks for
 - an approval that you wrote in Chat, such as "push it": the agent gets it only after your click under the task
 - a result that answers a question of yours
+
+**Review a document.** An agent can ask you about a plan, a diff or a draft. The task then has a card "Needs your review" with the button Open document.
+
+- The document covers the page. Click a paragraph or a line to write a note, or "Whole file" at the top for a note on all of it. With the keyboard: ↑ and ↓ move, Enter writes a note, Cmd+Enter saves it, Esc goes back.
+- Send notes sends only the notes. To add an answer, go back to the task: the notes go with every answer that you give there, with one that you pick, your own text, or an approval from Chat. The agent gets them in one message, with the line numbers.
+- The notes stay when you go back to the task or load the page again. After the first note autopilot does not answer this question any more, also if you delete the note.
+- A question can end without your answer, for example because the agent asks a new one or its session ends. The conversation then says how many notes "were not sent with an answer". Open the document there and click "Put the notes into the text box" to send them as a text.
+- The hub shows a copy from the moment of the question. The file must be text in UTF-8 of at most 512 KB.
+- The agents are told to use this instead of webrev or revdiff. If one opens such a page itself, you see it only in its session: click Open session.
 
 **Chat** has what you wrote to the hub, and the router's answers. Ask there about your tasks.
 
@@ -241,7 +254,7 @@ Your projects stay as they are, and so do Claude Code's own logs of the conversa
 | Path | Content |
 |---|---|
 | `~/.config/taskhub/config.toml` | The config of all hubs |
-| `~/.local/share/taskhub/HUB/hub.db`, with `hub.db-wal` and `hub.db-shm` | Tasks and conversations (SQLite) |
+| `~/.local/share/taskhub/HUB/hub.db`, with `hub.db-wal` and `hub.db-shm` | Tasks and conversations, with the documents to review and your notes (SQLite) |
 | `~/.local/share/taskhub/HUB/images/` | Images from you and the agents |
 | `~/.local/share/taskhub/HUB/server.log` | Errors of the server |
 | `~/.local/share/taskhub/HUB/hook.log` | Errors of the hooks that Claude Code runs |

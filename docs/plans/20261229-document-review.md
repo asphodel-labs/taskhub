@@ -263,10 +263,10 @@ This contradicts task 3.
 
 ### Task 9: [Final] Update documentation
 
-- [ ] update `README.md`: review a document, and that webrev opened by an agent still shows only in its session
-- [ ] update `CLAUDE.md`: how the database is upgraded, `web/review.js`
-- [ ] delete `docs/backlog/document-review-in-the-hub.md`; add one item for questions at a place of the document, and one for showing an open webrev
-- [ ] move this plan to `docs/plans/completed/`
+- [x] update `README.md`: review a document, and that webrev opened by an agent still shows only in its session
+- [x] update `CLAUDE.md`: how the database is upgraded, `web/review.js`
+- [x] delete `docs/backlog/document-review-in-the-hub.md`; add one item for questions at a place of the document, and one for showing an open webrev
+- [x] move this plan to `docs/plans/completed/`
 
 ## Post-Completion
 

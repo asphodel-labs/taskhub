@@ -78,7 +78,7 @@ func (c call) permission(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	q, err := c.waitForAnswer(waiting, run.PID, id)
+	q, err := c.waitForAnswer(waiting, run.Claude, id)
 	if err != nil || q.State != store.QuestionAnswered {
 		return 0, errors.Join(err, c.store.CloseQuestion(ctx, id))
 	}
@@ -112,7 +112,7 @@ func (c call) decide(root, answer string) decision {
 
 // waitForAnswer returns the question when it is no longer open. It returns an empty one if nobody
 // waits for the answer any more.
-func (c call) waitForAnswer(ctx context.Context, claude int, id int64) (store.Question, error) {
+func (c call) waitForAnswer(ctx context.Context, claude store.Process, id int64) (store.Question, error) {
 	tick := time.NewTicker(c.Poll)
 	defer tick.Stop()
 	for {
@@ -123,7 +123,7 @@ func (c call) waitForAnswer(ctx context.Context, claude int, id int64) (store.Qu
 		if err != nil || q.State != store.QuestionOpen {
 			return q, err
 		}
-		if !alive(claude) || outputClosed(c.Stdout) {
+		if !claude.Running() || outputClosed(c.Stdout) {
 			return store.Question{}, nil
 		}
 		select {

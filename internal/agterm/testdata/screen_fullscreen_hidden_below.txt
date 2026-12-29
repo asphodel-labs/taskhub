@@ -1,0 +1,32 @@
+
+           Claude Code v2.1.358
+ ▐▛███▛█   Opus 5.6
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /tmp/probe/repo
+
+
+
+
+
+
+
+
+
+
+
+
+                    ◐ medium · /effort
+──────────── Settings #7-unified-river ─
+❯ BRAVO about the exporter: fix the
+  date test, then add a column. 
+  Keep the public names as they are in
+  every package, run the tests of
+  every package after each step, write
+  down which files changed and why,
+  do not touch the generated code,
+  leave the old config readable for
+  one more release, tell me which
+  hosts still use the old file, and
+  stop with a question before anything
+─── ↓ 2 more ───────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)

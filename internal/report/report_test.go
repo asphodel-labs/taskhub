@@ -53,7 +53,7 @@ func newSession(t *testing.T, router bool) session {
 		t.Fatal(err)
 	}
 	s.env.RunID = run.ID
-	if err := errors.Join(db.SetRunSession(t.Context(), run.ID, "s", "p"), db.LaunchRun(t.Context(), run.ID, "p", "/root", 42),
+	if err := errors.Join(db.SetRunSession(t.Context(), run.ID, "s", "p"), db.LaunchRun(t.Context(), run.ID, "p", "/root", store.Process{PID: 42}),
 		db.BindRun(t.Context(), s.caller(), "/log")); err != nil {
 		t.Fatal(err)
 	}

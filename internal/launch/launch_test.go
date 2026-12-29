@@ -118,7 +118,7 @@ func TestTaskStartsClaude(t *testing.T) {
 	f := newFixture(t, userText("/skill --fast it's \"new\""))
 	f.Exec = func(p Process) error {
 		// what must be saved before the process becomes Claude
-		if run := f.runNow(t); run.PID != os.Getpid() || run.PaneID != pane || run.State != store.RunStarting {
+		if run := f.runNow(t); run.Claude.PID != os.Getpid() || run.PaneID != pane || run.State != store.RunStarting {
 			t.Errorf("run = %+v", run)
 		}
 		if m := f.message(t, 1); m.State != store.MessageSending || m.RunID != f.run {
@@ -215,7 +215,7 @@ func TestTaskFails(t *testing.T) {
 
 func TestTaskRefuses(t *testing.T) {
 	launched := func(t *testing.T, f *fixture) {
-		if err := f.Store.LaunchRun(t.Context(), f.run, pane, f.Hub.Root, 42); err != nil {
+		if err := f.Store.LaunchRun(t.Context(), f.run, pane, f.Hub.Root, store.Process{PID: 42}); err != nil {
 			t.Fatal(err)
 		}
 	}

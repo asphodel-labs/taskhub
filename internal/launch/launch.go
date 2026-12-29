@@ -76,7 +76,11 @@ func (l Launcher) launch(ctx context.Context, taskID int64, runID string, start 
 		}
 		return fmt.Errorf("run %s does not belong to task %d", runID, taskID)
 	}
-	if err := l.Store.LaunchRun(ctx, runID, l.PaneID, l.Hub.Root, os.Getpid()); err != nil {
+	this, err := store.ThisProcess() // Exec keeps the pid and the start time
+	if err != nil {
+		return err
+	}
+	if err := l.Store.LaunchRun(ctx, runID, l.PaneID, l.Hub.Root, this); err != nil {
 		return err
 	}
 	err = start()

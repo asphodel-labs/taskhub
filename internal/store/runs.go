@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -35,6 +36,8 @@ var (
 	ErrRunExists = errors.New("there is already a run")
 	// ErrLaunched means that Claude was already started for this run.
 	ErrLaunched = errors.New("the run was already launched")
+	// ErrLogMoved means that somebody else has saved lines of the log since the caller read it.
+	ErrLogMoved = errors.New("the log was read further in the meantime")
 	// ErrWrongPane means that the caller is not in the pane of its run.
 	ErrWrongPane = errors.New("wrong pane for this run")
 	// ErrWrongConversation means that the caller is not in the conversation of its run.
@@ -48,7 +51,7 @@ type Run struct {
 	State          RunState
 	SessionID      string // agterm session
 	PaneID         string
-	PID            int
+	Claude         Process // known from the launch on
 	ConversationID string
 	Turn           Turn
 	TurnNo         int64
@@ -72,11 +75,21 @@ type Caller struct {
 	ConversationID string
 }
 
-// LogRead is what the Claude log held after the saved offset.
+// LogRead is what the Claude log held between two offsets.
 type LogRead struct {
-	Offset int64
+	From, Offset int64
 	// HookTexts are the texts of the lines that can prove a wake or a tool delivery.
 	HookTexts []string
+	Prompts   []LogPrompt
+	Words     []string // what Claude wrote for the user
+}
+
+// LogPrompt is a line of the log that says who wrote a prompt.
+type LogPrompt struct {
+	ID     string // empty for a prompt that was typed while Claude worked
+	Text   string // as the hook of the prompt gave it
+	Shown  string // Text without the tags around pasted parts
+	ByUser bool
 }
 
 // StartRun adds a run for a new task, which becomes opening, or for the router if taskID is 0.
@@ -110,10 +123,22 @@ func (s *Store) Run(ctx context.Context, id string) (Run, error) {
 	return getRun(ctx, s.db, id)
 }
 
-// SetRunSession saves the agterm session and pane of a starting run. LaunchRun works only after it.
+// LastSession returns the agterm session that was saved last for a task, by any of its runs, or "".
+func (s *Store) LastSession(ctx context.Context, taskID int64) (string, error) {
+	var id string
+	err := s.db.QueryRowContext(ctx, `SELECT session_id FROM runs WHERE task_id = ? AND session_id <> ''
+		ORDER BY started_at DESC, rowid DESC LIMIT 1`, taskID).Scan(&id)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("find the session of task %d: %w", taskID, err)
+	}
+	return id, nil
+}
+
+// SetRunSession saves the agterm session of a run that waits for its launch, and the pane, or "" as
+// long as it is not known. LaunchRun works only in a saved pane.
 func (s *Store) SetRunSession(ctx context.Context, runID, sessionID, paneID string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		if _, err := runIn(ctx, tx, runID, RunStarting); err != nil {
+		if _, err := unlaunched(ctx, tx, runID); err != nil {
 			return err
 		}
 		_, err := change(ctx, tx, "save session",
@@ -122,16 +147,36 @@ func (s *Store) SetRunSession(ctx context.Context, runID, sessionID, paneID stri
 	})
 }
 
-// LaunchRun saves the process that is about to become Claude. It works once per run, only in the
-// pane that SetRunSession saved, and only with the root that the database is bound to.
-func (s *Store) LaunchRun(ctx context.Context, runID, paneID, root string, pid int) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
-		run, err := runIn(ctx, tx, runID, RunStarting)
-		if err != nil {
+// RenewRun gives a run a new id and returns it. The launch line of an earlier restart holds the old id,
+// so it can no longer launch the run. Nothing refers to a run before its launch.
+func (s *Store) RenewRun(ctx context.Context, runID string) (string, error) {
+	id := rand.Text()
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		if _, err := unlaunched(ctx, tx, runID); err != nil {
 			return err
 		}
-		if run.PID != 0 {
-			return fmt.Errorf("run %s: %w", runID, ErrLaunched)
+		_, err := change(ctx, tx, "renew run", `UPDATE runs SET id = ? WHERE id = ?`, id, runID)
+		return err
+	})
+	return id, err
+}
+
+// unlaunched returns a starting run without a process, or ErrLaunched.
+func unlaunched(ctx context.Context, tx *sql.Tx, runID string) (Run, error) {
+	run, err := runIn(ctx, tx, runID, RunStarting)
+	if err == nil && run.Claude.PID != 0 {
+		err = fmt.Errorf("run %s: %w", runID, ErrLaunched)
+	}
+	return run, err
+}
+
+// LaunchRun saves the process that is about to become Claude. It works once per run, only in the
+// pane that SetRunSession saved, and only with the root that the database is bound to.
+func (s *Store) LaunchRun(ctx context.Context, runID, paneID, root string, claude Process) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		run, err := unlaunched(ctx, tx, runID)
+		if err != nil {
+			return err
 		}
 		if run.SessionID == "" || run.PaneID == "" || run.PaneID != paneID {
 			return fmt.Errorf("run %s: %w", runID, ErrWrongPane)
@@ -143,7 +188,7 @@ func (s *Store) LaunchRun(ctx context.Context, runID, paneID, root string, pid i
 		if saved != root {
 			return fmt.Errorf("%w: root is %q, the database has %q; restore the root or run taskhub up --rebind", ErrMismatch, root, saved)
 		}
-		_, err = change(ctx, tx, "save launch", `UPDATE runs SET pid = ? WHERE id = ?`, pid, runID)
+		_, err = change(ctx, tx, "save launch", `UPDATE runs SET pid = ?, pid_started = ? WHERE id = ?`, claude.PID, claude.StartedAt, runID)
 		return err
 	})
 }
@@ -172,8 +217,38 @@ func (s *Store) BindRun(ctx context.Context, c Caller, logPath string) error {
 		if run.TaskID == 0 {
 			return nil
 		}
-		return setTaskState(ctx, tx, run.TaskID, TaskRunning)
+		if err := setTaskState(ctx, tx, run.TaskID, TaskRunning); err != nil {
+			return err
+		}
+		return noteStart(ctx, tx, run.TaskID)
 	})
+}
+
+// noteStart tells the agents of the other running tasks that this task has a session now.
+func noteStart(ctx context.Context, tx *sql.Tx, taskID int64) error {
+	started, err := getTask(ctx, tx, taskID)
+	if err != nil {
+		return err
+	}
+	others, err := queryInts(ctx, tx, `SELECT id FROM tasks WHERE state = 'running' AND id <> ? ORDER BY id`, taskID)
+	if err != nil {
+		return err
+	}
+	for _, id := range others {
+		other, err := getTask(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		body := fmt.Sprintf("Task #%d %q has started in %s.", taskID, started.Title, started.ProjectPath)
+		if other.ProjectPath == started.ProjectPath {
+			body = fmt.Sprintf("Task #%d %q has started in this folder and may change files that you work on.", taskID, started.Title)
+		}
+		if _, err := addMessage(ctx, tx, Message{TaskID: id, Recipient: ToTask, Author: AuthorSystem, Kind: KindNote,
+			Body: body, State: MessageQueued}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // CheckCaller returns the caller's run. It must be active, with the caller's pane and conversation.
@@ -252,7 +327,8 @@ func (s *Store) EndTurn(ctx context.Context, c Caller, lastWords string, backgro
 	})
 }
 
-// RecordLog saves how far the log was read, and confirms the run's hook delivery if the log proves it.
+// RecordLog saves what the log held and how far it was read, and confirms the run's hook delivery if
+// the log proves it.
 func (s *Store) RecordLog(ctx context.Context, runID string, log LogRead) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		if _, err := runIn(ctx, tx, runID, RunStarting, RunActive); err != nil {
@@ -263,9 +339,25 @@ func (s *Store) RecordLog(ctx context.Context, runID string, log LogRead) error 
 }
 
 // EndRun ends a run, and settles everything that depends on it. A reason is shown to the user
-// as a note. For a run that has ended it returns ErrRunNotActive and changes nothing.
+// as a note. For a run that has ended it returns ErrRunNotActive and changes nothing. If the log was not
+// read from the saved offset, it returns ErrLogMoved and changes nothing: nobody reads it after the end.
 func (s *Store) EndRun(ctx context.Context, runID, reason string, log LogRead) error {
 	return s.write(ctx, func(tx *sql.Tx) error { return endRun(ctx, tx, runID, reason, log) })
+}
+
+// EndStart ends a run that has not started, if it is still as the caller has read it. It returns
+// ErrRunNotActive after SessionStart, and ErrLaunched if Claude was launched since.
+func (s *Store) EndStart(ctx context.Context, read Run, reason string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		run, err := runIn(ctx, tx, read.ID, RunStarting)
+		if err != nil {
+			return err
+		}
+		if run.Claude != read.Claude {
+			return fmt.Errorf("run %s: %w", run.ID, ErrLaunched)
+		}
+		return endRun(ctx, tx, run.ID, reason, LogRead{})
+	})
 }
 
 // FailLaunch ends a run whose Claude could not be started. The text it was given waits again,
@@ -295,6 +387,9 @@ func endRun(ctx context.Context, tx *sql.Tx, runID, reason string, log LogRead) 
 	run, err := runIn(ctx, tx, runID, RunStarting, RunActive)
 	if err != nil {
 		return err
+	}
+	if log.Offset > log.From && log.From != run.LogOffset {
+		return fmt.Errorf("run %s: %w", runID, ErrLogMoved)
 	}
 	if err := recordLog(ctx, tx, runID, log); err != nil {
 		return err
@@ -412,9 +507,55 @@ func recordLog(ctx context.Context, tx *sql.Tx, runID string, log LogRead) error
 			}
 		}
 	}
-	_, err = change(ctx, tx, "save log offset",
-		`UPDATE runs SET log_offset = ? WHERE id = ? AND log_offset < ?`, log.Offset, runID, log.Offset)
+	run, err := getRun(ctx, tx, runID)
+	if err != nil || run.LogOffset != log.From || log.Offset <= log.From {
+		return err // the engine and a hook can read the same lines at once: only one of them saves them
+	}
+	for _, p := range log.Prompts {
+		if err := settlePrompt(ctx, tx, runID, p); err != nil {
+			return err
+		}
+	}
+	if run.TaskID != 0 { // the router writes to the user only with its commands
+		for _, words := range log.Words {
+			if _, err := addMessage(ctx, tx, Message{TaskID: run.TaskID, Recipient: ToUser, Author: AuthorAgent, Kind: KindText,
+				Body: words, RunID: runID, State: MessageShown}); err != nil {
+				return err
+			}
+		}
+	}
+	_, err = change(ctx, tx, "save log offset", `UPDATE runs SET log_offset = ? WHERE id = ?`, log.Offset, runID)
 	return err
+}
+
+// settlePrompt shows a prompt of the terminal in the conversation if the log says that the user wrote
+// it, and forgets it if somebody else did. One line of the log settles one prompt. The id alone does not
+// say which: prompts sent while Claude works have the id of the running turn, and the prompt that
+// started it can be a text of the hub, which is not stored as checking.
+func settlePrompt(ctx context.Context, tx *sql.Tx, runID string, p LogPrompt) error {
+	ids, err := queryInts(ctx, tx, `SELECT id FROM messages
+		WHERE run_id = ?1 AND state = 'checking' AND (?2 = '' OR prompt_id = ?2) ORDER BY id`, runID, p.ID)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		m, err := getMessage(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		// the log does not keep the white space behind the name of a command
+		if !slices.Equal(strings.Fields(m.Body), strings.Fields(p.Text)) {
+			continue
+		}
+		if p.ByUser {
+			_, err = change(ctx, tx, "show prompt",
+				`UPDATE messages SET state = 'shown', body = iif(body = ?, ?, body) WHERE id = ?`, p.Text, p.Shown, id)
+		} else {
+			_, err = change(ctx, tx, "forget prompt", `DELETE FROM messages WHERE id = ?`, id)
+		}
+		return err
+	}
+	return nil // a text that the hub has sent
 }
 
 // check compares the caller with its active run.
@@ -467,10 +608,10 @@ func liveRunOf(ctx context.Context, q querier, taskID int64) (Run, error) {
 
 func getRun(ctx context.Context, q querier, id string) (Run, error) {
 	var r Run
-	err := q.QueryRowContext(ctx, `SELECT id, coalesce(task_id, 0), state, session_id, pane_id, coalesce(pid, 0),
+	err := q.QueryRowContext(ctx, `SELECT id, coalesce(task_id, 0), state, session_id, pane_id, coalesce(pid, 0), coalesce(pid_started, 0),
 		conversation_id, turn, turn_no, coalesce(turn_ended_at, 0), last_words, background, settled_turn, coalesce(waiter_pid, 0),
 		coalesce(waiter_started, 0), log_path, log_offset, started_at FROM runs WHERE id = ?`, id).
-		Scan(&r.ID, &r.TaskID, &r.State, &r.SessionID, &r.PaneID, &r.PID,
+		Scan(&r.ID, &r.TaskID, &r.State, &r.SessionID, &r.PaneID, &r.Claude.PID, &r.Claude.StartedAt,
 			&r.ConversationID, &r.Turn, &r.TurnNo, &r.TurnEndedAt, &r.LastWords, &r.Background, &r.SettledTurn, &r.Waiter.PID, &r.Waiter.StartedAt,
 			&r.LogPath, &r.LogOffset, &r.StartedAt)
 	if errors.Is(err, sql.ErrNoRows) {

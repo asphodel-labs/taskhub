@@ -72,7 +72,7 @@ func (s session) startRun(taskID int64) store.Caller {
 	run, err := s.store.StartRun(s.Context(), taskID)
 	s.must(err)
 	c := store.Caller{RunID: run.ID, PaneID: "p-" + run.ID, ConversationID: "c-" + run.ID}
-	s.must(errors.Join(s.store.SetRunSession(s.Context(), run.ID, "s", c.PaneID), s.store.LaunchRun(s.Context(), run.ID, c.PaneID, s.hub.Root, 42),
+	s.must(errors.Join(s.store.SetRunSession(s.Context(), run.ID, "s", c.PaneID), s.store.LaunchRun(s.Context(), run.ID, c.PaneID, s.hub.Root, store.Process{PID: 42}),
 		s.store.BindRun(s.Context(), c, "/log")))
 	return c
 }
@@ -324,6 +324,36 @@ func TestCrashAfterFirstPart(t *testing.T) {
 func (s session) sendAgain(number string) {
 	s.Helper()
 	s.exec(`UPDATE messages SET state = 'queued' WHERE handled = 'no' AND id = ?`, number)
+}
+
+// The hook text has no list of the actions already done, so a message that is sent again waits for the
+// end of the turn, and the later ones behind it.
+func TestSendAgainWhileBusy(t *testing.T) {
+	s := newSession(t)
+	msg := s.user(threeAsk)
+	s.ok("created", "start", msg, "api", "Login", "--part", "Fix the login.")
+	s.end()
+
+	s = s.as(s.startRun(0))
+	_, err := s.store.StartTurn(t.Context(), s.caller(), "typed", "prompt")
+	s.must(err)
+	s.sendAgain(msg)
+	later, err := s.store.SendText(t.Context(), 0, "later", nil)
+	s.must(err)
+	compose := func(m store.Message, receipt string) (string, bool) { return m.Body + receipt, true }
+	if d, err := s.store.ClaimTool(t.Context(), s.caller(), compose); !errors.Is(err, store.ErrNoMessage) {
+		t.Fatalf("claim = %+v, %v, want ErrNoMessage", d, err)
+	}
+	s.stop("")
+	s.deliver()
+	facts, err := s.store.PromptFacts(t.Context(), s.env.RunID, 1)
+	s.must(err)
+	if len(facts.Actions) != 1 || facts.Actions[0].Action != "start" || facts.Actions[0].Text != "Fix the login." {
+		t.Errorf("actions = %+v, want the start", facts.Actions)
+	}
+	if d := s.claimTool(); d.MessageID != later { // a new text still goes with a tool call
+		t.Errorf("claimed message %d, want %d", d.MessageID, later)
+	}
 }
 
 func TestForward(t *testing.T) {

@@ -35,7 +35,7 @@ func TestRouterStartsClaude(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Exec = func(p Process) error {
-		if run := f.runNow(t); run.PID != os.Getpid() || run.State != store.RunStarting {
+		if run := f.runNow(t); run.Claude.PID != os.Getpid() || run.State != store.RunStarting {
 			t.Errorf("run = %+v", run)
 		}
 		f.started = append(f.started, p)
@@ -90,7 +90,7 @@ func TestRouterRefuses(t *testing.T) {
 			if err := f.Router(t.Context(), f.run); err == nil {
 				t.Error("no error")
 			}
-			if got := f.runNow(t); len(f.started) != 0 || got.State != store.RunStarting || got.PID != 0 {
+			if got := f.runNow(t); len(f.started) != 0 || got.State != store.RunStarting || got.Claude.PID != 0 {
 				t.Errorf("started = %v, run = %+v, want unchanged", f.started, got)
 			}
 		})

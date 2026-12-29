@@ -57,7 +57,12 @@ func startingSessionIn(t *testing.T, root string, task bool, pid int) session {
 	s.must(err)
 	s.caller = store.Caller{RunID: run.ID, PaneID: "pane-1", ConversationID: "conv-1"}
 	s.must(s.store.SetRunSession(ctx, run.ID, "session-1", s.caller.PaneID))
-	s.must(s.store.LaunchRun(ctx, run.ID, s.caller.PaneID, root, pid))
+	claude := store.Process{PID: pid}
+	if pid == os.Getpid() {
+		claude, err = store.ThisProcess()
+		s.must(err)
+	}
+	s.must(s.store.LaunchRun(ctx, run.ID, s.caller.PaneID, root, claude))
 	return s
 }
 
@@ -214,6 +219,34 @@ func TestAnotherConversationEndsRun(t *testing.T) {
 				t.Errorf("task = %+v, %v, want lost", task, err)
 			}
 			s.start("clear") // later ones change nothing
+		})
+	}
+}
+
+// The engine has not read the receipt yet. After the end of the run nobody would read it.
+func TestClearTakesProofFromLog(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		cut  int // characters missing at the start of the text in the log
+		want store.MessageState
+	}{{"proof", 0, store.MessageDelivered}, {"cut text", 1, store.MessageUncertain}} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := startingSession(t, true, os.Getpid())
+			log := filepath.Join(s.dir, "log.jsonl")
+			s.quiet("start", s.input("session_start_startup.json", "transcript_path", log))
+			id := s.note("The API has changed.")
+			_, _, text := s.hook("wait", s.input("stop.json"))
+			line, err := json.Marshal(map[string]any{"type": "user", "sessionId": s.caller.ConversationID,
+				"origin": map[string]string{"kind": "task-notification"}, "message": map[string]string{"content": "<task-notification>\n" + text[tt.cut:]}})
+			s.must(err)
+			s.must(os.WriteFile(log, append(line, '\n'), 0o600))
+			s.wantState(id, store.MessageSending)
+			s.caller.ConversationID = "conv-2"
+			s.start("clear")
+			s.wantState(id, tt.want)
+			if got := s.run(); got.State != store.RunEnded || got.LogOffset != int64(len(line)+1) {
+				t.Errorf("run = %+v, want ended, with the log read", got)
+			}
 		})
 	}
 }

@@ -253,7 +253,7 @@ func TestHookDelivery(t *testing.T) {
 				t.Fatal(err)
 			}
 			wantState(t, s, msg, MessageSending)
-			if err := s.RecordLog(ctx, c.RunID, LogRead{Offset: 9, HookTexts: []string{"<n>\n" + d.Text + "\n</n>"}}); err != nil {
+			if err := s.RecordLog(ctx, c.RunID, LogRead{From: 5, Offset: 9, HookTexts: []string{"<n>\n" + d.Text + "\n</n>"}}); err != nil {
 				t.Fatal(err)
 			}
 			wantState(t, s, msg, MessageDelivered)

@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/asphodel-labs/taskhub/internal/claudelog"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
@@ -162,7 +163,8 @@ func (c call) endRun(ctx context.Context) error {
 	if run.PaneID != c.PaneID {
 		return fmt.Errorf("run %s: %w", run.ID, store.ErrWrongPane)
 	}
-	err = c.store.EndRun(ctx, c.RunID, "The session ended: another conversation was started in its terminal.", store.LogRead{})
+	// the last chance to find the proof of a text: the log of an ended run is not read any more
+	err = claudelog.End(ctx, c.store, run, "The session ended: another conversation was started in its terminal.")
 	if errors.Is(err, store.ErrRunNotActive) { // the second /clear in one session
 		return nil
 	}

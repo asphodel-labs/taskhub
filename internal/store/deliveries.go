@@ -193,9 +193,10 @@ func (s *Store) Resend(ctx context.Context, messageID, deliveryID int64) error {
 				}
 			}
 		}
-		// a second click must not forget that the first one reopened the task
+		// a second click must not forget that the first one reopened the task; without a reason the
+		// engine looks at the input line at once
 		_, err = change(ctx, tx, "resend message",
-			`UPDATE messages SET resend = 1, reopened = max(reopened, ?) WHERE id = ?`, reopened, messageID)
+			`UPDATE messages SET resend = 1, reason = '', reopened = max(reopened, ?) WHERE id = ?`, reopened, messageID)
 		return err
 	})
 }
@@ -274,7 +275,7 @@ func (s *Store) claim(ctx context.Context, way Way, compose Compose, check func(
 			return err
 		}
 		if _, err := change(ctx, tx, "take message",
-			`UPDATE messages SET state = 'sending', run_id = ?, resend = 0, reopened = 0, handled = '' WHERE id = ?`, run.ID, m.ID); err != nil {
+			`UPDATE messages SET state = 'sending', run_id = ?, resend = 0, reopened = 0, handled = '', reason = '' WHERE id = ?`, run.ID, m.ID); err != nil {
 			return err
 		}
 		d, err = scanDelivery(tx.QueryRowContext(ctx,
@@ -295,8 +296,9 @@ func (m Message) canGo(way Way) bool {
 		return m.Author == AuthorUser
 	case WayWake:
 		return m.Author != AuthorUser
-	default: // the user's text is sent again only by paste
-		return !m.IdleOnly && (m.Author != AuthorUser || m.State == MessageQueued)
+	default: // the user's text is sent again only by paste, also one that the router did not finish:
+		// only a prompt gets the actions already done for it
+		return !m.IdleOnly && (m.Author != AuthorUser || m.State == MessageQueued && m.Handled != "no")
 	}
 }
 
@@ -323,6 +325,9 @@ func firstMessage(ctx context.Context, tx *sql.Tx, run Run) (Message, error) {
 	}
 }
 
+// waitsForRun selects the messages that wait for a run, by the recipient and the run's task.
+const waitsForRun = `recipient = ?1 AND (?1 = 'router' OR task_id = ?2) AND (state = 'queued' OR state = 'uncertain' AND resend = 1)`
+
 // nextMessage returns the run's uncertain message after Resend, otherwise the oldest that waits.
 func nextMessage(ctx context.Context, tx *sql.Tx, run Run) (Message, error) {
 	d, err := unresolvedOf(ctx, tx, run.ID)
@@ -341,9 +346,7 @@ func nextMessage(ctx context.Context, tx *sql.Tx, run Run) (Message, error) {
 		recipient = ToRouter
 	}
 	var id int64
-	err = tx.QueryRowContext(ctx, `SELECT id FROM messages
-		WHERE recipient = ?1 AND (?1 = 'router' OR task_id = ?2) AND (state = 'queued' OR state = 'uncertain' AND resend = 1)
-		ORDER BY id LIMIT 1`, recipient, run.TaskID).Scan(&id)
+	err = tx.QueryRowContext(ctx, `SELECT id FROM messages WHERE `+waitsForRun+` ORDER BY id LIMIT 1`, recipient, run.TaskID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Message{}, ErrNoMessage
 	}

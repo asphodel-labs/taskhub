@@ -17,6 +17,8 @@ See `docs/plans/` for the design.
 - `cmd/taskhub/`: parse `--hub`, choose the subcommand.
 - `internal/config`: load and check `config.toml`, find the projects of a hub.
 - `internal/store`: the SQLite database of one hub: schema, revision, tasks, runs, messages, deliveries. A change that must be all-or-nothing is one exported method with one write transaction.
+- `internal/claudelog`: read the log that Claude Code writes for a conversation.
+- `internal/engine`: the pass every 1.5 s: open sessions, read logs, paste the user's texts, end runs. Only the process that holds `engine.Lock` may use it.
 - `internal/execx`: the `Runner` interface for external commands.
 - `internal/agterm`: one agterm window through `agtermctl`: tree, sessions, paste, screen, the rules for an empty input line.
 - `internal/launch`: replace the process in a pane with Claude: flags, settings file, environment, first prompt. Tests replace `Launcher.Exec`.

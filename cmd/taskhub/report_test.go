@@ -31,7 +31,7 @@ func TestReportCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := errors.Join(db.Bind(ctx, "/root", "w1"), db.SetRunSession(ctx, run.ID, "s", "p"), db.LaunchRun(ctx, run.ID, "p", "/root", 42),
+	if err := errors.Join(db.Bind(ctx, "/root", "w1"), db.SetRunSession(ctx, run.ID, "s", "p"), db.LaunchRun(ctx, run.ID, "p", "/root", store.Process{PID: 42}),
 		db.BindRun(ctx, store.Caller{RunID: run.ID, PaneID: "p", ConversationID: "c"}, "/log")); err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestRouteCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := errors.Join(db.Bind(ctx, hub.Root, "w1"), db.SetRunSession(ctx, run.ID, "s", "p"), db.LaunchRun(ctx, run.ID, "p", hub.Root, 42),
+	if err := errors.Join(db.Bind(ctx, hub.Root, "w1"), db.SetRunSession(ctx, run.ID, "s", "p"), db.LaunchRun(ctx, run.ID, "p", hub.Root, store.Process{PID: 42}),
 		db.BindRun(ctx, store.Caller{RunID: run.ID, PaneID: "p", ConversationID: "c"}, "/log")); err != nil {
 		t.Fatal(err)
 	}

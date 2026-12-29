@@ -22,6 +22,13 @@ func RouterLine(binary, hub, runID string) string {
 	return fmt.Sprintf(`exec /bin/sh -c "%s launch router %s; exec tail -f /dev/null"`, prompts.Command(binary, hub), runID)
 }
 
+// TaskLine returns the shell line that starts the agent of a task in its pane, instead of the pane's
+// shell. When Claude exits, the pane closes, so a pasted text can never run in a shell. binary must
+// have passed prompts.CheckBinary.
+func TaskLine(binary, hub string, taskID int64, runID string) string {
+	return fmt.Sprintf("exec %s launch task %d %s", prompts.Command(binary, hub), taskID, runID)
+}
+
 // Router replaces this process with the hub's router. It returns only if that fails, and then leaves
 // the same as Task. The router starts without a prompt: the server pastes the user's texts.
 func (l Launcher) Router(ctx context.Context, runID string) error {

@@ -9,7 +9,8 @@
 //   - taskhub is called through a script that sets HOME to the temporary folder.
 //   - The CLAUDE*, AGTERM_* and TASKHUB_* variables of this process are left out, except the ones for the login.
 //
-// The check compares the actions and the final state, not the order of the commands.
+// The check compares the actions and the final state. Of the order it checks only that no start, forward
+// or offer for a message comes after its ask.
 package eval
 
 import (
@@ -108,6 +109,35 @@ func TestCases(t *testing.T) {
 	}
 }
 
+func TestCompare(t *testing.T) {
+	cases := readCases(t)
+	i := slices.IndexFunc(cases, func(c routingCase) bool { return c.Name == "question for an agent and new work" })
+	if i < 0 {
+		t.Fatal("no case with an ask and new work")
+	}
+	ask := action{Action: "ask", Target: "2", Text: "How far are you?", message: 1}
+	start := action{Action: "start", Target: "infra", Text: "add a CHANGELOG file", message: 1}
+	answer := action{Action: "answer", Text: "I have asked.", message: 1}
+	other := action{Action: "start", Target: "infra", Text: "x", message: 2}
+	for _, tt := range []struct {
+		name  string
+		done  []action
+		wrong []string // beginnings
+	}{
+		{"right order", []action{start, ask, answer}, nil},
+		{"ask first", []action{ask, start}, []string{"after the ask: {Action:start"}},
+		{"no ask", []action{start}, []string{"missing: {Action:ask"}},
+		{"other message", []action{start, ask, other}, []string{"not wanted: {Action:start"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := compare(tt.done, 1, 0, cases[i])
+			if !slices.EqualFunc(got, tt.wrong, strings.HasPrefix) {
+				t.Errorf("wrong = %q, want %q", got, tt.wrong)
+			}
+		})
+	}
+}
+
 func TestRouting(t *testing.T) {
 	if os.Getenv("TASKHUB_EVAL") != "1" {
 		t.Skip("set TASKHUB_EVAL=1 to call the real model")
@@ -187,7 +217,8 @@ func (h *hub) addTask(t *testing.T, title, project, text string) store.Caller {
 	run, err := db.StartRun(ctx, id)
 	must(t, err)
 	c := store.Caller{RunID: run.ID, PaneID: "pane-" + run.ID, ConversationID: "c-" + run.ID}
-	must(t, db.SetRunSession(ctx, run.ID, "s-"+run.ID, c.PaneID), db.LaunchRun(ctx, run.ID, c.PaneID, h.Hub.Root, os.Getpid()))
+	this, err := store.ThisProcess()
+	must(t, err, db.SetRunSession(ctx, run.ID, "s-"+run.ID, c.PaneID), db.LaunchRun(ctx, run.ID, c.PaneID, h.Hub.Root, this))
 	_, err = db.ClaimLaunch(ctx, run.ID)
 	must(t, err, db.BindRun(ctx, c, "/log"))
 	_, err = db.StartTurn(ctx, c, text, "prompt")
@@ -248,13 +279,22 @@ func (h *hub) route(t *testing.T, c routingCase) {
 	h.check(t, message, later, c)
 }
 
-// check compares what the router did. later is 0 if the case has no later message.
-func (h *hub) check(t *testing.T, messageID, later int64, c routingCase) {
-	left := h.actions(t)
-	t.Logf("actions: %+v", left)
-	asks := false
+// compare returns what is wrong with the actions of the router, which are in their order. later is 0 if
+// the case has no later message.
+func compare(done []action, messageID, later int64, c routingCase) (wrong []string) {
+	asked := map[int64]bool{}
+	for _, got := range done {
+		switch got.Action {
+		case "ask":
+			asked[got.message] = true
+		case "start", "forward", "offer":
+			if asked[got.message] {
+				wrong = append(wrong, fmt.Sprintf("after the ask: %+v", got))
+			}
+		}
+	}
+	left := slices.Clone(done)
 	for _, want := range c.Want {
-		asks = asks || want.Action == "ask"
 		want.message = messageID
 		if want.Later {
 			want.message = later
@@ -265,16 +305,27 @@ func (h *hub) check(t *testing.T, messageID, later int64, c routingCase) {
 				(want.Without == "" || !strings.Contains(got.Text+"\n"+got.note, want.Without))
 		})
 		if i < 0 {
-			t.Errorf("missing: %+v", want)
+			wrong = append(wrong, fmt.Sprintf("missing: %+v", want))
 			continue
 		}
 		left = slices.Delete(left, i, i+1)
 	}
 	for _, got := range left {
 		if got.Action != "answer" && got.Action != "say" { // a remark to the user does no harm
-			t.Errorf("not wanted: %+v", got)
+			wrong = append(wrong, fmt.Sprintf("not wanted: %+v", got))
 		}
 	}
+	return wrong
+}
+
+// check looks at what the router did. later is 0 if the case has no later message.
+func (h *hub) check(t *testing.T, messageID, later int64, c routingCase) {
+	done := h.actions(t)
+	t.Logf("actions: %+v", done)
+	for _, wrong := range compare(done, messageID, later, c) {
+		t.Error(wrong)
+	}
+	asks := slices.ContainsFunc(c.Want, func(a action) bool { return a.Action == "ask" })
 	m, err := h.Store.Message(t.Context(), messageID)
 	must(t, err)
 	want := "yes"
@@ -294,7 +345,7 @@ func (h *hub) check(t *testing.T, messageID, later int64, c routingCase) {
 	}
 }
 
-// actions returns what the router did, a project by its name.
+// actions returns what the router did, in its order, a project by its name.
 func (h *hub) actions(t *testing.T) (done []action) {
 	t.Helper()
 	_, err := h.Store.Read(t.Context(), func(tx *sql.Tx) (err error) {

@@ -33,7 +33,7 @@ func startingRun(t *testing.T, s *Store, taskID int64) Caller {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.LaunchRun(ctx, r.ID, c.PaneID, root, 42); err != nil {
+	if err := s.LaunchRun(ctx, r.ID, c.PaneID, root, Process{PID: 42}); err != nil {
 		t.Fatal(err)
 	}
 	return c
@@ -88,7 +88,7 @@ func TestRunOfTask(t *testing.T) {
 	if _, err := s.CheckCaller(ctx, c); !errors.Is(err, ErrRunNotActive) {
 		t.Errorf("caller before SessionStart: %v, want ErrRunNotActive", err)
 	}
-	if err := s.LaunchRun(ctx, c.RunID, c.PaneID, "/root", 43); !errors.Is(err, ErrLaunched) {
+	if err := s.LaunchRun(ctx, c.RunID, c.PaneID, "/root", Process{PID: 43}); !errors.Is(err, ErrLaunched) {
 		t.Errorf("second launch: %v, want ErrLaunched", err)
 	}
 	for range 2 { // SessionStart comes again after a compaction
@@ -114,7 +114,7 @@ func TestRunOfTask(t *testing.T) {
 		t.Errorf("times = %d, %d, want both set", got.TurnEndedAt, got.StartedAt)
 	}
 	got.TurnEndedAt, got.StartedAt = 0, 0
-	want := Run{ID: c.RunID, TaskID: id, State: RunActive, SessionID: "session", PaneID: c.PaneID, PID: 42,
+	want := Run{ID: c.RunID, TaskID: id, State: RunActive, SessionID: "session", PaneID: c.PaneID, Claude: Process{PID: 42},
 		ConversationID: c.ConversationID, Turn: TurnIdle, TurnNo: 1, LastWords: "last", Background: 2, LogPath: "/log"}
 	if got != want {
 		t.Errorf("run = %+v, want %+v", got, want)
@@ -151,27 +151,83 @@ func TestLaunchRefusesWrongPaneAndRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, pane := range []string{"p1", ""} {
-		if err := s.LaunchRun(ctx, r.ID, pane, "/root", 1); !errors.Is(err, ErrWrongPane) {
+		if err := s.LaunchRun(ctx, r.ID, pane, "/root", Process{PID: 1}); !errors.Is(err, ErrWrongPane) {
 			t.Errorf("launch in pane %q before a session is saved: %v, want ErrWrongPane", pane, err)
 		}
 	}
 	if err := s.SetRunSession(ctx, r.ID, "s", "p1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.LaunchRun(ctx, r.ID, "p2", "/root", 1); !errors.Is(err, ErrWrongPane) {
+	if err := s.LaunchRun(ctx, r.ID, "p2", "/root", Process{PID: 1}); !errors.Is(err, ErrWrongPane) {
 		t.Errorf("launch: %v, want ErrWrongPane", err)
 	}
-	if err := s.LaunchRun(ctx, r.ID, "p1", "/other", 1); !errors.Is(err, ErrMismatch) {
+	if err := s.LaunchRun(ctx, r.ID, "p1", "/other", Process{PID: 1}); !errors.Is(err, ErrMismatch) {
 		t.Errorf("launch with another root: %v, want ErrMismatch", err)
 	}
-	if got := run(t, s, r.ID); got.PID != 0 || got.PaneID != "p1" {
+	if got := run(t, s, r.ID); got.Claude.PID != 0 || got.PaneID != "p1" {
 		t.Errorf("run = %+v, want pane p1 and no pid", got)
 	}
-	if err := s.LaunchRun(ctx, r.ID, "p1", "/root", 1); err != nil {
+	if err := s.LaunchRun(ctx, r.ID, "p1", "/root", Process{PID: 1}); err != nil {
 		t.Errorf("a refused launch changed the run: %v", err)
 	}
 	if err := s.BindRun(ctx, Caller{RunID: r.ID, PaneID: "p2", ConversationID: "c"}, ""); !errors.Is(err, ErrWrongPane) {
 		t.Errorf("SessionStart: %v, want ErrWrongPane", err)
+	}
+}
+
+// The pane is restarted again. The launch line of the first restart comes late.
+func TestRenewRun(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	r, err := s.StartRun(ctx, newTask(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetRunSession(ctx, r.ID, "s", "p"); err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.RenewRun(ctx, r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LaunchRun(ctx, r.ID, "p", "/root", Process{PID: 1}); !errors.Is(err, ErrRunNotActive) {
+		t.Errorf("late launch: %v, want ErrRunNotActive", err)
+	}
+	if err := s.LaunchRun(ctx, id, "p", "/root", Process{PID: 2}); err != nil {
+		t.Errorf("launch: %v", err)
+	}
+	if _, err := s.RenewRun(ctx, id); !errors.Is(err, ErrLaunched) {
+		t.Errorf("renew after the launch: %v, want ErrLaunched", err)
+	}
+	if err := s.SetRunSession(ctx, id, "s2", "p2"); !errors.Is(err, ErrLaunched) {
+		t.Errorf("save a session after the launch: %v, want ErrLaunched", err)
+	}
+	if got := run(t, s, id); got.Claude.PID != 2 || got.SessionID != "s" || got.PaneID != "p" || got.TaskID != r.TaskID {
+		t.Errorf("run = %+v, want the second launch in the first session", got)
+	}
+}
+
+func TestEndStart(t *testing.T) {
+	s := newStore(t)
+	id := newTask(t, s)
+	c := startingRun(t, s, id)
+	launched := run(t, s, c.RunID)
+	before := launched
+	before.Claude = Process{}
+	if err := s.EndStart(t.Context(), before, "late"); !errors.Is(err, ErrLaunched) {
+		t.Errorf("launched since: %v, want ErrLaunched", err)
+	}
+	bind(t, s, c)
+	if err := s.EndStart(t.Context(), launched, "late"); !errors.Is(err, ErrRunNotActive) {
+		t.Errorf("active since: %v, want ErrRunNotActive", err)
+	}
+	if got := task(t, s, id).State; got != TaskRunning {
+		t.Errorf("task = %s, want running", got)
+	}
+	other := newTask(t, s)
+	c = startingRun(t, s, other)
+	if err := s.EndStart(t.Context(), run(t, s, c.RunID), "no start"); err != nil || task(t, s, other).State != TaskLost {
+		t.Errorf("nothing changed: %v, task %s, want lost", err, task(t, s, other).State)
 	}
 }
 
@@ -221,7 +277,7 @@ func TestLateAndForeignEvents(t *testing.T) {
 	}
 	for name, err := range map[string]error{
 		"session": s.SetRunSession(ctx, old.RunID, "s", "p"),
-		"launch":  s.LaunchRun(ctx, old.RunID, old.PaneID, "/root", 1),
+		"launch":  s.LaunchRun(ctx, old.RunID, old.PaneID, "/root", Process{PID: 1}),
 		"log":     s.RecordLog(ctx, old.RunID, LogRead{Offset: 9}),
 		"end":     s.EndRun(ctx, old.RunID, "again", LogRead{}),
 	} {

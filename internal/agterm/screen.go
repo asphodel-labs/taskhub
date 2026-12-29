@@ -4,8 +4,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"golang.org/x/text/width"
 )
 
 const (
@@ -24,11 +27,19 @@ const (
 )
 
 var (
+	// titleRule is the line above the input line when a long title leaves no place for the rule.
+	titleRule = regexp.MustCompile(`^─{0,3} \S.* ─$`)
+	// hiddenAbove is this line when the first lines of a long text are hidden (fullscreen only).
+	hiddenAbove = regexp.MustCompile(`^─── ↑ [1-9]\d* more `)
+	// hiddenOther matches the line above or below when anything else is hidden, or an old prompt is shown.
+	hiddenOther = regexp.MustCompile(`^─── (↑|↓|History) ?`)
+
 	pasteMarker = regexp.MustCompile(`^\[Pasted text #\d+( \+\d+ lines?)?\]$`)
-	// commandName matches a text that is only the name of a command, not a path. Return completes
-	// a partial name.
-	commandName = regexp.MustCompile(`^/[^\s/]+$`)
-	// menuChoice matches the entry of the command menu that Return runs. A long name is cut at its start.
+	// commandName matches a text that is only the name of a command, or the start of one, not a path.
+	// Return completes a partial name.
+	commandName = regexp.MustCompile(`^/[^\s/]*$`)
+	// menuChoice matches the entry of the command menu that Return runs. A long name is cut at its
+	// start: it never equals the text, because several commands can have the same end.
 	menuChoice = regexp.MustCompile(`^  ❯ ([/…]\S*)`)
 )
 
@@ -42,59 +53,113 @@ type Screen struct {
 // InputEmpty reports whether the input line is surely empty. It is false for a draft,
 // and also for a dialog, a menu and every unknown layout.
 func (s Screen) InputEmpty() bool {
-	lines, top, bottom := s.inputBox()
-	return bottom == top+2 && lines[top+1] == emptyInput && s.Column == emptyColumn
+	b, ok := s.inputBox()
+	return ok && !b.cut && len(b.lines) == 1 && b.lines[0] == emptyInput && s.Column == emptyColumn
 }
 
 // InputShows reports whether Return would send this text, as far as the screen tells: the input
 // line holds it, or the marker of a collapsed paste of its size, and the command menu would not
 // replace it. White space that the screen does not show, at the end of a line, is not compared.
+//
+// Of a long text fullscreen shows only the last lines. They must be the end of the text, with the
+// cursor behind its last character. The hidden lines are not checked: only what Claude reports
+// proves the text.
 func (s Screen) InputShows(text string) bool {
-	lines, top, bottom := s.inputBox()
-	if bottom == 0 {
+	b, ok := s.inputBox()
+	if !ok || !menuKeeps(b.above, b.below, text) {
 		return false
 	}
-	box := lines[top+1 : bottom]
-	width := utf8.RuneCountInString(lines[bottom]) - inputMargin
-	return (showsText(box, width, text) || showsMarker(box, text)) &&
-		menuKeeps(lines[:top], lines[bottom+1:], text)
+	if b.cut {
+		last := strings.TrimPrefix(strings.TrimRight(b.lines[len(b.lines)-1], " "), indent)
+		return s.Column == emptyColumn+cells(last) && showsEnd(b.lines, b.width, text)
+	}
+	return showsText(b.lines, b.width, text, emptyInput) || showsMarker(b.lines, text)
 }
 
-// inputBox returns the lines of the screen and the indexes of its last two rules, 0 and 0 if there are no two rules.
-func (s Screen) inputBox() (lines []string, top, bottom int) {
-	lines = strings.Split(s.Text, "\n")
+// box is Claude's input line on the screen, between two rules.
+type box struct {
+	above, below []string
+	lines        []string // at least one
+	width        int      // of the longest text in a line
+	cut          bool     // lines above the first one are hidden
+}
+
+// inputBox finds the last input line of the screen. It returns false if there is none, and if a part
+// of the text is hidden that does not have to be: then the cursor is not at the end of a paste.
+func (s Screen) inputBox() (box, bool) {
+	lines := strings.Split(s.Text, "\n")
+	bottom := 0
 	for i := len(lines) - 1; i >= 0; i-- {
-		if !strings.HasPrefix(lines[i], rule) {
-			continue
+		line := lines[i]
+		plain, cut := strings.HasPrefix(line, rule), hiddenAbove.MatchString(line)
+		switch {
+		case bottom == 0 && plain:
+			bottom = i
+		case bottom > 0 && (plain || cut || titleRule.MatchString(line) && !hiddenOther.MatchString(line)):
+			return box{above: lines[:i], below: lines[bottom+1:], lines: lines[i+1 : bottom],
+				width: utf8.RuneCountInString(lines[bottom]) - inputMargin, cut: cut}, i+1 < bottom
+		case hiddenOther.MatchString(line):
+			return box{}, false
 		}
-		if bottom > 0 {
-			return lines, i, bottom
-		}
-		bottom = i
 	}
-	return nil, 0, 0
+	return box{}, false
+}
+
+// showsEnd compares the lines of the input box with the end of the text. At least one character
+// before them is hidden.
+func showsEnd(box []string, width int, text string) bool {
+	for i := range text {
+		if i > 0 && showsText(box, width, text[i:], indent) {
+			return true
+		}
+	}
+	return false
+}
+
+// cells returns the width of a text on the screen.
+func cells(text string) int {
+	n := 0
+	for _, r := range text {
+		if unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf) {
+			continue // drawn together with the character before
+		}
+		n++
+		if k := width.LookupRune(r).Kind(); k == width.EastAsianWide || k == width.EastAsianFullwidth {
+			n++
+		}
+	}
+	return n
 }
 
 // showsText compares the lines of the input box with the text. A line may end where the text has
 // no newline only if the next word, or the next character of a longer word, did not fit into width.
-func showsText(box []string, width int, text string) bool {
-	previous := ""
+// The first line starts with first. Behind a full line Claude Code moves the space of the text to the
+// start of the next line, where it takes one column and is not shown.
+func showsText(box []string, width int, text, first string) bool {
+	previous, moved := "", 0
+	if first == indent { // the hidden line before can be full
+		moved = 1
+	}
 	for i, line := range box {
 		line = strings.TrimRight(line, " ")
 		start := indent
 		if i == 0 {
-			start = emptyInput
+			start = first
 		}
 		line, ok := strings.CutPrefix(line, start)
-		if !ok && (i == 0 || line != "") {
+		if !ok && (start != indent || line != "") {
 			return false
 		}
 		if i > 0 {
 			next := strings.TrimLeft(text, " ")
+			used := moved + columns(previous)
+			moved = 0
 			if after, newline := strings.CutPrefix(next, "\n"); newline {
 				next = after
-			} else if columns(previous)+len(text)-len(next)+columns(unbroken(next, next != text)) <= width {
+			} else if used+len(text)-len(next)+columns(unbroken(next, next != text)) <= width {
 				return false
+			} else if used >= width && next != text {
+				moved = 1
 			}
 			text = next
 		}
@@ -157,14 +222,11 @@ func menuKeeps(above, below []string, text string) bool {
 	name := commandName.MatchString(text)
 	keeps := func(line string) (known, same bool) {
 		if name && strings.HasPrefix(line, "  No commands match ") {
-			return true, true
+			// the menu can still show the result for the text before
+			return true, strings.TrimRight(line, " ") == `  No commands match "`+text+`"`
 		}
 		m := menuChoice.FindStringSubmatch(line)
-		if m == nil {
-			return false, false
-		}
-		end, cut := strings.CutPrefix(m[1], "…")
-		return true, m[1] == text || cut && name && strings.HasSuffix(text, end)
+		return m != nil, m != nil && m[1] == text
 	}
 	for _, line := range below {
 		if known, same := keeps(line); known {

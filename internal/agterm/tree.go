@@ -24,6 +24,9 @@ type Session struct {
 	RemoteHost string `json:"remoteHost"`
 	Active     bool   `json:"active"` // selected in its window
 	Status     string `json:"status"` // active, completed or blocked; empty when idle
+	// SplitShell is the shell that holds the right pane; empty if a program runs there, if agterm
+	// cannot tell, or without a right pane.
+	SplitShell string `json:"splitForegroundShell"`
 	// ActivePanes are the kinds of the panes whose agent reports that it works.
 	ActivePanes []string `json:"activePanes"`
 	// LastSelectedAt is in Unix milliseconds; 0 means that the session was never selected.

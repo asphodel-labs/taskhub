@@ -33,12 +33,13 @@ CREATE TABLE tasks (
 ) STRICT;
 
 CREATE TABLE runs (
-    id              TEXT    PRIMARY KEY,                -- random, passed as TASKHUB_RUN
+    id              TEXT    PRIMARY KEY,                -- random, passed as TASKHUB_RUN, new for each restart of its pane
     task_id         INTEGER REFERENCES tasks (id),      -- NULL for the router
     state           TEXT    NOT NULL DEFAULT 'starting' CHECK (state IN ('starting', 'active', 'ended')),
     session_id      TEXT    NOT NULL DEFAULT '',
     pane_id         TEXT    NOT NULL DEFAULT '',
     pid             INTEGER,
+    pid_started     INTEGER,                            -- microseconds, tells Claude from a later process with its pid
     conversation_id TEXT    NOT NULL DEFAULT '',
     turn            TEXT    NOT NULL DEFAULT 'idle' CHECK (turn IN ('busy', 'idle')),
     turn_no         INTEGER NOT NULL DEFAULT 0,
@@ -47,7 +48,7 @@ CREATE TABLE runs (
     background      INTEGER NOT NULL DEFAULT 0,         -- background tasks still running when the turn ended
     settled_turn    INTEGER NOT NULL DEFAULT 0,         -- the turn_no whose silent end the router has judged
     waiter_pid      INTEGER,
-    waiter_started  INTEGER,                            -- microseconds, tells the waiter from a later process with its pid
+    waiter_started  INTEGER,                            -- as pid_started
     log_path        TEXT    NOT NULL DEFAULT '',
     log_offset      INTEGER NOT NULL DEFAULT 0,
     started_at      INTEGER NOT NULL
@@ -113,7 +114,7 @@ CREATE TABLE questions (
     resolved_at INTEGER,                                -- when it was answered or closed
     -- the rest is only for a permission request
     hook_pid    INTEGER,
-    hook_started INTEGER,                               -- as waiter_started
+    hook_started INTEGER,                               -- as pid_started
     agent_id    TEXT    NOT NULL DEFAULT '',            -- empty for the main agent
     prompt_id   TEXT    NOT NULL DEFAULT '',
     tool        TEXT    NOT NULL DEFAULT '',

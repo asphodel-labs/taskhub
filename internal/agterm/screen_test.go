@@ -36,6 +36,13 @@ func TestInputEmpty(t *testing.T) {
 		{"dialog below one rule", "───────────────\n Trust this folder?\n ❯ No, exit\n", 2, false},
 		{"plain space after the prompt", top + "❯ " + bottom, 2, false},
 		{"rules without a line between", top + strings.TrimPrefix(bottom, "\n"), 2, false},
+		{"long title instead of the upper rule", "● Done.\n\n A long title of a… ─\n❯\u00a0" + bottom, 2, true},
+		{"long title, short rule", "● Done.\n\n─── A long title ─\n❯\u00a0" + bottom, 2, true},
+		{"long title, draft", "● Done.\n\n A long title of a… ─\n❯\u00a0fix" + bottom, 2, false},
+		{"old prompt", "─── History 1/1 · ↑ 2 more lines  A long title ─\n❯\u00a0" + bottom, 2, false},
+		{"lines hidden below", top + "❯\u00a0\n─── ↓ 2 more ────────────────────────\n", 2, false},
+		{"leftover space", top + "❯\u00a0 " + bottom, 3, false},
+		{"hint after an API error", top + "❯\u00a0Send a message to try again" + bottom, 2, false},
 		{"no box", "$ ls\nREADME.md\n❯\u00a0", 2, false},
 		{"blank screen", "", 2, false},
 	}
@@ -80,6 +87,8 @@ func TestInputShows(t *testing.T) {
 		{"wrapped at a space", x(28) + " tail", "❯\u00a0" + x(28) + " tail", true},
 		{"wrapped before a word that does not fit", x(29) + " tail end", "❯\u00a0" + x(29) + "\n  tail end", true},
 		{"line ended before a word that fits", x(28) + " tail end", "❯\u00a0" + x(28) + "\n  tail end", false},
+		{"space moved behind a full line", x(33) + " " + x(28) + " tail", "❯\u00a0" + x(33) + "\n  " + x(28) + "\n  tail", true},
+		{"no full line before", x(32) + " " + x(28) + " tail", "❯\u00a0" + x(32) + "\n  " + x(28) + "\n  tail", false},
 		{"long word", "see " + x(80), "❯\u00a0see " + x(width-4) + "\n  " + x(width) + "\n  " + x(84-2*width), true},
 		{"wide characters", strings.Repeat("日", 20), "❯\u00a0" + strings.Repeat("日", 16) + "\n  " + strings.Repeat("日", 4), true},
 
@@ -123,9 +132,12 @@ func TestInputShowsCommandMenu(t *testing.T) {
 		{"partial name", "/deplo", "  ❯ /deploy      Deploys\n    /deploy-app  Deploys", false},
 		{"another entry selected", "/deploy", "    /deploy      Deploys\n  ❯ /deploy-app  Deploys", false},
 		{"second name of a command", "/reset", "  ❯ /clear (reset)  Start a new session", false},
-		{"complete name, cut in the menu", long, "  ❯ …that-the-menu-cuts  Deploys", true},
+		{"complete name, cut in the menu", long, "  ❯ …that-the-menu-cuts  Deploys", false},
 		{"partial name, cut in the menu", long[:len(long)-2], "  ❯ …that-the-menu-cuts  Deploys", false},
 		{"unknown name", "/tmp", "  No commands match \"/tmp\"", true},
+		{"unknown name, menu of an earlier text", "/probe-ski", "  No commands match \"/tmp\"", false},
+		{"only the slash, menu not drawn yet", "/", "", false},
+		{"only the slash", "/", "  ❯ /deploy      Deploys", false},
 		{"menu not drawn yet", "/deploy", "", false},
 		{"with an argument", "/deploy app", "", true},
 		{"path", "/tmp/x.txt", "", true},
@@ -169,5 +181,73 @@ func TestInputShowsRecordedScreens(t *testing.T) {
 				t.Errorf("%s %s: InputShows(%q) = %v, want %v", renderer, tt.name, tt.text, got, tt.want)
 			}
 		}
+	}
+}
+
+// In both recorded screens the first two lines are hidden, and the visible ones are the same.
+func TestInputShowsEndOfLongText(t *testing.T) {
+	const end = "Keep the public names as they are in every package, run the tests of every package after each step, " +
+		"write down which files changed and why, do not touch the generated code, leave the old config readable for one more release, " +
+		"tell me which hosts still use the old file, and stop with a question before anything is pushed or published to them. " +
+		"Say so when it is all done."
+	const text = "BRAVO about the exporter: fix the date test, then add a column.\n" + end
+	const column = 25
+	for _, tt := range []struct {
+		name, screen, text string
+		change             func(string) string
+		column             int
+		want               bool
+	}{
+		{name: "end visible", screen: "hidden_above", text: text, column: column, want: true},
+		{name: "end visible, long title", screen: "hidden_above_long_title", text: text, column: column, want: true},
+		{name: "nothing hidden in the text", screen: "hidden_above", text: end, column: column},
+		{name: "other end", screen: "hidden_above", text: text + " Thanks.", column: column},
+		{name: "last character missing", screen: "hidden_above", text: text[:len(text)-1], column: column},
+		{name: "cursor before the end", screen: "hidden_above", text: text, column: column - 1},
+		{name: "space typed", screen: "hidden_above", text: text, column: column + 1},
+		{name: "change in a visible line", screen: "hidden_above", text: text, column: column,
+			change: func(s string) string { return strings.Replace(s, "generated", "generatd", 1) }},
+		{name: "no number of hidden lines", screen: "hidden_above", text: text, column: column,
+			change: func(s string) string { return strings.Replace(s, "↑ 2 more", "↑ 0 more", 1) }},
+		{name: "older prompt", screen: "history", text: text, column: 7},
+		{name: "end hidden", screen: "hidden_below", text: text, column: column},
+		{name: "empty input line under a long title", screen: "long_title_empty", text: text, column: 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			data, err := os.ReadFile("testdata/screen_fullscreen_" + tt.screen + ".txt")
+			if err != nil {
+				t.Fatal(err)
+			}
+			screen := string(data)
+			if tt.change != nil {
+				screen = tt.change(screen)
+			}
+			s := Screen{Text: screen, Column: tt.column}
+			if got := s.InputShows(tt.text); got != tt.want {
+				t.Errorf("InputShows = %v, want %v", got, tt.want)
+			}
+			if got, want := s.InputEmpty(), tt.screen == "long_title_empty"; got != want {
+				t.Errorf("InputEmpty = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestInputShowsHiddenLines(t *testing.T) {
+	const hidden = "● Done.\n─── ↑ 1 more ─────────────────── title ─\n"
+	for _, tt := range []struct {
+		name, text, input string
+		column            int
+		want              bool
+	}{
+		{"wide characters in the last line", "a\nb\n“日本” — 👍", "  b\n  “日本” — 👍", 13, true},
+		{"empty line first", "a\n\nb", "\n  b", 3, true},
+		{"marker of a paste", strings.Repeat("a\n", 4) + "a", "  [Pasted text #1 +4 lines]", 27, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := (Screen{Text: hidden + tt.input + bottom, Column: tt.column}).InputShows(tt.text); got != tt.want {
+				t.Errorf("InputShows = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

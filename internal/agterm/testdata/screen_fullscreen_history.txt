@@ -1,0 +1,32 @@
+
+           Claude Code v2.1.358
+ ▐▛███▛█   Opus 5.6
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /tmp/probe/repo
+
+
+
+
+
+
+
+
+
+
+
+
+
+─── ↑ 2 more ───────────────────────────
+  first, then add the missing column
+  check, keep the public names as they
+  are, run the tests of every package
+  after each step, write down which
+  files changed and why, do not touch
+  the generated code, leave the old
+  config readable for one more
+  release, and stop with a question
+  before anything is pushed or
+  published. The end is the same in
+  both. 
+────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)

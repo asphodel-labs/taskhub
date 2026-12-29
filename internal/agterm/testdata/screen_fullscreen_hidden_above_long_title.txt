@@ -1,0 +1,32 @@
+
+           Claude Code v2.1.358
+ ▐▛███▛█   Opus 5.6
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /tmp/probe/repo
+
+
+
+
+
+
+
+
+
+
+
+
+                 ctrl+g to edit in Vim
+─── ↑ 2 more  Settings #7-unified-riv… ─
+  Keep the public names as they are in
+  every package, run the tests of
+  every package after each step, write
+  down which files changed and why,
+  do not touch the generated code,
+  leave the old config readable for
+  one more release, tell me which
+  hosts still use the old file, and
+  stop with a question before anything
+  is pushed or published to them. Say
+  so when it is all done. 
+────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)

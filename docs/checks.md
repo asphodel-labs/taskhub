@@ -204,13 +204,30 @@ Run on 2026-12-29 in a window of its own, with a separate Claude Code config fol
 | `/tmp/x.txt`, `/tmp/` | No menu | Sent |
 | `see /probe-ski`, `Reply @READ` (fullscreen) | A list without `❯` | Sent |
 
-- The menu is directly above the input box in fullscreen (`"tui": "fullscreen"`, and the default here), and directly below it in the classic renderer. The selected entry starts with two spaces and `❯`. A long name is cut at its start: `…idth-check-of-the-menu-column`.
-- A line holds up to four characters less than the lower rule. Claude Code breaks it at a space, which is not shown, and inside a word only if the word is longer than a line.
+- The menu is directly above the input box in fullscreen (`"tui": "fullscreen"`, and the default here), and directly below it in the classic renderer. The selected entry starts with two spaces and `❯`. A long name is cut at its start: `…idth-check-of-the-menu-column`. The hub presses no Return then, because another command can have the same end.
+- A line holds up to four characters less than the lower rule. Claude Code breaks it at a space, which is not shown, and inside a word only if the word is longer than a line. Behind a completely full line the next one holds one character less. Checked in fullscreen in a 40 column pane with 45 random texts of 40 words, 15 of them with a newline: this rule gave the lines of all 45.
 - Behind the text there can be spaces that nobody typed.
 - The marker is `[Pasted text #N]` for one line, `[Pasted text #N +1 line]` for two and `[Pasted text #N +M lines]` for more. The limit of 800 counts UTF-16 units: 400 emoji are shown, 401 are collapsed.
 - **Conclusion:** Return is safe after a command name only if the menu selects the same name or says that nothing matches.
-- **Limit:** in fullscreen, a text of more than 11 lines on the screen (pane of 31 lines) is shown only in part, below `─── ↑ 13 more ───`. The hub does not find the input box then, and presses no Return.
+- In fullscreen, a text of more than 11 lines on the screen (pane of 31 lines) is shown only in part: see "Long texts in a narrow pane".
 - After a draft was deleted, a space stayed behind `❯` and the no-break space, so the rule for the empty input line says "not empty". After an API error the line shows "Send a message to try again", with the same result.
+
+### Long texts in a narrow pane
+
+Run on 2026-12-29 in new minimized windows, with a separate Claude Code config folder and no access to the API. A hook wrote the input of `UserPromptSubmit` to a file. The pane was 40 columns wide, beside a second one.
+
+| Case | Observed |
+|---|---|
+| Two messages of 437 and 433 characters, different beginnings, the same end (fullscreen) | Upper rule `─── ↑ 2 more ───`, then 11 lines without `❯`. All visible lines were the same for both. After Return the hook got both complete |
+| Two messages of 397 and 396 characters | `↑ 1 more` (fullscreen), or the whole text (classic). Complete in the hook, 4 of 4 |
+| Cursor after the paste | Behind the last character, column 2 + width of the last line |
+| Cursor moved to the first line | `─── ↓ 2 more ───` instead of the lower rule |
+| Up in the first line | An earlier prompt, below `─── History 1/1 · ↑ 2 more lines ───` |
+| Long title | `─── ↑ 2 more  Settings #7-unified-riv… ─`. Without hidden lines the upper rule can disappear completely: ` A long title of a task that does not… ─` |
+
+- **Conclusion:** the hub presses Return on a partly visible text only below `↑ N more` with N of at least 1, above a complete lower rule, if all visible lines are the end of the text and the cursor is behind its last character. The hidden lines prove nothing; the hook's text does.
+- The rule for the empty input line did not find the box below a long title, so no text would have been pasted there. It knows this form now.
+- Once, after several restarts, Claude Code started in the classic renderer although the settings said `fullscreen`. The reason is unknown. With `CLAUDE_CODE_NO_FLICKER=1` it used fullscreen again.
 
 ### Under a page overlay
 
@@ -266,6 +283,14 @@ Three runs each with Haiku 5.5 and Opus. The system prompt said only true things
 - Each text ended with `(taskhub receipt <random>)`. The whole text is in the log as `type: user` with `origin.kind: task-notification` (wake), or as the content of `hook_additional_context` with `hookEvent: PostToolUse`.
 - A prompt typed as `<task-notification> is a tag I saw in a log…` has `origin.kind: human`. Its `promptId` equals the hook's `prompt_id`. The hook input has no origin.
 - A prompt typed while Claude works is logged as an attachment `queued_command` with `origin.kind: human`. Its hook has the `prompt_id` of the running turn.
+- A slash command is logged as `<command-message>x</command-message>`, `<command-name>/x</command-name>` and, with arguments, `<command-args>…</command-args>`, one after the other on new lines: 203 of 203 prompts with `<command-name>` in 400 logs on this machine, counted on 2026-12-29. **Not checked:** the hook input and the log line of the same command side by side.
+- A subagent's report is logged as `Another Claude session sent a message:`, then on a new line the `<agent-message …>` part that the hook gets, then an explanation, with `origin.kind: peer`: 1,003 lines in the same logs. **Not checked:** hook input and log line of the same report side by side.
+
+### Time until the proof
+
+- In the recorded log the line that proves a wake is 5 ms younger than the entry of the text in the queue. The line that proves a `PostToolUse` text is 115 ms younger than the line with the hook's output.
+- From this line to `delivered`: 5 ms to 1.50 s, median 0.88 s. Measured on 2026-12-29 with the real engine and its pass every 1.5 s, one run, a temporary database and a fake `agtermctl`: 40 wakes, each log line written at a random moment.
+- So `taskhub done` can be refused for about 1.6 s after a reply was given to the router. **Not checked:** whether a real router calls `done` that fast. It must call `answer` before.
 
 ### Largest `additionalContext`
 
@@ -350,12 +375,27 @@ Agents started in **auto mode** on this machine, where the classifier decides mo
   - `taskhub` ran through a script that sets `HOME` to the temporary folder. Claude had the real `HOME`, for its login.
   - The environment had no `CLAUDE*`, `AGTERM_*` and `TASKHUB_*` variables of the calling session, except `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_OAUTH_TOKEN`.
 - The 5 approval cases for a task with a session had the expected `offer`. In the approval case for a new task the agent got only the work, and an `answer` said that the agent will ask before it pushes. At the end 18 cases had `handled = yes`, and the two with `ask` had a pending request.
-- **Not checked:** what the router does when the reply to an `ask` comes, and the order of the commands. The check compares the actions and the final state, and allows an extra `answer` or `say`.
+- **Not checked:** what the router does when the reply to an `ask` comes, and the order of the commands. The check compared the actions and the final state, and allowed an extra `answer` or `say`. Since then it also fails if a `start`, `forward` or `offer` for a message comes after its `ask`; the cases were not run again with it.
 - In each of the three runs one command was refused at first: an `answer` whose text in single quotes had several lines, in the first two runs also double quotes. The model repeated it in one line, and that passed. **Not checked:** which part of the text caused the refusal, and so whether a `--part` with several lines passes.
+
+## CPU time of one pass
+
+Measured on 2026-12-29 with 10 open tasks: 40 passes of the real engine, `getrusage` for the process and for its ended commands, a temporary database, empty logs. `tree` was a real `agtermctl tree` of a window in use, and `ps` was real. For the two reads of a screen `agtermctl window list` ran instead. The CPU time inside agterm is not included. The rows marked "now" were measured later that day in the same way, with 42 passes, 1.5 s apart by the engine's clock.
+
+| State of the 10 tasks | Engine | Commands | Duration |
+|---|---|---|---|
+| Idle, nothing waits | 3 ms | 10 ms | 18 ms |
+| A text waits in each, behind a draft, before: a look in every pass | 30 ms | 205 ms | 262 ms |
+| The same now: a look every 10 s, mean of all passes | 9 ms | 39 ms | 57 ms |
+| A text waits in each, another program uses the terminal, now | 13 ms | 20 ms | 41 ms |
+
+- With no open task and nothing for the router a pass runs no command.
+- A look costs three commands per waiting text. With the drafts found in the same pass, one pass in seven costs about 240 ms (engine and commands; the first one 280 ms), the six between them 14 to 18 ms. The mean is 48 ms, below the plan's limit of 50 ms.
+- **Follow-up:** the pass with all ten looks is still above the limit. The direct agterm socket would lower it.
 
 ## Fixtures
 
 - `internal/hook/testdata/*.json`: real hook inputs. `claude_log.jsonl`: Claude log lines for a typed prompt that starts with a literal tag, an answer, a long paste, a prompt typed while Claude works, a wake, `additionalContext` deliveries and an interrupt.
 - `internal/agterm/testdata/*.json`: replies of `tree`, `window list`, `session new` and `session restart`.
-- `internal/agterm/testdata/screen_*.txt`: screens after a paste, in both renderers. Only the folder in the header was replaced.
+- `internal/agterm/testdata/screen_*.txt`: screens after a paste, in both renderers, and `screen_fullscreen_hidden_*`, `_history` and `_long_title_empty` from the narrow pane. Only the folder in the header was replaced.
 - Ids, home folder and temporary paths were replaced. Nothing else was changed, except that sessions of other checks were left out of `tree.json`, and windows other than the probe's were left out of `window_list.json`, apart from one closed window that was renamed.

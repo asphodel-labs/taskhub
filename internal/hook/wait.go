@@ -78,7 +78,7 @@ func (c call) tryWake(ctx context.Context) (d store.Delivery, done bool, err err
 	if err != nil {
 		return d, true, err
 	}
-	if !alive(run.PID) || outputClosed(c.Stderr) {
+	if !run.Claude.Running() || outputClosed(c.Stderr) {
 		return d, true, nil
 	}
 	if run.State != store.RunActive || run.Turn != store.TurnIdle {
@@ -91,12 +91,6 @@ func (c call) tryWake(ctx context.Context) (d store.Delivery, done bool, err err
 		return d, false, nil // the next look finds out whether the run has ended
 	}
 	return d, true, err
-}
-
-// alive says whether a process exists.
-func alive(pid int) bool {
-	err := unix.Kill(pid, 0)
-	return err == nil || errors.Is(err, unix.EPERM)
 }
 
 // outputClosed says whether nobody can read what is written to w any more.

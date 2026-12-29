@@ -33,9 +33,13 @@ func TestReadDialog(t *testing.T) {
 		"claude_trust":    {"Trust this folder?\n", nil},
 		"claude_long":     {" │ 33271770/scratchpad/probe/g30.txt\n", nil},
 	} {
+		chosen := min(1, len(want.options))
+		if name == "codex_limit" {
+			chosen = 2
+		}
 		got, ok := ReadDialog(screenOf(t, "dialog_"+name+".txt"))
-		if !ok || !strings.HasPrefix(got.Text, want.text) || !slices.Equal(got.Options, want.options) {
-			t.Errorf("%s: %v\n%s\n%q", name, ok, got.Text, got.Options)
+		if !ok || !strings.HasPrefix(got.Text, want.text) || !slices.Equal(got.Options, want.options) || got.Chosen != chosen {
+			t.Errorf("%s: %v\n%s\n%q, %d chosen", name, ok, got.Text, got.Options, got.Chosen)
 		}
 	}
 	got, _ := ReadDialog(screenOf(t, "dialog_claude_command.txt"))

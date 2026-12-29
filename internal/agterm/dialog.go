@@ -32,9 +32,11 @@ type Dialog struct {
 	// Options are the answers in the order of their digits, from 1. It is empty if a digit does not answer, or if
 	// a part of the dialog is not on the screen: then the user must open the session.
 	Options []string
+	// Chosen is the number of the option on which Return acts, from 1. It is 0 if Options is empty.
+	Chosen int
 }
 
-// Equal says whether both are the same question with the same answers.
+// Equal says whether both are the same question with the same answers. The chosen option can differ.
 func (d Dialog) Equal(other Dialog) bool {
 	return d.Text == other.Text && slices.Equal(d.Options, other.Options)
 }
@@ -60,8 +62,8 @@ func ReadDialog(screen string) (Dialog, bool) {
 	whole = whole && !slices.ContainsFunc(raw[start:], dialogCut.MatchString)
 	body := raw[start:keys]
 	if whole {
-		if text, options := dialogOptions(body, width); len(options) > 0 {
-			return Dialog{Text: dialogText(text), Options: options}, true
+		if text, options, chosen := dialogOptions(body, width); len(options) > 0 {
+			return Dialog{Text: dialogText(text), Options: options, Chosen: chosen}, true
 		}
 	} else {
 		body = raw[start:] // the options can go on up to the last line
@@ -97,10 +99,11 @@ func dialogStart(lines, raw []string) (start, width int, whole bool) {
 	return start, width, raw[start] == ""
 }
 
-// dialogOptions splits the lines of a dialog into those above the options and the options. It returns no options if
-// they are not numbered from 1, if not exactly one is chosen, or if a digit does not answer.
-func dialogOptions(body []string, width int) (text, options []string) {
-	chosen, end := 0, len(body)
+// dialogOptions splits the lines of a dialog into those above the options and the options, and returns the number of
+// the chosen one. It returns no options if they are not numbered from 1, if not exactly one is chosen, or if a digit
+// does not answer.
+func dialogOptions(body []string, width int) (text, options []string, chosen int) {
+	marks, end := 0, len(body)
 	for i := len(body) - 1; i >= 0; i-- {
 		m := dialogOption.FindStringSubmatch(body[i])
 		if m == nil {
@@ -108,7 +111,7 @@ func dialogOptions(body []string, width int) (text, options []string) {
 		}
 		label, previous := m[3], body[i]
 		if checkbox.MatchString("1. " + label) {
-			return nil, nil
+			return nil, nil, 0
 		}
 		column := utf8.RuneCountInString(m[1])
 		for _, line := range body[i+1 : end] {
@@ -117,7 +120,7 @@ func dialogOptions(body []string, width int) (text, options []string) {
 			}
 			words := strings.TrimLeft(line, " ")
 			if len(line)-len(words) <= column {
-				return nil, nil // not a part of the option
+				return nil, nil, 0 // not a part of the option
 			}
 			first, _, _ := strings.Cut(words, " ")
 			if cells(previous)+1+cells(first) < width { // a new line, because this word had a place on the one before
@@ -126,7 +129,8 @@ func dialogOptions(body []string, width int) (text, options []string) {
 			label, previous = label+" "+words, line
 		}
 		if dialogChoice.MatchString(body[i]) {
-			chosen++
+			marks++
+			chosen = int(m[2][0] - '0')
 		}
 		options = append(options, label)
 		end = i
@@ -134,15 +138,15 @@ func dialogOptions(body []string, width int) (text, options []string) {
 			continue
 		}
 		slices.Reverse(options)
-		if chosen != 1 || !numbered(body[i:], len(options)) {
-			return nil, nil
+		if marks != 1 || !numbered(body[i:], len(options)) {
+			return nil, nil, 0
 		}
 		if n := len(options) - 1; n > 0 && strings.HasPrefix(options[n], ownWords) {
 			options = options[:n]
 		}
-		return body[:i], options
+		return body[:i], options, chosen
 	}
-	return nil, nil
+	return nil, nil, 0
 }
 
 // numbered says whether the options in the lines have the numbers from 1 to n.

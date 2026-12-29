@@ -134,7 +134,8 @@ func (s *Server) answerPage(r *http.Request, q store.Question, page store.WebPag
 	return s.Store.Answer(ctx, q.ID, store.AuthorUser, text)
 }
 
-// answerDialog presses the digit of an answer in the pane of the second agent, if its screen still shows the question.
+// answerDialog gives an answer to the second agent, if its screen still shows the question. It presses Return if the
+// answer is the chosen line, and its digit otherwise: Codex only chooses "Trust and continue" at its digit.
 // The answer is saved first, so that two clicks press one key. If the key does not work, the engine finds the dialog
 // again and asks again.
 func (s *Server) answerDialog(r *http.Request, q store.Question, text string) error {
@@ -158,7 +159,11 @@ func (s *Server) answerDialog(r *http.Request, q store.Question, text string) er
 	if err := s.Store.Answer(r.Context(), q.ID, store.AuthorUser, text); err != nil {
 		return err
 	}
-	return s.agtermFailed(s.Window.PressDigit(ctx, run.SessionID, q.Pane, slices.Index(q.Options, text)+1))
+	number := slices.Index(q.Options, text) + 1
+	if number == dialog.Chosen {
+		return s.agtermFailed(s.Window.PressReturn(ctx, run.SessionID, q.Pane))
+	}
+	return s.agtermFailed(s.Window.PressDigit(ctx, run.SessionID, q.Pane, number))
 }
 
 // outdated tells the page which question the task asks now, so that the user's words can wait there.

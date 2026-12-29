@@ -403,7 +403,7 @@ Run on 2026-12-29 with agterm 0.49.1, Codex 0.180.0 and Claude Code 2.1.358 (Hai
 | Dialog | On the screen | Digit |
 |---|---|---|
 | Codex: command, edit, no credits | `› 1. …`, numbered. Each line is filled with spaces up to the width of the pane, and the first one is empty | Answers at once: 1 and 3, 1, 2 |
-| Codex: trust a folder | The same | Not pressed: Codex saves the answer |
+| Codex: trust a folder | The same, but the last line has `enter continue` | 1 only chooses the line, and Return then answers. 2 answers at once |
 | Codex: command of 40 lines | `[… 127 lines]`, and the third option, No, is not on the screen | Not offered |
 | Codex: `request_user_input_async` | Nothing was seen within 30 s | None |
 | Claude Code: `AskUserQuestion`, a tip | `❯ 1. …` below a rule `────` | Answers at once: 2, 2 |
@@ -414,6 +414,8 @@ Run on 2026-12-29 with agterm 0.49.1, Codex 0.180.0 and Claude Code 2.1.358 (Hai
 
 - The last lines of every dialog have `esc` with `cancel` or `back`. While the agents work, they have `esc to interrupt`.
 - With the real engine, server, agterm and Codex, the question was in the hub 1.6 s after the start of the engine. The answer "Yes, proceed" ran the command, and nothing was asked again within 9 s.
+- The hub presses Return if the answer is the chosen line, and the digit otherwise. Run on 2026-12-29 with the real server code, agterm, Codex and Claude Code: Return answered the trust question (twice), "Yes, proceed" for a command and an `AskUserQuestion`, and the digit 3 answered "No" for a command.
+- **Not covered:** if the user moves to line 2 of the trust question in the terminal and then answers 1 in the hub, the digit only chooses line 1. The question comes back, and the second answer works.
 - The dialog of Codex about an edit names only the file. The changed lines are above it on the screen, so the hub does not have them.
 - **Cost:** one `agtermctl session text` every 3 s for each task with a second agent. Its CPU time was not measured.
 

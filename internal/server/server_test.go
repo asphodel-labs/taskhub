@@ -1115,19 +1115,25 @@ func TestAnswerOfSecondAgent(t *testing.T) {
 		t.Errorf("keys = %q, want %q", got, want)
 	}
 
+	ask("cat")
+	h.post(204, "/api/questions/2/answer", `{"text":"Yes"}`) // the chosen line: Codex does not trust a folder at the digit 1
+	if got, want := keys(), []string{"session type --stdin --pane-id right --target session-1 --window W --json\r"}; !slices.Equal(got, want) {
+		t.Errorf("keys = %q, want %q", got, want)
+	}
+
 	ask("rm")
 	h.screen = strings.Replace(h.screen, "Run rm", "Run rm -r", 1)
 	h.wakes = 0
-	h.post(409, "/api/questions/2/answer", `{"text":"Yes"}`)
+	h.post(409, "/api/questions/3/answer", `{"text":"Yes"}`)
 	if got := keys(); len(got) != 0 || h.wakes != 1 {
 		t.Errorf("keys = %q, wakes = %d for a dialog that has changed", got, h.wakes)
 	}
-	if q, err := h.store.Question(t.Context(), 2); err != nil || q.State != store.QuestionOpen {
+	if q, err := h.store.Question(t.Context(), 3); err != nil || q.State != store.QuestionOpen {
 		t.Errorf("question = %+v, %v, want it open until the engine has looked", q, err)
 	}
 	h.fails = "broken"
-	h.post(502, "/api/questions/2/answer", `{"text":"Yes"}`)
-	if q, err := h.store.Question(t.Context(), 2); err != nil || q.State != store.QuestionOpen {
+	h.post(502, "/api/questions/3/answer", `{"text":"Yes"}`)
+	if q, err := h.store.Question(t.Context(), 3); err != nil || q.State != store.QuestionOpen {
 		t.Errorf("question = %+v, %v, want it open after a screen that could not be read", q, err)
 	}
 }

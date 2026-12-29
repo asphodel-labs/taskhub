@@ -367,6 +367,10 @@ Agents started in **auto mode** on this machine, where the classifier decides mo
 
 ### Routing cases: 25 of 25
 
+- Ran on 2026-12-29, after `start` got a form and `--detail` in place of a task and `--note`: `TASKHUB_EVAL=1 go test -v -count=1 -parallel 6 -timeout 9m -run TestRouting ./internal/route/eval`, 25 of 25 (48 s, 2.43 USD). The check compares the user's words in the form and what must not be in its description. It does not judge how good the detailed description is.
+
+The run before that, on the same day:
+
 - Ran on 2026-12-29 with Claude Code 2.1.358, after `router.md` got the rule that a new wish on the topic of a finished task starts a new task: 25 of 25 (46 s, 2.20 USD). The added case then had the text "New feature for the payment library in shop-api: support Apple Pay", which also passed with the old rules. It was replaced by "The payment library should also support Apple Pay".
 - Four such wishes, each run twice: the old rules sent all 8 to the finished task, the new rules started a new task for all 8, with the finished one in the note. A correction of a finished task still goes to that task.
 

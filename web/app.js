@@ -649,14 +649,22 @@ const noteDrafts = logic.drafts(sessionStorage, notesKey, async ({ task: questio
     return !error;
   }
   forgetFailure(question);
-  if (error) {
-    notSaved.set(question, { error });
-  }
   const known = reviews.get(question);
   if (known) {
     known.open &&= error?.status !== 409; // the page says that already
+  }
+  if (error && logic.hasNothingToSend(sent, error)) {
+    error = null;
+    if (noteDrafts.get(question)?.text === sent) {
+      noteDrafts.forget(question);
+    }
+  }
+  if (error) {
+    notSaved.set(question, { error });
+  }
+  if (known) {
     known.problem = notesProblem(question);
-    if (!error && noteDrafts.get(question)?.text === sent && logic.takeNotes(known, sent, saved.notes)) {
+    if (saved && noteDrafts.get(question)?.text === sent && logic.takeNotes(known, sent, saved.notes)) {
       known.merged = true;
       if (review.shown() === known) {
         review.update();
@@ -665,12 +673,14 @@ const noteDrafts = logic.drafts(sessionStorage, notesKey, async ({ task: questio
   }
   if (review.shown()?.question === question) {
     drawDocument();
-  } else if (error) {
-    const line = error.status === 409 ? `The question about ${name} is over, and the hub did not save your last changes to the notes. Open the document in the conversation of the task: they are still there.`
-      : `Your last changes to the notes on ${name} are only in this page, the hub did not save them: ${error.message}`;
-    notSaved.set(question, { error, box: current(), line });
-    say(line, true);
-    if (state) {
+  } else {
+    if (error) {
+      const line = error.status === 409 ? `The question about ${name} is over, and the hub did not save your last changes to the notes. Open the document in the conversation of the task: they are still there.`
+        : `Your last changes to the notes on ${name} are only in this page, the hub did not save them: ${error.message}`;
+      notSaved.set(question, { error, box: current(), line });
+      say(line, true);
+    }
+    if (!saved && state) {
       drawSide();
     }
   }
@@ -711,7 +721,7 @@ async function openDocument(question) {
     return;
   }
   const waiting = noteDrafts.get(question);
-  const opened = { ...logic.pageNotes(notes, waiting), question, name, html, open, at: reviews.get(question)?.at ?? 0, sending: false, problem: waiting ? notesProblem(question) : '', merged: false };
+  const opened = { ...logic.pageNotes(notes, waiting), question, name, html, open, at: reviews.get(question)?.at ?? 0, sending: false, problem: waiting ? notesProblem(question) : '', merged: reviews.get(question)?.merged ?? false };
   if (open || waiting) {
     reviews.set(question, opened);
   }
@@ -721,6 +731,9 @@ async function openDocument(question) {
   }
   drawDocument();
 }
+
+/** Returns the entry of the conversation for a question of the task that is shown. */
+const reviewEntry = (question) => shown.messages.find((entry) => logic.isAsked(entry) && entry.question === question);
 
 /** Draws what can change around an open document. The document itself stays as it is. */
 function drawDocument() {
@@ -732,7 +745,7 @@ function drawDocument() {
   if (!opened.sending) { // the answer that is on its way closes the question
     opened.open &&= questionOf(question) !== undefined;
   }
-  const { text, html, unsent_notes: unsent, answered } = shown.messages.find((entry) => logic.isAsked(entry) && entry.question === question);
+  const { text, html, unsent_notes: unsent, answered } = reviewEntry(question);
   const can = logic.documentState({ open: opened.open, notes, unsaved: noteDrafts.get(question) !== null, unsent, answered });
   review.draw({ text, html, ...can, edit: can.edit && !opened.sending });
 }
@@ -785,9 +798,10 @@ function forgetNotes(question) {
   reviews.delete(question);
 }
 
-/** Returns all notes on the document of a question that is over, as the agent would get them. With notes that the hub does
- * not have, it gives them when it refuses to save those. */
+/** Returns the notes on the document of a question that is over that the agent did not get. If the hub does not have all of
+ * them, it gives them when it refuses to save those. */
 async function lateNotes(question) {
+  const { answered } = reviewEntry(question);
   await noteDrafts.flush(question);
   if (noteDrafts.get(question)) {
     const { error } = notSaved.get(question);
@@ -795,6 +809,9 @@ async function lateNotes(question) {
       return error.notesText;
     }
     throw error;
+  }
+  if (answered) { // only the hub's reply to the save was lost
+    throw Object.assign(new Error('the agent already has these notes'), { status: 409 });
   }
   const { open, notes_text: text } = await (await get(`/api/documents/${question}`)).json();
   if (open) {

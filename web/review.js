@@ -29,6 +29,12 @@ function place(block, note) {
 
 const remove = (note) => (note.closest('td')?.parentNode ?? note).remove();
 
+/** Makes a field as high as its text. */
+function grow(area) {
+  area.style.height = 'auto';
+  area.style.height = `${area.scrollHeight}px`;
+}
+
 /** Makes the reader of documents. on has what app.js does: change(review) after its notes have changed, touch(question)
  * for each click and key, and back. A review is {question, name, html, notes, at, sending, problem, merged} with the rest
  * of logic.pageNotes; the reader changes its notes and at, the number of the block where the user is. */
@@ -39,7 +45,7 @@ export function reader(on) {
   let review = null;
   let blocks = [];
   let edit = false; // notes can be written
-  let field = null; // of the note that the user writes: {block, node, before}, where before is its text until then
+  let field = null; // of the note that the user writes: {block, node, before}, where before is what Esc brings back
 
   const setNote = (block, text) => {
     review.notes = logic.setNote(review.notes, { ...linesOf(block), text });
@@ -79,16 +85,12 @@ export function reader(on) {
     drawNotes();
     place(block, field.node);
     const area = field.node.querySelector('textarea');
-    const grow = () => {
-      area.style.height = 'auto';
-      area.style.height = `${area.scrollHeight}px`;
-    };
     area.value = field.before;
     area.addEventListener('input', () => { // what is typed is kept at once: the page can end without a warning
-      grow();
+      grow(area);
       setNote(block, area.value);
     });
-    grow();
+    grow(area);
     area.focus({ preventScroll: true });
     field.node.scrollIntoView({ block: 'nearest' });
   }
@@ -166,9 +168,10 @@ export function reader(on) {
         const text = logic.noteAt(review.notes, linesOf(field.block))?.text ?? '';
         if (text.trim() !== area.value.trim()) {
           const toEnd = area.value.length - area.selectionEnd; // what another page has written is before the user's text
+          field.before = logic.textBefore(text, area.value, field.before);
           area.value = text;
+          grow(area);
           area.selectionStart = area.selectionEnd = Math.max(0, text.length - toEnd);
-          field.before = text;
         }
       }
       drawNotes();

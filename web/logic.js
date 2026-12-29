@@ -432,6 +432,17 @@ export function takeNotes(review, sent, notes) {
   return JSON.stringify(notes) !== JSON.stringify(sent.notes);
 }
 
+/** Returns what Esc brings back in the field of a note, after the hub has given text as the note: that text without the
+ * user's own words below it. typed is what the field has, before what Esc would have brought back until now. */
+export function textBefore(text, typed, before) {
+  const own = `\n\n${typed}`;
+  return typed !== before && text.endsWith(own) ? text.slice(0, -own.length) : text;
+}
+
+/** Says that a save of notes, refused because the question is over, has no words of the user that are still to be sent: he
+ * has only deleted notes. Then the page needs the draft no more, and what the hub says about its notes counts. */
+export const hasNothingToSend = ({ notes }, { status, notesText }) => status === 409 && (notes.length === 0 || !notesText);
+
 /** Says at the entry of a closed question that notes on its document did not go to the agent with an answer, or returns
  * ''. The user can still have sent them as a text of his own. draft has notes that the hub did not save, or is null. */
 export function unsentNotes({ unsent_notes: unsent, answered }, draft) {

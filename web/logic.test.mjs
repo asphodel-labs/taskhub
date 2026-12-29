@@ -640,6 +640,33 @@ test('notes of a page and of another one', () => {
   assert.deepEqual([review.page, review.number, review.seen, review.was, review.notes], [sent.page, 1, 1, all, all]);
 });
 
+test('Esc keeps the text of another page', () => {
+  for (const [text, typed, before, want] of [
+    ['b\n\na', 'a', '', 'b'], // both have written a note
+    ['xb\n\nxa', 'xa', 'x', 'xb'], // both have changed one
+    ['b\n\nac', 'ac', 'b', 'b'], // a second time
+    ['b', '', '', 'b'], // the user has typed nothing
+    ['new\n\nx', 'x', 'x', 'new\n\nx'], // also if the other one ends with the same words
+    ['y', '', 'x', 'y'], // the user has deleted his text
+    ['b\n\na2', 'a', '', 'b\n\na2'], // the other one has gone on with the note of both
+  ]) {
+    assert.equal(logic.textBefore(text, typed, before), want, JSON.stringify([text, typed, before]));
+  }
+});
+
+test('a refused save after which nothing is to be sent', () => {
+  const of = (notes, error) => logic.hasNothingToSend({ notes }, error);
+  const notes = [{ from: 1, to: 1, text: 'no' }];
+  assert.equal(of([], { status: 409 }), true);
+  assert.equal(of([], { status: 409, notesText: 'of another page' }), true); // the hub has them
+  assert.equal(of(notes, { status: 409 }), true); // another note was deleted, and the agent has this one
+  assert.equal(of(notes, { status: 409, notesText: 'no' }), false);
+  for (const status of [undefined, 400, 500]) { // the hub may still save it
+    assert.equal(of([], { status }), false);
+    assert.equal(of(notes, { status }), false);
+  }
+});
+
 test('keys while a document is open', () => {
   const none = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false };
   const does = (key, place, change = {}) => logic.documentKey({ ...none, key, ...change }, { inField: false, at: 4, count: 30, ...place });

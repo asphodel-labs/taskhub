@@ -18,7 +18,7 @@ An agent can show a plan, a draft or a diff in the hub. The user reads it over t
 - **Commands of the agent:** `internal/report/report.go` (`need`, `copyImage`, `inOtherHub`), allowed without a question by `reportRules` in `internal/launch/settings.go`, explained in `internal/prompts/agent.md`.
 - **Questions:** `internal/store/questions.go`. `addQuestion` closes the older question, `answer` saves the answer and queues the message in one transaction. Autopilot answers only a `need` with a recommended answer that is not `held`.
 - **Database:** the task "PR follow-up mode in the hub" adds version 2 (`internal/store/pulls.sql`, `upgrade` in `store.go`).
-- **Order:** this plan builds on that work, which is committed on this branch. It uses version 3.
+- **Order:** this plan builds on that work, which is committed on this branch. It uses version 3, and version 4 since the hub merges the notes of several pages.
 - **Markdown:** `internal/server/markdown.go` (goldmark, no raw HTML, safe links).
 - **Page:** `web/view.js` (`questionCard`, `entryLine`), `web/app.js` (`actions`, `takeOver`, box submit), `web/logic.js` (`drafts` saves unsent text on the server and keeps a copy in the page).
 - **Checked with goldmark 1.8.8 on 2026-12-29:**
@@ -67,6 +67,7 @@ Decisions:
 - **The hub saves a copy.** The agent or another task can change or delete the file while the user reads.
 - **Notes go with every answer of the user**: from an option, the box, the document, or an approval from Chat that the user sends with a click (an offer). Otherwise saved notes could be left behind without a word.
 - **The answer reads the notes from the database**, in its own transaction. The request does not carry them: a page that was loaded again, or a second one, may not have them and would erase them.
+- **The hub merges the notes of several pages.** The document can be open in two pages, and a page repeats a save whose answer was lost. If each save replaced all notes, one page would erase the notes of the other. So a page also sends the notes that it started from, and the hub adds only what the user changed there. If both pages changed the same note, it gets both texts. After an answer of the user, late changes come back without what that answer has sent.
 - **A saved note keeps the question for the user** (`held`), so autopilot cannot answer while notes wait.
 - **The server writes the text of the notes**, so that the answer and its notes are saved in one transaction.
 - **Each note quotes the first line it belongs to**, at most 200 characters of it: a file can be one very long line. With it the agent finds the place in a diff, or in a file that has changed since.
@@ -82,7 +83,7 @@ Decisions:
 - Kind by name: `.md` and `.markdown` are `markdown`, `.diff` and `.patch` are `diff`, all others `text`.
 - The name for the user and for the notes is the path relative to the task's project, or the absolute path outside it.
 
-### Database, version 3
+### Database, versions 3 and 4
 
 ```sql
 CREATE TABLE documents (
@@ -95,7 +96,8 @@ CREATE TABLE documents (
 ```
 
 - The table is in a new file `internal/store/documents.sql`, as `pulls.sql` is for version 2.
-- `upgrade` runs each missing step in order, in its one write transaction: 1 to 2 adds the pull requests, 2 to 3 the documents. Each step creates the revision triggers only for its own table.
+- Version 4 adds the table `note_saves` in `internal/store/note_saves.sql`: the number and the notes of the last save of each page for a document. With it the hub knows which saves have arrived.
+- `upgrade` runs each missing step in order, in its one write transaction: 1 to 2 adds the pull requests, 2 to 3 the documents, 3 to 4 the saves of notes. Each step creates the revision triggers only for its own table.
 - A server of the old version that still runs keeps working, because no old table changes.
 
 ### Text for the agent
@@ -121,7 +123,7 @@ This contradicts task 3.
 | Route | Use |
 |---|---|
 | `GET /api/documents/{question}` | name, kind, HTML, notes, `notes_text` (as the agent would get them), whether the question is open |
-| `POST /api/documents/{question}/notes` | save all notes; if the question is closed, 409 with the `notes_text` of the notes in the request |
+| `POST /api/documents/{question}/notes` | save the changes of a page and return all notes. The request has `page` (random), `number` (of the save), `seen` (the last save whose answer the page got), `was` (the notes that it started from) and `notes`; incomplete ones get 400. If the question is over: 200 if nothing would change, else 409 with the `notes_text` of what the agent did not get, which is all merged notes, or after an answer of the user only what is new |
 | `POST /api/questions/{id}/answer` | no new field; `text` may be empty only if notes are saved |
 
 - `/api/state` and `/api/tasks/{id}` give only the name and the number of notes, never the document: the page asks for them each second.

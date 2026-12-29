@@ -537,6 +537,11 @@ On 2026-12-29 the page of `serve --demo` was used by a script with two headless 
 | No save arrives, the document is closed | A line below the text box named the document. After a reload the hub had the note, and those that the other page had written since |
 | Answer from one page while the other one shows the document | That page said that the document can only be read, and did not offer the notes |
 | The question closes while a save fails | The conversation counted the note, and the text box got all notes |
+| Esc after the text of the other page has come into the field, also after more typing | Only the text of the other page stayed. The field had the height of both texts |
+| A note on the same line in both pages, the document closed before the save was answered | The page said it when the document was opened again |
+| A note deleted, and the question closes before the save arrives, with and without a note of the other page | One request, no message below the text box. The conversation counted the notes that the hub has, and the button offered them |
+| Only the answer to a save lost, then the other page answers the question | The button put nothing into the text box and said that the agent already has the notes |
+| A note written too late for the answer of the other page | The text box got only this note |
 
 ### Faults found and fixed
 

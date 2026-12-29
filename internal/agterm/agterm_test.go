@@ -262,7 +262,7 @@ func TestOpenFile(t *testing.T) {
 		{"/p/a.go", 0, []string{"--text", "/p/a.go"}},
 		{"/p/a.go", 42, []string{"--text", "/p/a.go", "--line", "42"}},
 		{"/p/a.MD", 0, []string{"--markdown", "/p/a.MD", "--navigation"}},
-		{"/p/a.md", 42, []string{"--text", "/p/a.md", "--line", "42"}},
+		{"/p/a.md", 42, []string{"--markdown", "/p/a.md", "--navigation"}},
 		{"/p/a.png", 1, []string{"--image", "/p/a.png"}},
 		{"/p/a.pdf", 0, []string{"--pdf", "/p/a.pdf"}},
 	} {

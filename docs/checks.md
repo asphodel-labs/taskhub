@@ -571,3 +571,20 @@ Coverage of `internal/` without `internal/demo`, by all tests, also with the doc
 - `internal/agterm/testdata/*.json`: replies of `tree`, `window list`, `session new` and `session restart`.
 - `internal/agterm/testdata/screen_*.txt`: screens after a paste, in both renderers, and `screen_fullscreen_hidden_*`, `_history` and `_long_title_empty` from the narrow pane. Only the folder in the header was replaced.
 - Ids, home folder and temporary paths were replaced. Nothing else was changed, except that sessions of other checks were left out of `tree.json`, and windows other than the probe's were left out of `window_list.json`, apart from one closed window that was renamed.
+
+### Files from a conversation: pass
+
+Run on 2026-12-29 with agterm 0.49.1, in a minimized window of its own, with the real server and `agtermctl`, a text of the router with seven file names, and a script in the page that clicked them.
+
+| Check | Observed |
+|---|---|
+| Click on `a.go:42` | Opened over the page as text, language Go, line 42 |
+| Click on a second file while it was open | Refused. The page said that another file or program is open, and the first file stayed |
+| Click on a markdown file, a PNG and a PDF | Each opened in its own viewer |
+| Close the panel | The page below was still there |
+| Click on a program file | Refused by agterm. The page said "Agterm cannot show this file" |
+| Name of a file that does not exist | No link |
+| `--text` for files with other names | Shown: `.env`, `.gitignore`, `.csv`, `.fish`, `.go`, `.jsonl`, `.lock`, `.mjs`, `.sql`, `.txt`, `LICENSE`, `Makefile`. Refused, although all were text: `.html`, `.ipynb`, `.markdown`, `.md`, `.svg`, `.tmpl`, `.xyz`, `go.mod`, `go.sum`, and a name without an ending |
+
+- `README.md:7` was refused in this run, because the hub used `--text` for markdown with a line. It now uses `--markdown` and leaves out the line; the tests with the fake `agtermctl` cover that.
+- **Not checked:** how the panel and the links look (the window was minimized), which keys close the panel, real mouse clicks, selecting the text of a link, and how often agents follow the new rule for names.

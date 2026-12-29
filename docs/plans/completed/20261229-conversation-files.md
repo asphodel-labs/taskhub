@@ -49,7 +49,7 @@ An agent often names a file, such as `internal/server/state.go:42`. Today that i
 - Forms: `path`, `path:42`, `path:42:7`, `path:42-50`, `path#L42`, relative or absolute. A file whose real name ends this way comes first.
 - HTML: `<button type="button" class="file" data-do="file" data-path="ABSOLUTE PATH" data-line="42">` around the text or the code. Other links stay as they are.
 - `POST /api/files/open` with `{"path": "...", "line": 42}`. The server resolves the path again inside the root and needs a regular file. 404 if it is gone or outside, 409 if a file is already open, 502 if agterm fails.
-- The kind comes from the name: `.md` and `.markdown` without a line `--markdown --navigation`; `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` `--image`; `.pdf` `--pdf`; all others, and markdown with a line, `--text` with `--line`.
+- The kind comes from the name: `.md` and `.markdown` `--markdown --navigation`, without the line; `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` `--image`; `.pdf` `--pdf`; all others `--text` with `--line`. ⚠️ `--text` refuses markdown and some other names, see `docs/checks.md`; then 415.
 
 ## Implementation Steps
 
@@ -57,33 +57,33 @@ An agent often names a file, such as `internal/server/state.go:42`. Today that i
 
 **Files:** `internal/server/markdown.go`, `internal/server/state.go`, a new `internal/server/files.go`, tests
 
-- [ ] split a name into path and line, and resolve it in the root
-- [ ] give `toHTML` the folder of the text, and make buttons from code and links that name a file
-- [ ] tests: each form, a missing file, a folder, `..`, a symlink out of the root, a name with HTML characters, a web link as before
-- [ ] `make test` and `make lint` pass
+- [x] split a name into path and line, and resolve it in the root
+- [x] give `toHTML` the folder of the text, and make buttons from code and links that name a file
+- [x] tests: each form, a missing file, a folder, `..`, a symlink out of the root, a name with HTML characters, a web link as before
+- [x] `make test` and `make lint` pass
 
 ### Task 2: Open the file in agterm
 
 **Files:** `internal/agterm/agterm.go`, `internal/server/files.go`, `internal/server/server.go`, tests
 
-- [ ] `Window.OpenFile` with the exact arguments for each kind
-- [ ] the route, with the check of the path and the answers above
-- [ ] tests: arguments, a path outside the root, a file deleted after the page was drawn, a panel already open, no hub session
-- [ ] `make test` and `make lint` pass
+- [x] `Window.OpenFile` with the exact arguments for each kind
+- [x] the route, with the check of the path and the answers above
+- [x] tests: arguments, a path outside the root, a file deleted after the page was drawn, a panel already open, no hub session
+- [x] `make test` and `make lint` pass
 
 ### Task 3: Page and agents
 
-**Files:** `web/app.js`, `web/style.css`, `internal/prompts/agent.md`, `internal/prompts/router.md`, `internal/demo`, tests
+**Files:** `web/app.js`, `web/style.css`, `internal/prompts/agent.md`, `internal/prompts/router.md`, tests
 
-- [ ] the click, the look of a file name, and the refusal shown like other failures
-- [ ] tell agents and the router to put file names in backticks, and to link a file in a worktree with its full path
-- [ ] a file name in the demo
-- [ ] `make test` and `make lint` pass
+- [x] the click, the look of a file name, and the refusal shown like other failures
+- [x] tell agents and the router to put file names in backticks, and to link a file in a worktree with its full path
+- [x] ⚠️ no file name in the demo: it reads no files, and only names of files that exist become links
+- [x] `make test` and `make lint` pass
 
 ### Task 4: Check and document
 
-- [ ] try it with the real agterm in a minimized window: code with a line, markdown, picture, PDF, second file; write the results in `docs/checks.md`
-- [ ] describe it in `README.md`, delete the backlog item, move this plan to `completed/`
+- [x] try it with the real agterm in a minimized window: code with a line, markdown, picture, PDF, second file; write the results in `docs/checks.md`
+- [x] describe it in `README.md`, delete the backlog item, move this plan to `completed/`
 
 ## Risk
 

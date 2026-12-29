@@ -215,7 +215,8 @@ func (w *Window) EnsurePage(ctx context.Context, session, url string) (opened bo
 	return false, refused
 }
 
-// OpenFile shows a file in a panel over a session, and over a page on one of its panes. line is 0 for none.
+// OpenFile shows a file in a panel over a session, and over a page on one of its panes. line is 0 for none, and
+// counts only for a file that is shown as text.
 // agterm refuses it while another panel is open, and for a file that it cannot show.
 func (w *Window) OpenFile(ctx context.Context, session, path string, line int) error {
 	args := []string{"session", "overlay", "open"}
@@ -225,11 +226,7 @@ func (w *Window) OpenFile(ctx context.Context, session, path string, line int) e
 	case ".pdf":
 		args = append(args, "--pdf", path)
 	case ".md", ".markdown":
-		if line == 0 { // the rendered view cannot start at a line
-			args = append(args, "--markdown", path, "--navigation")
-			break
-		}
-		fallthrough
+		args = append(args, "--markdown", path, "--navigation") // cannot start at a line, and --text refuses markdown
 	default:
 		args = append(args, "--text", path)
 		if line > 0 {

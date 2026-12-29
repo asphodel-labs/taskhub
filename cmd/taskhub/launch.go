@@ -64,17 +64,22 @@ func launchIn(ctx context.Context, hubName string, start func(context.Context, l
 
 // loadHub reads the config of a hub.
 func loadHub(name string) (config.Hub, error) {
-	path, err := config.DefaultPath()
-	if err != nil {
-		return config.Hub{}, err
-	}
-	cfg, err := config.Load(path)
+	cfg, err := loadConfig()
 	if err != nil {
 		return config.Hub{}, err
 	}
 	hub, ok := cfg.Hubs[name]
 	if !ok {
-		return config.Hub{}, fmt.Errorf("config %s has no hub %q", path, name)
+		return config.Hub{}, fmt.Errorf("~/.config/taskhub/config.toml has no hub %q", name)
 	}
 	return hub, nil
+}
+
+// loadConfig reads the config of all hubs.
+func loadConfig() (*config.Config, error) {
+	path, err := config.DefaultPath()
+	if err != nil {
+		return nil, err
+	}
+	return config.Load(path)
 }

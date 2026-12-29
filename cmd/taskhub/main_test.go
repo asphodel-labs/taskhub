@@ -116,11 +116,3 @@ func TestDispatchHelpWriteFails(t *testing.T) {
 		t.Errorf("code = %d, stderr = %q, want 1 and the write error", code, stderr.String())
 	}
 }
-
-func TestDispatchNotImplemented(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	code := dispatch(map[string]command{"up": {}}, []string{"--hub", "work", "up"}, "", &stdout, &stderr)
-	if code != 1 || !strings.Contains(stderr.String(), "not implemented") {
-		t.Errorf("code = %d, stderr = %q", code, stderr.String())
-	}
-}

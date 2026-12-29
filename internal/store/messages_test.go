@@ -92,7 +92,7 @@ func TestSendText(t *testing.T) {
 		t.Errorf("another text changed the draft: %+v", got)
 	}
 	mustExec(t, s, `UPDATE tasks SET state = 'done'`)
-	if err := s.SetDraft(ctx, id, "a\t\r\nb ", 7); err != nil {
+	if err := s.SetDraft(ctx, id, "a\t\r\nb ", 0); err != nil {
 		t.Fatal(err)
 	}
 	msg := message(t, s, queue(t, s, id, "a\t\r\nb "))

@@ -638,25 +638,39 @@ func TestSendAgainAndDismiss(t *testing.T) {
 func TestTwoPages(t *testing.T) {
 	h := newHub(t, "work")
 	c := h.active(h.newTask())
-	save := func(text string) { h.post(204, "/api/tasks/1/draft", `{"text":%q,"question":0}`, text) }
+	save := func(text string, question int64) {
+		h.post(204, "/api/tasks/1/draft", `{"text":%q,"question":%d}`, text, question)
+	}
+	answer := func(question int64, text string) {
+		h.post(204, fmt.Sprintf("/api/questions/%d/answer", question), `{"text":%q}`, text)
+	}
 	draft := func(want string) {
 		t.Helper()
 		if got := h.task(1).Task.Draft; got != want {
 			t.Errorf("draft = %q, want %q", got, want)
 		}
 	}
-	save("from A")
-	save("from B")
+	save("from A", 0)
+	save("from B", 0)
 	h.post(200, "/api/send", `{"key":"a","task":1,"text":"from A"}`)
 	draft("from B")
-	h.post(204, fmt.Sprintf("/api/questions/%d/answer", h.need(c, "yes")), `{"text":"from A"}`)
+	answer(h.need(c, "yes"), "from A")
 	draft("from B")
-	h.post(204, fmt.Sprintf("/api/questions/%d/answer", h.need(c, "yes")), `{"text":"from B"}`)
+	answer(h.need(c, "yes"), "from B") // which is a message there, not this answer
+	draft("from B")
+	h.post(200, "/api/send", `{"key":"c","task":1,"text":"from B"}`)
 	draft("")
 	// the answer to the first request was lost, and the page was loaded again
 	h.post(200, "/api/send", `{"key":"b","task":1,"text":"again"}`)
-	save("again")
+	save("again", 0)
 	h.post(200, "/api/send", `{"key":"b","task":1,"text":"again"}`)
+	draft("")
+	// the same words, but B has them for a question that came later
+	question := h.need(c, "yes")
+	save("again", question)
+	h.post(200, "/api/send", `{"key":"b","task":1,"text":"again"}`)
+	draft("again")
+	answer(question, "again")
 	draft("")
 }
 

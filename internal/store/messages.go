@@ -153,13 +153,13 @@ func isEmoji(r rune) bool {
 }
 
 // SendText queues a text of the user, with uploaded images in the given order, for a task or for
-// the router if taskID is 0. It reopens a closed task, and clears the task's draft if that is this text. key
-// names the request: a second one with the same key and text returns the first message and sends nothing. An
-// empty key names none.
+// the router if taskID is 0. It reopens a closed task, and clears the task's draft if that is this text and is not
+// for a question. key names the request: a second one with the same key and text returns the first message and
+// sends nothing. An empty key names none.
 func (s *Store) SendText(ctx context.Context, key string, taskID int64, text string, images []int64) (id int64, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		// also for a repeated request: the page can have saved the draft again before it
-		if err := clearDraft(ctx, tx, taskID, text); err != nil {
+		if err := clearDraft(ctx, tx, taskID, text, 0); err != nil {
 			return err
 		}
 		if key != "" {

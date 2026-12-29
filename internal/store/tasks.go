@@ -96,10 +96,11 @@ func (s *Store) SetDraft(ctx context.Context, id int64, text string, question in
 	})
 }
 
-// clearDraft forgets a task's draft if it is the text that the user has sent. Another one was written in another
-// window of the page, and stays.
-func clearDraft(ctx context.Context, tx *sql.Tx, id int64, sent string) error {
-	_, err := change(ctx, tx, "clear draft", `UPDATE tasks SET draft = '', draft_question = 0 WHERE id = ? AND draft = ?`, id, sent)
+// clearDraft forgets a task's draft if it is the text that the user has sent, written for the same question, 0 for
+// none. Another one was written in another window of the page, and stays.
+func clearDraft(ctx context.Context, tx *sql.Tx, id int64, sent string, question int64) error {
+	_, err := change(ctx, tx, "clear draft",
+		`UPDATE tasks SET draft = '', draft_question = 0 WHERE id = ? AND draft = ? AND draft_question = ?`, id, sent, question)
 	return err
 }
 

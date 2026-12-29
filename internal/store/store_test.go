@@ -186,6 +186,27 @@ func TestBind(t *testing.T) {
 	}
 }
 
+func TestReplaceWindow(t *testing.T) {
+	s := open(t, t.TempDir())
+	ctx := t.Context()
+	if root, window, err := s.Binding(ctx); err != nil || root != "" || window != "" {
+		t.Errorf("before the first Bind: %q, %q, %v", root, window, err)
+	}
+	if err := s.Bind(ctx, "/root", "w1"); err != nil {
+		t.Fatal(err)
+	}
+	c := activeRun(t, s, newTask(t, s)) // an open task is no obstacle
+	if err := s.ReplaceWindow(ctx, "w2"); err != nil {
+		t.Fatal(err)
+	}
+	if root, window, err := s.Binding(ctx); err != nil || root != "/root" || window != "w2" {
+		t.Errorf("binding = %q, %q, %v", root, window, err)
+	}
+	if _, err := s.CheckCaller(ctx, c); err != nil {
+		t.Errorf("the run was ended: %v", err)
+	}
+}
+
 func TestRebind(t *testing.T) {
 	for state, open := range map[string]bool{
 		"new": true, "opening": true, "running": true, "done": false, "lost": false, "moved": false,

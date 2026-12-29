@@ -269,9 +269,10 @@ export function keyPick(event, questions, focused) {
  * also if it does not count down yet. */
 export const mustHold = ({ source, recommended, held }) => source === 'need' && recommended !== null && !held;
 
-/** Returns the question that a text is for: the one that was open when it was begun, 0 for none. began is what is
- * known about it so far. An empty text is for nothing yet. */
-export const aim = (text, began, open) => (text.trim() === '' ? undefined : began ?? open);
+/** Returns the number of the question that a text is for: the one that the page showed when it was begun, 0 for none.
+ * began is what is known about it so far, open is the question that the page shows now, or null, also while the task is
+ * not here yet: a question that comes later is not the one that the user wrote for. An empty text is for nothing yet. */
+export const aim = (text, began, open) => (text.trim() === '' ? undefined : began ?? open?.id ?? 0);
 
 /** Warns before a text goes to another question than the one it was written for. Numbers are questions, 0 is none. */
 export function moved(from, to) {

@@ -19,6 +19,8 @@ var (
 	ErrRefused = errors.New("refused")
 	// ErrDuplicateWindow means that several windows have the hub's window name.
 	ErrDuplicateWindow = errors.New("more than one agterm window has this name")
+	// ErrNoWindow means that no window has the hub's window name.
+	ErrNoWindow = errors.New("there is no agterm window with this name")
 	// ErrRemoteWindow means that the window with the hub's name shows the sessions of another host.
 	ErrRemoteWindow = errors.New("the agterm window with this name shows another host")
 
@@ -38,9 +40,8 @@ func NewWindow(r execx.Runner, id string) *Window {
 	return &Window{ID: id, runner: r}
 }
 
-// EnsureWindow finds the window with exactly this name. It creates a missing window
-// and opens a closed one. A window that shows another host is refused: a call for it acts on that host.
-func EnsureWindow(ctx context.Context, r execx.Runner, name string) (*Window, error) {
+// Windows returns all windows that agterm knows, also closed ones.
+func Windows(ctx context.Context, r execx.Runner) ([]WindowInfo, error) {
 	res, err := run(ctx, r, "", "window", "list")
 	if err != nil {
 		return nil, err
@@ -48,16 +49,35 @@ func EnsureWindow(ctx context.Context, r execx.Runner, name string) (*Window, er
 	if res.Windows == nil {
 		return nil, errors.New("agtermctl window list: the reply has no windows")
 	}
-	found := slices.DeleteFunc(res.Windows, func(w windowInfo) bool { return w.Name != name })
+	return res.Windows, nil
+}
+
+// EnsureWindow is FindWindow, but creates a missing window.
+func EnsureWindow(ctx context.Context, r execx.Runner, name string) (*Window, error) {
+	w, err := FindWindow(ctx, r, name)
+	if !errors.Is(err, ErrNoWindow) {
+		return w, err
+	}
+	id, err := newID(run(ctx, r, "", "window", "new", name))
+	if err != nil {
+		return nil, fmt.Errorf("create window %q: %w", name, err)
+	}
+	return NewWindow(r, id), nil
+}
+
+// FindWindow finds the window with exactly this name, and opens it if it is closed. A window that shows
+// another host is refused: a call for it acts on that host.
+func FindWindow(ctx context.Context, r execx.Runner, name string) (*Window, error) {
+	windows, err := Windows(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	found := slices.DeleteFunc(windows, func(w WindowInfo) bool { return w.Name != name })
 	switch {
 	case len(found) > 1:
 		return nil, fmt.Errorf("%w: %q", ErrDuplicateWindow, name)
 	case len(found) == 0:
-		id, err := newID(run(ctx, r, "", "window", "new", name))
-		if err != nil {
-			return nil, fmt.Errorf("create window %q: %w", name, err)
-		}
-		return NewWindow(r, id), nil
+		return nil, fmt.Errorf("%w: %q", ErrNoWindow, name)
 	case found[0].Remote != nil:
 		return nil, fmt.Errorf("%w: %q", ErrRemoteWindow, name)
 	case found[0].ID == "":
@@ -68,6 +88,15 @@ func EnsureWindow(ctx context.Context, r execx.Runner, name string) (*Window, er
 		}
 	}
 	return NewWindow(r, found[0].ID), nil
+}
+
+// Raise brings the window to the front.
+func (w *Window) Raise(ctx context.Context) error {
+	if w.ID == "" {
+		return fmt.Errorf("agtermctl window select: %w", errNoTarget)
+	}
+	_, err := run(ctx, w.runner, "", "window", "select", w.ID)
+	return err
 }
 
 // Tree reads the workspaces and sessions of the window.
@@ -193,7 +222,8 @@ func (w *Window) call(ctx context.Context, stdin string, args ...string) (result
 	return run(ctx, w.runner, stdin, append(args, "--window", w.ID)...)
 }
 
-type windowInfo struct {
+// WindowInfo is a window in the list of all windows.
+type WindowInfo struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Open bool   `json:"open"`
@@ -205,7 +235,7 @@ type windowInfo struct {
 type result struct {
 	ID      string       `json:"id"`
 	Text    *string      `json:"text"`
-	Windows []windowInfo `json:"windows"`
+	Windows []WindowInfo `json:"windows"`
 	Tree    *Tree        `json:"tree"`
 	Cursor  *struct {
 		Column *int `json:"column"`

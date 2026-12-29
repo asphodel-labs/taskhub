@@ -14,7 +14,7 @@ See `docs/plans/` for the design.
 
 ## Package layout
 
-- `cmd/taskhub/`: parse `--hub`, choose the subcommand.
+- `cmd/taskhub/`: parse `--hub`, choose the subcommand. `up.go` has `up`, `down` and `status`. Its tests start real servers: the test program runs `serve` with a fake agterm, whose state is one file.
 - `internal/config`: load and check `config.toml`, find the projects of a hub.
 - `internal/store`: the SQLite database of one hub: schema, revision, tasks, runs, messages, deliveries. A change that must be all-or-nothing is one exported method with one write transaction.
 - `internal/claudelog`: read the log that Claude Code writes for a conversation.

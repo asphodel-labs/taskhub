@@ -34,7 +34,7 @@ func runServe(inv invocation) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	run := func() error { return serve(ctx, inv.hub, execx.Exec{}, server.Listen, report) }
+	run := func() error { return serve(ctx, inv.hub, execx.Exec{}, server.Listen, onlyChanges(report)) }
 	if inv.flags["demo"] {
 		run = func() error { return serveDemo(ctx, inv.stdout, server.Listen, report) }
 	}
@@ -45,18 +45,31 @@ func runServe(inv invocation) int {
 	return 0
 }
 
+// onlyChanges drops an error with the same text as the one before: a pass that fails, for example while agterm
+// is closed, fails again every 1.5 s.
+func onlyChanges(report func(error)) func(error) {
+	var mu sync.Mutex
+	last := ""
+	return func(err error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if text := err.Error(); text != last {
+			last = text
+			report(err)
+		}
+	}
+}
+
 // serve runs the engine and the HTTP server of a hub until the context ends. The lock and the port come
-// first: a second server must not touch the window or the database.
+// first: a second server must not touch the window or the database. Only "taskhub up" creates the window, so that
+// two of them cannot come from both at once.
 func serve(ctx context.Context, hubName string, runner execx.Runner, listen func(port int) (net.Listener, error), report func(error)) (err error) {
 	hub, err := loadHub(hubName)
 	if err != nil {
 		return err
 	}
-	binary, err := os.Executable()
+	binary, err := checkedBinary()
 	if err != nil {
-		return fmt.Errorf("find the path of taskhub: %w", err)
-	}
-	if err := prompts.CheckBinary(binary); err != nil {
 		return err
 	}
 	dir, err := store.Dir(hubName)
@@ -82,12 +95,18 @@ func serve(ctx context.Context, hubName string, runner execx.Runner, listen func
 		return err
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
-	window, err := agterm.EnsureWindow(ctx, runner, hub.Window)
+	window, err := agterm.FindWindow(ctx, runner, hub.Window)
+	if errors.Is(err, agterm.ErrNoWindow) {
+		return fmt.Errorf("%w; run: taskhub --hub %s up", err, hubName)
+	}
 	if err != nil {
 		return err
 	}
 	if err := db.Bind(ctx, hub.Root, window.ID); err != nil {
-		return fmt.Errorf("%w; restore the config or run taskhub up --rebind", err)
+		return fmt.Errorf("%w; restore the config or run: taskhub --hub %s up --rebind", err, hubName)
+	}
+	if err := engine.SaveWindow(dir, window.ID); err != nil {
+		return err
 	}
 
 	e := engine.New(engine.Options{Hub: hub, Store: db, Runner: runner, WindowID: window.ID, Binary: binary, Report: report})
@@ -102,6 +121,15 @@ func serve(ctx context.Context, hubName string, runner execx.Runner, listen func
 	cancel()
 	wg.Wait() // the engine uses the database
 	return err
+}
+
+// checkedBinary returns the full path of taskhub, which the agents' commands can quote.
+func checkedBinary() (string, error) {
+	binary, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("find the path of taskhub: %w", err)
+	}
+	return binary, prompts.CheckBinary(binary)
 }
 
 // serveDemo shows the page with sample data until the context ends. It reads no config, starts no other

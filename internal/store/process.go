@@ -36,6 +36,25 @@ func (p Process) Running() bool {
 	return now == p
 }
 
+// Terminate asks the process to end. It returns an error and does nothing if it is not sure that the pid
+// still belongs to this process.
+func (p Process) Terminate() error {
+	if p.PID <= 0 {
+		return errors.New("no process")
+	}
+	now, err := processOf(p.PID)
+	if err != nil {
+		return err
+	}
+	if now != p {
+		return fmt.Errorf("process %d is another one now", p.PID)
+	}
+	if err := unix.Kill(p.PID, unix.SIGTERM); err != nil {
+		return fmt.Errorf("stop process %d: %w", p.PID, err)
+	}
+	return nil
+}
+
 // processOf looks up a process. The error does not say whether the process exists: for a missing
 // one it is EIO, as for other short answers of the system.
 func processOf(pid int) (Process, error) {

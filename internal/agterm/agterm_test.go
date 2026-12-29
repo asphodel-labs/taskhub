@@ -103,6 +103,42 @@ func TestTreeRemoteSession(t *testing.T) {
 	}
 }
 
+func TestTreeLocal(t *testing.T) {
+	r := fake(t, ok(`{"tree":{"workspaces":[{"sessions":[{"id":"A","remoteHost":"other"}]},{"sessions":[
+		{"id":"B","paneOverlays":["left"],"htmlOverlays":[{"pane":"left","url":"http://127.0.0.1:7801/"}]}]}]}}`))
+	tree, err := NewWindow(r, "W").Tree(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"", "A", "C"} {
+		if s, found := tree.Local(id); found {
+			t.Errorf("Local(%q) = %+v, want none", id, s)
+		}
+	}
+	s, found := tree.Local("B")
+	if !found || !slices.Equal(s.PaneOverlays, []string{"left"}) || !slices.Equal(s.Pages, []Page{{"left", "http://127.0.0.1:7801/"}}) {
+		t.Errorf("Local(B) = %+v, %v", s, found)
+	}
+}
+
+func TestFindWindowMissing(t *testing.T) {
+	r := fake(t, fixture(t, "window_list.json"))
+	if _, err := FindWindow(t.Context(), r, "taskhub"); !errors.Is(err, ErrNoWindow) || len(r.calls) != 1 {
+		t.Errorf("err = %v, calls = %q, want ErrNoWindow and only the list", err, r.calls)
+	}
+}
+
+func TestRaise(t *testing.T) {
+	r := fake(t, ok(`{}`))
+	if err := NewWindow(r, "").Raise(t.Context()); err == nil {
+		t.Error("a window without id was raised")
+	}
+	if err := NewWindow(r, "W").Raise(t.Context()); err != nil {
+		t.Error(err)
+	}
+	checkCalls(t, r.calls, call{"", []string{"window", "select", "W", "--json"}})
+}
+
 func TestEnsureWindow(t *testing.T) {
 	const (
 		openID   = "00000000-0000-4000-8000-000000000059"

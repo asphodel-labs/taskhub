@@ -31,15 +31,15 @@ type command struct {
 	flags []string
 	// noHub reports whether the command runs without a hub with these flag values; nil means never.
 	noHub func(flags map[string]bool) bool
-	// run does the work and returns the exit code; nil means not implemented yet.
+	// run does the work and returns the exit code.
 	run func(invocation) int
 }
 
 var commands = map[string]command{
 	// user
-	"up":     {flags: []string{"all", "rebind"}, noHub: func(f map[string]bool) bool { return f["all"] }},
-	"down":   {},
-	"status": {noHub: func(map[string]bool) bool { return true }},
+	"up":     {flags: []string{"all", "rebind"}, noHub: func(f map[string]bool) bool { return f["all"] }, run: runUp},
+	"down":   {run: runDown},
+	"status": {noHub: func(map[string]bool) bool { return true }, run: runStatus},
 
 	// task agent
 	"stage":   {run: runReport("stage")},
@@ -141,9 +141,6 @@ func dispatch(cmds map[string]command, args []string, envHub string, stdout, std
 	}
 	if hub == "" && (cmd.noHub == nil || !cmd.noHub(values)) {
 		return fail(usageCode, "%s needs a hub: use taskhub --hub NAME %s, or set %s", name, name, hubEnv)
-	}
-	if cmd.run == nil {
-		return fail(exitError, "%s is not implemented yet", name)
 	}
 	return cmd.run(invocation{hub: hub, flags: values, args: rest, stdout: stdout, stderr: stderr})
 }

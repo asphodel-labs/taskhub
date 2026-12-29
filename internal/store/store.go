@@ -123,6 +123,25 @@ func (s *Store) Root(ctx context.Context) (string, error) {
 	return getMeta(ctx, s.db, metaRoot)
 }
 
+// Binding returns the root and the agterm window that the database is bound to, or "" before the first Bind.
+func (s *Store) Binding(ctx context.Context) (root, windowID string, err error) {
+	_, err = s.Read(ctx, func(tx *sql.Tx) error {
+		for key, value := range map[string]*string{metaRoot: &root, metaWindow: &windowID} {
+			if *value, err = getMeta(ctx, tx, key); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+		}
+		return nil
+	})
+	return root, windowID, err
+}
+
+// ReplaceWindow saves a new window in place of one that agterm no longer has. Tasks and runs stay: the next
+// server finds that their sessions are gone. The caller must hold the server's lock.
+func (s *Store) ReplaceWindow(ctx context.Context, windowID string) error {
+	return s.write(ctx, func(tx *sql.Tx) error { return setMeta(ctx, tx, metaWindow, windowID) })
+}
+
 // Rebind replaces the saved root and window, and ends every run that is still alive: it works in
 // the old ones. It returns ErrOpenTasks and changes nothing if a task is open, or if the end of its
 // run would reopen it for a text of the user that waits. The caller must hold the server's

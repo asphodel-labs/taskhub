@@ -94,10 +94,10 @@ Difference from the article: one binary runs several independent hubs (for examp
 
 1. A process or command serves exactly one hub, from `--hub` or `TASKHUB_HUB`. Without one, or when the two differ, it exits with an error. Only `up --all`, `status` and `serve --demo` run without a hub.
 2. The database path is built from the hub name: `~/.local/share/taskhub/<hub>/hub.db`. It is not configurable, so two hubs cannot share a file.
-3. The database stores its hub name, resolved root and agterm window id. The server refuses to start when the config no longer matches them, and `launch` refuses a changed root in the transaction that records its pid. `up --rebind` accepts the new values, only when no task is open and no server of this hub runs. The same transaction ends every live run, the router's included: agents of the old root or window can no longer use this database. If the end of a run would reopen a finished task, because a text of the user waits, the rebind is refused too and nothing changes.
+3. The database stores its hub name, resolved root and agterm window id. The server refuses to start when the config no longer matches them, and `launch` refuses a changed root in the transaction that records its pid. `up --rebind` accepts the new values, only when no task is open and no server of this hub runs. The same transaction ends every live run, the router's included: agents of the old root or window can no longer use this database. A window that no longer exists in agterm is not a changed config: `up` makes a new one and saves its id, also with open tasks, whose sessions are then found missing. `up` refuses a window in which the server of another hub runs, for example after a hub was renamed in the config. The window is read from that hub's `server.lock`, where the running server saves it: a command of one hub never opens the database of another. If the end of a run would reopen a finished task, because a text of the user waits, the rebind is refused too and nothing changes.
 4. Config loading fails if two hubs share a window name or port, or if one root equals or contains another after symlinks are resolved.
 5. A project is accepted only if its resolved path is inside the hub's root. A task keeps the resolved path. It is resolved again before each launch, and must still be the same.
-6. Agent and router commands work only with a run id that is active in that hub's database, from the pane of that run. Agents cannot use `up`, `down` or the internal commands.
+6. Agent and router commands work only with a run id that is active in that hub's database, from the pane of that run. Agents cannot use `up`, `down` or the internal commands: `up` and `down` refuse to run where `TASKHUB_RUN` is set.
 7. Every page request carries the hub name, image addresses included, and the server refuses another hub's name with 421. A page left open after ports were swapped cannot show or post anything. The demo takes a new name at each start, with characters that the config allows in no hub name.
 8. Notes about other running tasks list only tasks of the same hub.
 9. The router can read only the hub's root (`blockReadsOutsideWorkingDirectories`; Task 2 checks this for `Read` and for shell commands such as `cat`). Config loading refuses any option of the router command except `--model` and `--effort`: `--add-dir`, for example, could add the other hub's root.
@@ -379,10 +379,10 @@ A new message and an answer start a pass at once.
 |---|---|
 | `GET /api/state` | Tasks, counts, journal, chat. `ETag` holds the database revision and the time at which the first task or journal entry gets older than a day; `304` when the revision is the same and this time has not come. Tasks closed more than a day ago come only with `?all=1` |
 | `GET /api/tasks/{id}` | One task's conversation, also with `ETag` |
-| `POST /api/send` | Text with the ids of its images, to the router, or to a task if `task` is set. 400 with the reason if it starts with `!`. `key` is random and new for each text: a repeated request with the same key sends nothing and returns the first message. Without an answer, or with a 5xx one, the page does not know whether the text arrived: it keeps the text with its key, also over a reload, and offers only Send again with the same request, or Change it with a warning. If the browser has no room to keep it, nothing is sent. The text clears the task's draft only if the draft is the same text |
-| `POST /api/questions/{id}/answer`, `…/hold` | Answer, which clears the task's draft only if it is the same text; take over from autopilot |
+| `POST /api/send` | Text with the ids of its images, to the router, or to a task if `task` is set. 400 with the reason if it starts with `!`. `key` is random and new for each text: a repeated request with the same key sends nothing and returns the first message. Without an answer, or with a 5xx one, the page does not know whether the text arrived: it keeps the text with its key, also over a reload, and offers only Send again with the same request, or Change it with a warning. If the browser has no room to keep it, nothing is sent. The text clears the task's draft only if the draft is the same text and was not begun for a question |
+| `POST /api/questions/{id}/answer`, `…/hold` | Answer, which clears the task's draft only if it is the same text for the same question; take over from autopilot |
 | `POST /api/offers/{id}/send`, `…/dismiss` | Approvals waiting for a click |
-| `POST /api/tasks/{id}/{action}` | `stop`, `restart`, `close`, `open`, `autopilot`, `draft`, `read`. A click counts only for what the page showed: `stop` names the run and its turn, `restart` and `close` the last run with its turn (number, busy or idle) and the task's state, `read` the time of the result. Otherwise 409. `draft` carries the text and the `question` it was begun for: when the user sends it and the task asks something else by then, the page warns first. The page keeps a draft in `sessionStorage` until the hub has saved it |
+| `POST /api/tasks/{id}/{action}` | `stop`, `restart`, `close`, `open`, `autopilot`, `draft`, `read`. A click counts only for what the page showed: `stop` names the run and its turn, `restart` and `close` the last run with its turn (number, busy or idle) and the task's state, `read` the time of the result. Otherwise 409. `draft` carries the text and the `question` it was begun for: when the user sends it and the task asks something else by then, the page warns first. A text begun before the page has the conversation counts as begun for none. The page keeps a draft in `sessionStorage` until the hub has saved it |
 | `POST /api/messages/{id}/resend`, `…/arrived`, `…/discard`, `…/dismiss` | Send an `uncertain` message again, or one the router did not finish; mark an `uncertain` one as read; discard an `uncertain` one that may no longer be sent; dismiss an unfinished one or one that waits for a reply. Send again is `resend` with `unfinished: true`, so that a late click on Resend does not count as Send again. Each carries the id of the delivery shown on the page. 409 if the message has a newer delivery, or no longer has the state the button is for |
 | `POST /api/autopilot` | Hub-wide autopilot |
 | `POST /api/chat/read` | Chat was read up to `message`. It only moves forward |
@@ -729,16 +729,20 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 
 **Files:**
 - Create: `cmd/taskhub/up.go`, `cmd/taskhub/up_test.go`
-- Modify: `cmd/taskhub/main.go`
+- Create: `internal/engine/lock.go`
+- Modify: `cmd/taskhub/main.go`, `cmd/taskhub/serve.go`, `cmd/taskhub/launch.go`, `internal/agterm/`, `internal/engine/engine.go`, `internal/store/store.go`, `internal/store/process.go`, with tests
 
-- [ ] take a lock per hub before any side effect, so two `up` calls cannot create two windows or sessions
-- [ ] implement `up`: check the config and the path of taskhub (`prompts.CheckBinary`, which `launch` uses too), find or create the window, find or create the hub session, start the router, start the server detached, wait until it answers, open the page over the left pane
-- [ ] make `up` safe to repeat: it repairs only what is missing; if the page is closed it reopens it; if everything runs it selects the hub
-- [ ] before using a server that already answers, check that it reports this hub's name; a port held by another program is an error
-- [ ] implement `up --all`, `up --rebind`, `down` (stops the server, leaves the agents running) and `status`
-- [ ] `up --rebind` also takes the server's lock (Task 13) for the rebind, and exits with a message while a server runs, so no old server can write. It releases that lock before it starts the server, and starts a new router
-- [ ] write tests for first start, repeated start, two starts at once, changed root with and without `--rebind`, `--rebind` while a server runs and after `down` with the old router still alive (its commands are refused, a new router starts), page closed, server dead, port taken, and one hub failing while `--all` still starts the other
-- [ ] run tests - must pass before task 19
+- [x] take a lock per hub before any side effect, so two `up` calls cannot create two windows or sessions
+- [x] implement `up`: check the config and the path of taskhub (`prompts.CheckBinary`, which `launch` uses too), find or create the window, find or create the hub session, start the router, start the server detached, wait until it answers, open the page over the left pane
+- [x] make `up` safe to repeat: it repairs only what is missing; if the page is closed it reopens it; if everything runs it selects the hub
+- [x] before using a server that already answers, check that it reports this hub's name; a port held by another program is an error
+- [x] implement `up --all`, `up --rebind`, `down` (stops the server, leaves the agents running) and `status`; `down` signals only the process that holds the server's lock and has its saved start time
+- [x] ➕ the server saves its window in `server.lock`; `up` of another hub reads it there, waits for a server that is just starting, and leaves the other data folder unchanged
+- [x] ➕ `serve` only finds the window; `up` alone creates it, so both at once cannot make two
+- [x] ➕ `serve` logs a repeated error once, and again when it changes
+- [x] `up --rebind` also takes the server's lock (Task 13) for the rebind, and exits with a message while a server runs, so no old server can write. It releases that lock before it starts the server, and starts a new router
+- [x] write tests for first start, repeated start, two starts at once, changed root with and without `--rebind`, `--rebind` while a server runs and after `down` with the old router still alive (its commands are refused, a new router starts), page closed, server dead, port taken, and one hub failing while `--all` still starts the other
+- [x] run tests - must pass before task 19
 
 ### Task 19: Test two hubs side by side
 

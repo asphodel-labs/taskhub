@@ -196,11 +196,14 @@ test('what the user takes over from autopilot', () => {
 });
 
 test('a text stays with the question that it was begun for', () => {
-  assert.equal(logic.aim('y', undefined, 4), 4);
-  assert.equal(logic.aim('yes', 4, 5), 4);
-  assert.equal(logic.aim('yes', 0, 5), 0); // written as a message, before the question
-  assert.equal(logic.aim(' ', 4, 5), undefined);
-  assert.equal(logic.aim('yes', undefined, undefined), undefined); // the task is not here yet
+  const [first, second] = [question({ id: 4 }), question({ id: 5 })];
+  assert.equal(logic.aim('y', undefined, first), 4);
+  assert.equal(logic.aim('yes', 4, second), 4);
+  assert.equal(logic.aim('yes', 0, second), 0); // written as a message, before the question
+  assert.equal(logic.aim(' ', 4, second), undefined);
+  // typed while the conversation was on its way, which then brings a question
+  const began = logic.aim('y', undefined, null);
+  assert.match(logic.moved(logic.aim('yes', began, first), first.id), /asks something now/);
 });
 
 test('options', () => {

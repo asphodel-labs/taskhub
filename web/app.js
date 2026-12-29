@@ -613,12 +613,18 @@ const isUnsure = (box) => !box.busy && outbox.pending(box.id) !== null;
 
 const isFixed = (box) => box.busy || !box.loaded || isUnsure(box);
 
-/** Finds out which question the text in the box is for. That is not known before the task is here. */
+/** Finds out which question the text in the box is for. */
 function aim(box) {
-  box.question = logic.aim(box.text, box.question, shown || !taskID ? asked()?.id ?? 0 : undefined);
+  box.question = logic.aim(box.text, box.question, asked());
 }
 
 const keepDraft = (box) => drafts.keep(box.id, box.text, box.question ?? 0);
+
+/** Lets the text go to another question, or null. The hub clears only a draft for the question that it was sent to. */
+function aimAt(box, question) {
+  box.question = question?.id ?? 0;
+  keepDraft(box);
+}
 
 /** Takes over what the user has typed. */
 function keepText() {
@@ -775,7 +781,7 @@ $('box').addEventListener('submit', async (event) => {
   const question = asked();
   const warning = isUnsure(box) ? '' : logic.moved(box.question ?? 0, question?.id ?? 0);
   if (warning) { // the user may not have seen the new question yet
-    box.question = question?.id ?? 0;
+    aimAt(box, question);
     say(warning, true, box);
     return;
   }
@@ -812,7 +818,7 @@ $('box').addEventListener('submit', async (event) => {
     if (question && error.status === 409) {
       say(next ? 'The question that you answered is over. The agent asks something else now: read it, change your text if needed, and send it again.'
         : 'The question is no longer open. Your text is still here: send it again to give it to the agent as a new message.', true, box);
-      box.question = next?.id ?? 0;
+      aimAt(box, next);
     } else if (question && !error.status) {
       say(`No answer from the hub (${error.message}). Your text is still here. Look at the conversation first: the answer may have arrived.`, true, box);
     } else {

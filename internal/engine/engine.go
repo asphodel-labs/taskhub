@@ -7,11 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
 	"time"
-
-	"golang.org/x/sys/unix"
 
 	"github.com/asphodel-labs/taskhub/internal/agterm"
 	"github.com/asphodel-labs/taskhub/internal/claudelog"
@@ -34,28 +30,7 @@ const (
 	lookAgain = 10 * time.Second
 	// maxAttempts is how often the engine tries to open a session.
 	maxAttempts = 3
-
-	lockFile = "server.lock" // in the hub's data folder
 )
-
-// ErrLocked means that another server of this hub runs.
-var ErrLocked = errors.New("another server of this hub is running")
-
-// Lock takes the lock that the hub's server holds while it runs, or returns ErrLocked. dir is the hub's
-// data folder. The system drops the lock when the process ends.
-func Lock(dir string) (release func() error, err error) {
-	f, err := os.OpenFile(filepath.Join(dir, lockFile), os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, fmt.Errorf("open the server's lock: %w", err)
-	}
-	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		if errors.Is(err, unix.EWOULDBLOCK) {
-			err = ErrLocked
-		}
-		return nil, errors.Join(fmt.Errorf("lock %s: %w", f.Name(), err), f.Close())
-	}
-	return f.Close, nil
-}
 
 // Options are what an engine works with.
 type Options struct {

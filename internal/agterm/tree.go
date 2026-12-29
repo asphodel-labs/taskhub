@@ -35,6 +35,9 @@ type Session struct {
 	// LastSelectedAt is in Unix milliseconds; 0 means that the session was never selected.
 	LastSelectedAt int64  `json:"-"`
 	Panes          []Pane `json:"surfaces"`
+	// PaneOverlays are the panes, left or right, that a page or a program covers.
+	PaneOverlays []string `json:"paneOverlays"`
+	Pages        []Page   `json:"htmlOverlays"`
 }
 
 // Pane is a terminal of a session, or an overlay on it.
@@ -43,6 +46,24 @@ type Pane struct {
 	Kind string `json:"kind"`   // left, right, scratch or an overlay
 	// Device is set while a phone controls the pane.
 	Device string `json:"device"`
+}
+
+// Page is a page in an overlay.
+type Page struct {
+	Pane string `json:"pane"` // empty if it covers the whole session
+	URL  string `json:"url"`  // empty for a file
+}
+
+// Local returns the session with this id. A session that runs on another host is not found.
+func (t *Tree) Local(id string) (Session, bool) {
+	for _, w := range t.Workspaces {
+		for _, s := range w.Sessions {
+			if id != "" && s.ID == id && s.RemoteHost == "" {
+				return s, true
+			}
+		}
+	}
+	return Session{}, false
 }
 
 // UnmarshalJSON converts lastSelectedAt, which agterm gives in seconds with a fraction.

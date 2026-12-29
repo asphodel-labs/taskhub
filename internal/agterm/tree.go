@@ -27,7 +27,10 @@ type Session struct {
 	// SplitShell is the shell that holds the right pane; empty if a program runs there, if agterm
 	// cannot tell, or without a right pane.
 	SplitShell string `json:"splitForegroundShell"`
-	// ActivePanes are the kinds of the panes whose agent reports that it works.
+	HasSplit   bool   `json:"hasSplit"` // a right pane exists, shown or hidden
+	// Presenters is set while another device shows the session.
+	Presenters *struct{} `json:"presenters"`
+	// ActivePanes are the kinds of the panes whose agent reports that it works; nil if agterm does not say.
 	ActivePanes []string `json:"activePanes"`
 	// LastSelectedAt is in Unix milliseconds; 0 means that the session was never selected.
 	LastSelectedAt int64  `json:"-"`
@@ -38,6 +41,8 @@ type Session struct {
 type Pane struct {
 	ID   string `json:"paneID"` // empty for an overlay, and until the terminal is created
 	Kind string `json:"kind"`   // left, right, scratch or an overlay
+	// Device is set while a phone controls the pane.
+	Device string `json:"device"`
 }
 
 // UnmarshalJSON converts lastSelectedAt, which agterm gives in seconds with a fraction.

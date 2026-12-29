@@ -29,6 +29,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/asphodel-labs/taskhub/internal/claudelog"
 	"github.com/asphodel-labs/taskhub/internal/config"
 	"github.com/asphodel-labs/taskhub/internal/launch"
 	"github.com/asphodel-labs/taskhub/internal/store"
@@ -198,7 +199,7 @@ func newHub(t *testing.T, program string) *hub {
 	dark := h.addTask(t, "Add dark mode", "shop-web", "Add dark mode to the web shop")
 	must(t, db.SetStage(ctx, dark, "implementing", "colours of the catalogue", nil))
 	payment := h.addTask(t, "Update the payment library", "shop-api", "Update the payment library to version 5")
-	must(t, db.Finish(ctx, payment, "The payment library is now version 5.", store.ResultGood), db.EndRun(ctx, payment.RunID, "", store.LogRead{}))
+	must(t, db.Finish(ctx, payment, "The payment library is now version 5.", store.ResultGood), claudelog.End(ctx, db, store.Run{ID: payment.RunID}, ""))
 
 	run, err := db.StartRun(ctx, 0)
 	must(t, err, db.SetRunSession(ctx, run.ID, "session-router", h.PaneID))

@@ -26,6 +26,7 @@ CREATE TABLE tasks (
     autopilot    INTEGER NOT NULL DEFAULT 0 CHECK (autopilot IN (0, 1)),
     result       TEXT    NOT NULL DEFAULT '',
     result_kind  TEXT    NOT NULL DEFAULT '' CHECK (result_kind IN ('', 'good', 'bad', 'answer')),
+    reported     INTEGER NOT NULL DEFAULT 0 CHECK (reported IN (0, 1)), -- the agent gave the result with "finish"
     unread       INTEGER NOT NULL DEFAULT 0 CHECK (unread IN (0, 1)),
     draft        TEXT    NOT NULL DEFAULT '',
     created_at   INTEGER NOT NULL,
@@ -45,13 +46,16 @@ CREATE TABLE runs (
     turn_no         INTEGER NOT NULL DEFAULT 0,
     turn_ended_at   INTEGER,
     last_words      TEXT    NOT NULL DEFAULT '',
-    background      INTEGER NOT NULL DEFAULT 0,         -- background tasks still running when the turn ended
+    background      INTEGER NOT NULL DEFAULT 0,         -- background tasks still running when the turn ended, -1 if not known
     settled_turn    INTEGER NOT NULL DEFAULT 0,         -- the turn_no whose silent end the router has judged
+    asked_turn      INTEGER NOT NULL DEFAULT 0,         -- the turn_no whose silent end the router was asked about
+    notice_id       INTEGER REFERENCES messages (id),   -- the message that asked
     waiter_pid      INTEGER,
     waiter_started  INTEGER,                            -- as pid_started
     log_path        TEXT    NOT NULL DEFAULT '',
     log_offset      INTEGER NOT NULL DEFAULT 0,
-    started_at      INTEGER NOT NULL
+    started_at      INTEGER NOT NULL,
+    closing         INTEGER NOT NULL DEFAULT 0 CHECK (closing IN (0, 1)) -- ended to close its session, which no other run uses
 ) STRICT;
 
 CREATE TABLE messages (
@@ -72,7 +76,7 @@ CREATE TABLE messages (
         CHECK (state IN ('shown', 'queued', 'sending', 'delivered', 'uncertain', 'unsent', 'checking')),
     resend      INTEGER NOT NULL DEFAULT 0 CHECK (resend IN (0, 1)),
     reopened    INTEGER NOT NULL DEFAULT 0 CHECK (reopened IN (0, 1)), -- resend has reopened the task
-    expired     INTEGER NOT NULL DEFAULT 0 CHECK (expired IN (0, 1)), -- idle_only, and the task was finished or moved since
+    expired     INTEGER NOT NULL DEFAULT 0 CHECK (expired IN (0, 1)), -- idle_only, and what it was meant for is over
     handled     TEXT    NOT NULL DEFAULT '' CHECK (handled IN ('', 'yes', 'no', 'dismissed')),
     reason      TEXT    NOT NULL DEFAULT '',
     created_at  INTEGER NOT NULL
@@ -90,6 +94,7 @@ CREATE TABLE deliveries (
         CHECK (phase IN ('', 'paste pending', 'pasted', 'return pending')),
     text       TEXT    NOT NULL,                        -- what Claude must report
     receipt    TEXT    NOT NULL DEFAULT '',             -- only for wake and tool
+    prompt_id  TEXT    NOT NULL DEFAULT '',             -- only for launch and paste, set by the prompt that proves it
     state      TEXT    NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'delivered', 'uncertain', 'closed')),
     started_at INTEGER NOT NULL
 ) STRICT;
@@ -101,6 +106,7 @@ CREATE TABLE questions (
     id          INTEGER PRIMARY KEY,
     task_id     INTEGER NOT NULL REFERENCES tasks (id),
     run_id      TEXT    NOT NULL REFERENCES runs (id),
+    turn_no     INTEGER NOT NULL DEFAULT 0,             -- of the run, when it was asked
     source      TEXT    NOT NULL CHECK (source IN ('need', 'permission', 'silence', 'router')),
     text        TEXT    NOT NULL,
     options     TEXT    NOT NULL DEFAULT '[]',          -- JSON
@@ -108,7 +114,7 @@ CREATE TABLE questions (
     state       TEXT    NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'answered', 'closed')),
     answer      TEXT    NOT NULL DEFAULT '',
     answered_by TEXT    NOT NULL DEFAULT '',
-    auto_at     INTEGER,
+    auto_at     INTEGER,                                -- when autopilot answers, NULL while it does not count down
     held        INTEGER NOT NULL DEFAULT 0 CHECK (held IN (0, 1)),
     opened_at   INTEGER NOT NULL,
     resolved_at INTEGER,                                -- when it was answered or closed

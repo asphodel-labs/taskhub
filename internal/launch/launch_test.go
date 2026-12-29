@@ -148,7 +148,7 @@ func TestTaskStartsClaude(t *testing.T) {
 }
 
 func TestTaskWithoutPrompt(t *testing.T) {
-	note := store.Message{Author: store.AuthorSystem, Kind: store.KindNote, Body: "task #2 has started"}
+	note := store.Message{Author: store.AuthorRouter, Kind: store.KindNote, Body: "note"}
 	for name, texts := range map[string][]store.Message{
 		"no message":              nil,
 		"first is not the user's": {note, userText("later")},

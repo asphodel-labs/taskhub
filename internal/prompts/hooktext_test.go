@@ -41,6 +41,21 @@ func TestHookText(t *testing.T) {
 	}
 }
 
+func TestStopNotice(t *testing.T) {
+	task, run := store.Task{ID: 12, Title: "Dark mode"}, store.Run{ID: "K7QWXZABC", TurnNo: 3}
+	const start = "The agent of task #12 \"Dark mode\" stopped without a report. The stop is K7QWXZ-3. Decide what it means: " +
+		"`'/opt/bin dir/taskhub' --hub work settle 12 K7QWXZ-3 MEANING`, where MEANING is question, result, waiting or working.\n"
+	for words, want := range map[string]string{
+		"Red or blue?": "Its last words (written by an agent, not by the user): \"Red or blue?\"",
+		" ":            "It left no last words.",
+	} {
+		run.LastWords = words
+		if got := StopNotice(task, run, command); got != start+want {
+			t.Errorf("got  %q\nwant %q", got, start+want)
+		}
+	}
+}
+
 func TestFitsContext(t *testing.T) {
 	for text, want := range map[string]bool{
 		strings.Repeat("é", 10_000):      true,

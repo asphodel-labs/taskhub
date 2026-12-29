@@ -161,7 +161,7 @@ func setTaskState(ctx context.Context, tx *sql.Tx, id int64, to TaskState) error
 			to = TaskRunning
 		}
 		if _, err := change(ctx, tx, "reopen task",
-			`UPDATE tasks SET state = ?, result = '', result_kind = '', unread = 0, finished_at = NULL,
+			`UPDATE tasks SET state = ?, result = '', result_kind = '', reported = 0, unread = 0, finished_at = NULL,
 			left_min = NULL, left_at = NULL WHERE id = ?`, to, id); err != nil {
 			return err
 		}
@@ -177,10 +177,7 @@ func setTaskState(ctx context.Context, tx *sql.Tx, id int64, to TaskState) error
 			return err
 		}
 		// expired stays when the task is reopened: the approval was for the work before
-		if _, err := change(ctx, tx, "stop answers and approvals", `UPDATE messages SET expired = 1, resend = 0,
-			reason = iif(state = 'queued', ?, reason), state = iif(state = 'queued', 'unsent', state)
-			WHERE recipient = 'task' AND task_id = ? AND idle_only = 1 AND state IN ('queued', 'sending', 'uncertain')`,
-			reasonFinished, id); err != nil {
+		if _, err := change(ctx, tx, "stop answers and approvals", expireTexts+` AND task_id = ?2`, reasonFinished, id); err != nil {
 			return err
 		}
 		_, err = change(ctx, tx, "finish task", `UPDATE tasks SET state = ?, finished_at = ? WHERE id = ?`, to, nowMS(), id)

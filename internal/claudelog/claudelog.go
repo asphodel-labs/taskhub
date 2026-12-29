@@ -73,7 +73,7 @@ func (c content) text() string { return strings.Join(c, "\n") }
 // not complete yet. Lines of a subagent or of another conversation are skipped, and so are lines
 // that it does not know. A log that does not exist yet is empty.
 func Read(run store.Run) (log store.LogRead, err error) {
-	log.From, log.Offset = run.LogOffset, run.LogOffset
+	log.Path, log.From, log.Offset = run.LogPath, run.LogOffset, run.LogOffset
 	f, err := os.Open(run.LogPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return log, nil
@@ -102,8 +102,8 @@ func Read(run store.Run) (log store.LogRead, err error) {
 	}
 }
 
-// End ends a run with what its log still says. run can be out of date: if somebody else has saved lines
-// of the log since, it reads the rest again.
+// End ends a run with what its log still says. run can be out of date: if the log became known since, or
+// somebody else has saved lines of it, it reads the rest again.
 func End(ctx context.Context, s *store.Store, run store.Run, reason string) error {
 	for {
 		log, readErr := Read(run)
@@ -140,12 +140,14 @@ func (e entry) addTo(log *store.LogRead) {
 
 func prompt(id, text string, from origin) store.LogPrompt {
 	text = PromptText(text)
+	isCommand := false
 	if m := command.FindStringSubmatch(text); m != nil {
+		isCommand = true
 		text = strings.TrimSpace(m[1] + " " + m[2])
 	} else if m := report.FindStringSubmatch(text); m != nil && from.Kind == "peer" {
 		text = m[1]
 	}
-	return store.LogPrompt{ID: id, Text: text, ByUser: from.Kind == "human",
+	return store.LogPrompt{ID: id, Text: text, ByUser: from.Kind == "human", Command: isCommand,
 		Shown: strings.TrimSpace(pasted.ReplaceAllString(text, "\n$1\n"))}
 }
 

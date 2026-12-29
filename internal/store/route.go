@@ -343,7 +343,8 @@ func (s *Store) Settle(ctx context.Context, c Caller, taskID int64, stop string,
 
 // silentRun returns the run of a task whose agent has stopped, and from which nothing else is
 // expected. It returns ErrNotSilent if there is none, or if its last stop was judged already. Only
-// this function decides which stops the router may judge.
+// this function decides which stops the router may judge. A waiting note of the hub, about the start of
+// another task, is not expected: nobody may be there to take it, and it asks for no work.
 func silentRun(ctx context.Context, tx *sql.Tx, taskID, now int64) (Run, error) {
 	task, err := getTask(ctx, tx, taskID)
 	if err != nil {
@@ -356,7 +357,8 @@ func silentRun(ctx context.Context, tx *sql.Tx, taskID, now int64) (Run, error) 
 	var asks, waits bool
 	err = tx.QueryRowContext(ctx, `SELECT
 		EXISTS (SELECT 1 FROM questions WHERE task_id = ?1 AND source <> 'router' AND state = 'open'),
-		EXISTS (SELECT 1 FROM messages WHERE task_id = ?1 AND recipient = 'task' AND (state IN ('queued', 'sending') OR resend = 1))`,
+		EXISTS (SELECT 1 FROM messages WHERE task_id = ?1 AND recipient = 'task'
+			AND (state = 'sending' OR author <> 'system' AND (state = 'queued' OR resend = 1)))`,
 		taskID).Scan(&asks, &waits)
 	if err != nil {
 		return Run{}, fmt.Errorf("read what task %d waits for: %w", taskID, err)

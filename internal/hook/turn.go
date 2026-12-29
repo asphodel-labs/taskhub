@@ -7,6 +7,7 @@ import (
 
 	"github.com/asphodel-labs/taskhub/internal/claudelog"
 	"github.com/asphodel-labs/taskhub/internal/prompts"
+	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
 // prompt handles UserPromptSubmit: a turn starts. If the prompt is a text of the user that the hub
@@ -34,13 +35,18 @@ func (c call) prompt(ctx context.Context) (int, error) {
 }
 
 // stop handles Stop, StopFailure and Interrupt, which end the main agent's turn, and SubagentStop,
-// which does not. An interrupt reports neither last words nor background tasks.
+// which does not. An interrupt reports neither last words nor background tasks, a failed turn no
+// background tasks.
 func (c call) stop(ctx context.Context) (int, error) {
 	var err error
 	if c.in.Event == "SubagentStop" {
 		err = c.store.EndSubagent(ctx, c.caller, c.in.AgentID)
 	} else {
-		err = c.store.EndTurn(ctx, c.caller, c.in.LastWords, len(c.in.Background))
+		background := store.BackgroundUnknown
+		if c.in.Background != nil {
+			background = len(c.in.Background) + len(c.in.Crons)
+		}
+		err = c.store.EndTurn(ctx, c.caller, c.in.LastWords, background)
 	}
 	if notMine(err) {
 		return 0, nil

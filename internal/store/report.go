@@ -90,7 +90,11 @@ func (s *Store) Finish(ctx context.Context, c Caller, result string, kind Result
 		if left := t.Steps[t.StepsDone:]; len(left) > 0 {
 			return fmt.Errorf("%w: %s", ErrStepsLeft, strings.Join(left, "; "))
 		}
-		return saveResult(ctx, tx, t.ID, AuthorAgent, result, kind)
+		if err := saveResult(ctx, tx, t.ID, AuthorAgent, result, kind); err != nil {
+			return err
+		}
+		_, err := change(ctx, tx, "mark result", `UPDATE tasks SET reported = 1 WHERE id = ?`, t.ID)
+		return err
 	})
 }
 

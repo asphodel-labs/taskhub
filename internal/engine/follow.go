@@ -27,12 +27,23 @@ func (e *Engine) follow(ctx context.Context, run store.Run, sessions []agterm.Se
 		return claudelog.End(ctx, e.Store, run, reasonExited)
 	}
 	if err := errors.Join(e.readLog(ctx, run), e.giveUp(ctx, run, proofTimeout)); err != nil {
+		if run.TaskID != 0 { // the database knows the stop without the log
+			err = errors.Join(err, e.silence(ctx, run))
+		}
 		return err
 	}
 	if run.State == store.RunStarting {
 		return e.starting(ctx, run, sessions)
 	}
-	return errors.Join(e.closePermissions(ctx, run), e.sendText(ctx, run.ID, session))
+	err := e.closePermissions(ctx, run)
+	if run.TaskID != 0 {
+		err = errors.Join(err, e.autopilot(ctx, run))
+	}
+	err = errors.Join(err, e.sendText(ctx, run.ID, session))
+	if run.TaskID != 0 {
+		err = errors.Join(err, e.silence(ctx, run))
+	}
+	return err
 }
 
 func (e *Engine) readLog(ctx context.Context, run store.Run) error {

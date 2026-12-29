@@ -130,8 +130,8 @@ func TestReadPromptsAndWords(t *testing.T) {
 		{ID: "p2", Text: "wake", Shown: "wake"},
 		{Text: "while busy", Shown: "while busy", ByUser: true},
 		{ID: "p3", Text: mixed, Shown: "See this:\na\nb\nand tell me", ByUser: true},
-		{ID: "p4", Text: "/x:y a <b>\nc", Shown: "/x:y a <b>\nc", ByUser: true},
-		{ID: "p5", Text: "/x", Shown: "/x", ByUser: true},
+		{ID: "p4", Text: "/x:y a <b>\nc", Shown: "/x:y a <b>\nc", ByUser: true, Command: true},
+		{ID: "p5", Text: "/x", Shown: "/x", ByUser: true, Command: true},
 		{ID: "p6", Text: "<agent-message from=\"a1\">\nDone.\n</agent-message>", Shown: "<agent-message from=\"a1\">\nDone.\n</agent-message>"},
 	}
 	if !slices.Equal(log.Prompts, want) {

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/asphodel-labs/taskhub/internal/agterm"
 	"github.com/asphodel-labs/taskhub/internal/config"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
@@ -21,8 +22,9 @@ import (
 const conversation = "conv-1"
 
 type pane struct {
-	ID   string `json:"paneID"`
-	Kind string `json:"kind"`
+	ID     string `json:"paneID"`
+	Kind   string `json:"kind"`
+	Device string `json:"device,omitempty"`
 }
 
 type session struct {
@@ -32,7 +34,16 @@ type session struct {
 	Parent     string `json:"parent,omitempty"`
 	RemoteHost string `json:"remoteHost,omitempty"`
 	SplitShell string `json:"splitForegroundShell,omitempty"`
-	Surfaces   []pane `json:"surfaces"`
+	HasSplit   bool   `json:"hasSplit,omitempty"`
+	Active     bool   `json:"active"`
+	Status     string `json:"status,omitempty"`
+	// LastSelectedAt is in seconds.
+	LastSelectedAt float64   `json:"lastSelectedAt,omitempty"`
+	Presenters     *struct{} `json:"presenters,omitempty"`
+	ActivePanes    []string  `json:"activePanes"`
+	Surfaces       []pane    `json:"surfaces"`
+
+	hidesWork bool // agterm does not say which panes work
 }
 
 // world is a hub with one engine, and a fake agtermctl and ps that keep the state of one window.
@@ -46,8 +57,9 @@ type world struct {
 
 	sessions []*session
 	inputs   map[string]string // by pane
+	closed   []string          // sessions
 	returned []string          // what was in the input line at each Return
-	calls    []string          // the commands that change something, a restart as "pane: line"
+	calls    []string          // the commands that change something except the status, a restart as "pane: line"
 	reads    int               // the commands that do not
 	groups   string            // what ps prints
 	// before runs before each command. An error means that the command fails and does nothing.
@@ -137,7 +149,7 @@ func (w *world) Run(ctx context.Context, stdin, name string, args ...string) (st
 	result := w.do(command, value, stdin)
 	if slices.Contains([]string{"tree", "session text", "surface cursor"}, command) {
 		w.reads++
-	} else {
+	} else if command != "session status" {
 		entry := command
 		if command == "session restart" {
 			entry = value("--pane-id") + ": " + value("--command")
@@ -158,15 +170,29 @@ func (w *world) do(command string, value func(string) string, stdin string) any 
 	id := value("--pane-id")
 	switch command {
 	case "tree":
-		return map[string]any{"tree": map[string]any{"workspaces": []any{map[string]any{"name": "services", "sessions": w.sessions}}}}
+		sessions := []session{}
+		for _, s := range w.sessions {
+			sessions = append(sessions, *s)
+			if last := &sessions[len(sessions)-1]; !s.hidesWork && s.ActivePanes == nil {
+				last.ActivePanes = []string{}
+			}
+		}
+		return map[string]any{"tree": map[string]any{"workspaces": []any{map[string]any{"name": "services", "sessions": sessions}}}}
 	case "session new":
 		n := fmt.Sprint(len(w.sessions) + 1)
 		w.sessions = append(w.sessions, &session{ID: "s" + n, Name: value("--name"), Cwd: value("--cwd"), Parent: value("--parent"),
-			Surfaces: []pane{{"p" + n, "left"}}})
+			Surfaces: []pane{{ID: "p" + n, Kind: "left"}}})
 		return map[string]string{"id": "s" + n}
 	case "session split":
 		s := w.session(value("--target"))
-		s.Surfaces, s.SplitShell = append(s.Surfaces, pane{s.ID + "-right", "right"}), "fish"
+		s.Surfaces, s.SplitShell = append(s.Surfaces, pane{ID: s.ID + "-right", Kind: "right"}), "fish"
+		s.HasSplit = true
+	case "session close":
+		id := value("--target")
+		w.closed = append(w.closed, id)
+		w.sessions = slices.DeleteFunc(w.sessions, func(s *session) bool { return s.ID == id })
+	case "session status":
+		w.session(value("--target")).Status = strings.TrimSuffix(value("status"), "idle") // a session shows no idle
 	case "session restart":
 		s := w.session(value("--target"))
 		if id == s.ID+"-right" {
@@ -240,7 +266,7 @@ func (w *world) active(taskID int64) store.Run {
 	run, err := w.store.StartRun(ctx, taskID)
 	w.must(err)
 	n := fmt.Sprint(len(w.sessions) + 1)
-	w.sessions = append(w.sessions, &session{ID: "s" + n, Name: "session " + n, Cwd: w.project, Parent: "s0", Surfaces: []pane{{"p" + n, "left"}}})
+	w.sessions = append(w.sessions, &session{ID: "s" + n, Name: "session " + n, Cwd: w.project, Parent: "s0", Surfaces: []pane{{ID: "p" + n, Kind: "left"}}})
 	w.must(w.store.SetRunSession(ctx, run.ID, "s"+n, "p"+n))
 	w.launch(w.run(taskID))
 	w.bind(w.run(taskID))
@@ -361,6 +387,8 @@ func TestNothingToDo(t *testing.T) {
 	w := newWorld(t, "")
 	w.pass()
 	router := w.active(0)
+	w.pass() // finds out which status the hub's session shows
+	w.reads = 0
 	before := w.revision()
 	w.pass()
 	if w.reads > 0 || len(w.calls) > 0 || w.revision() != before {
@@ -427,6 +455,20 @@ func TestUnreadableLog(t *testing.T) {
 		t.Errorf("healthy run = %+v", got)
 	}
 	w.wantMessage(text, store.MessageSending, "")
+
+	// its stop is in the database
+	w.prompt(bad, "typed")
+	w.must(w.store.EndTurn(t.Context(), callerOf(bad), "Red or blue?", 0))
+	if err := w.engine.Pass(t.Context()); err == nil {
+		t.Error("pass without an error")
+	}
+	if w.run(badTask).NoticeID == 0 {
+		t.Error("the router was not asked about the stop")
+	}
+	w.clock += settleTimeout
+	_ = w.engine.Pass(t.Context())
+	w.wantQuestions(badTask, "silence: Red or blue?")
+
 	w.sessions = slices.DeleteFunc(w.sessions, func(s *session) bool { return s.ID == bad.SessionID })
 	_ = w.engine.Pass(t.Context())
 	if got := w.task(badTask).State; got != store.TaskLost {
@@ -446,14 +488,47 @@ func TestEndReadsRestOfLog(t *testing.T) {
 	w.pass()
 	says("two")
 	w.must(w.engine.follow(t.Context(), run, nil))
-	_, entries, err := w.store.History(t.Context(), id)
+	w.wantConversation(id, "one", "two", reasonClosed)
+}
+
+// Claude has started, written and ended after the pass has read the run.
+func TestEndReadsNewLog(t *testing.T) {
+	for reason, claude := range map[string]store.Process{reasonClosed: {}, reasonExited: deadProcess(t)} {
+		w := newWorld(t, "")
+		id := w.newTask("Fix it")
+		w.pass()
+		run := w.run(id)
+		var sessions []agterm.Session
+		if claude.PID == 0 {
+			w.launch(run)
+		} else {
+			root, err := w.store.Root(t.Context())
+			w.must(err, w.store.LaunchRun(t.Context(), run.ID, run.PaneID, root, claude))
+			sessions = []agterm.Session{{ID: run.SessionID}}
+		}
+		read := w.run(id)
+		w.bind(read)
+		note := w.note(id, "note")
+		bound := w.run(id)
+		w.say(bound, prompted("task-notification", w.wake(bound)))
+		w.say(bound, map[string]any{"type": "assistant", "message": map[string]string{"content": "Done."}})
+		w.must(w.engine.follow(t.Context(), read, sessions))
+		w.wantMessage(note, store.MessageDelivered, "")
+		w.wantConversation(id, "note", "Done.", reason)
+	}
+}
+
+// wantConversation checks the texts in a task's conversation.
+func (w *world) wantConversation(taskID int64, want ...string) {
+	w.t.Helper()
+	_, entries, err := w.store.History(w.t.Context(), taskID)
 	w.must(err)
 	var got []string
 	for _, m := range entries {
 		got = append(got, m.Body)
 	}
-	if want := []string{"one", "two", reasonClosed}; !slices.Equal(got, want) {
-		t.Errorf("conversation = %q, want %q", got, want)
+	if !slices.Equal(got, want) {
+		w.t.Errorf("conversation = %q, want %q", got, want)
 	}
 }
 

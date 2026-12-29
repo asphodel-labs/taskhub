@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 // RunState is the state of a run.
@@ -36,13 +37,17 @@ var (
 	ErrRunExists = errors.New("there is already a run")
 	// ErrLaunched means that Claude was already started for this run.
 	ErrLaunched = errors.New("the run was already launched")
-	// ErrLogMoved means that somebody else has saved lines of the log since the caller read it.
-	ErrLogMoved = errors.New("the log was read further in the meantime")
+	// ErrLogMoved means that somebody else has saved lines of the log since the caller read it, or that
+	// the caller did not know the log yet.
+	ErrLogMoved = errors.New("the log was found or read further in the meantime")
 	// ErrWrongPane means that the caller is not in the pane of its run.
 	ErrWrongPane = errors.New("wrong pane for this run")
 	// ErrWrongConversation means that the caller is not in the conversation of its run.
 	ErrWrongConversation = errors.New("wrong conversation for this run")
 )
+
+// BackgroundUnknown is Run.Background after a turn whose end did not say what still runs.
+const BackgroundUnknown = -1
 
 // Run is one start of Claude, for a task or for the router. Times are Unix milliseconds, 0 if not set.
 type Run struct {
@@ -57,8 +62,10 @@ type Run struct {
 	TurnNo         int64
 	TurnEndedAt    int64
 	LastWords      string
-	Background     int     // background tasks still running when the turn ended
+	Background     int     // background tasks still running when the turn ended, or BackgroundUnknown
 	SettledTurn    int64   // the TurnNo whose silent end the router has judged
+	AskedTurn      int64   // the TurnNo whose silent end the router was asked about
+	NoticeID       int64   // the message that asked, 0 if there is none
 	Waiter         Process // waits for texts for this run
 	LogPath        string
 	LogOffset      int64
@@ -77,6 +84,7 @@ type Caller struct {
 
 // LogRead is what the Claude log held between two offsets.
 type LogRead struct {
+	Path         string
 	From, Offset int64
 	// HookTexts are the texts of the lines that can prove a wake or a tool delivery.
 	HookTexts []string
@@ -90,6 +98,19 @@ type LogPrompt struct {
 	Text   string // as the hook of the prompt gave it
 	Shown  string // Text without the tags around pasted parts
 	ByUser bool
+	// Command says that Text starts with a slash command. The log does not keep the white space behind its name.
+	Command bool
+}
+
+// sameAs says whether body, as the hook of a prompt gave it, is this prompt.
+func (p LogPrompt) sameAs(body string) bool {
+	if !p.Command {
+		return body == p.Text
+	}
+	name, args, _ := strings.Cut(p.Text, " ")
+	rest, ok := strings.CutPrefix(body, name)
+	typed := strings.TrimSpace(rest)
+	return ok && typed == strings.TrimSpace(args) && (typed == "" || !strings.HasPrefix(rest, typed))
 }
 
 // StartRun adds a run for a new task, which becomes opening, or for the router if taskID is 0.
@@ -123,10 +144,11 @@ func (s *Store) Run(ctx context.Context, id string) (Run, error) {
 	return getRun(ctx, s.db, id)
 }
 
-// LastSession returns the agterm session that was saved last for a task, by any of its runs, or "".
+// LastSession returns the agterm session that was saved last for a task, or for the router if taskID
+// is 0, by any of its runs. It returns "" if there is none, or if the hub has decided to close it.
 func (s *Store) LastSession(ctx context.Context, taskID int64) (string, error) {
 	var id string
-	err := s.db.QueryRowContext(ctx, `SELECT session_id FROM runs WHERE task_id = ? AND session_id <> ''
+	err := s.db.QueryRowContext(ctx, `SELECT iif(closing = 1, '', session_id) FROM runs WHERE coalesce(task_id, 0) = ? AND session_id <> ''
 		ORDER BY started_at DESC, rowid DESC LIMIT 1`, taskID).Scan(&id)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", fmt.Errorf("find the session of task %d: %w", taskID, err)
@@ -261,6 +283,7 @@ func (s *Store) CheckCaller(ctx context.Context, c Caller) (Run, error) {
 // stored as checking: a hook, a subagent or the user in the terminal can have written it.
 // A paste that has not reached Return becomes uncertain: the prompt can be an earlier attempt to
 // send the same text, so Return must not follow, not even after this turn.
+// What the user answered to the last words of an earlier turn can no longer be sent, see endSilence.
 // The caller removes the tags that Claude Code puts around a long paste.
 func (s *Store) StartTurn(ctx context.Context, c Caller, prompt, promptID string) (delivered *Message, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
@@ -278,7 +301,21 @@ func (s *Store) StartTurn(ctx context.Context, c Caller, prompt, promptID string
 		if err != nil {
 			return err
 		}
-		if !d.provenByPrompt(prompt) {
+		proven := d.provenByPrompt(prompt)
+		if proven {
+			if err := confirm(ctx, tx, d); err != nil {
+				return err
+			}
+			if _, err := change(ctx, tx, "save prompt id", `UPDATE deliveries SET prompt_id = ? WHERE id = ?`, promptID, d.ID); err != nil {
+				return err
+			}
+		}
+		if run.Turn == TurnIdle { // after the proof: the answer itself can have started the turn
+			if err := endSilence(ctx, tx, run); err != nil {
+				return err
+			}
+		}
+		if !proven {
 			if d.Way == WayPaste && d.State == DeliveryOpen && d.Phase != PhaseReturnPending {
 				if err := setDelivery(ctx, tx, d, DeliveryUncertain, MessageUncertain); err != nil {
 					return err
@@ -292,9 +329,6 @@ func (s *Store) StartTurn(ctx context.Context, c Caller, prompt, promptID string
 			_, err := addMessage(ctx, tx, m)
 			return err
 		}
-		if err := confirm(ctx, tx, d); err != nil {
-			return err
-		}
 		m, err := getMessage(ctx, tx, d.MessageID)
 		delivered = &m
 		return err
@@ -305,7 +339,8 @@ func (s *Store) StartTurn(ctx context.Context, c Caller, prompt, promptID string
 	return delivered, nil
 }
 
-// EndTurn handles the end of a turn: Claude is idle. background counts the tasks that still run.
+// EndTurn handles the end of a turn: Claude is idle. background counts the tasks that still run,
+// or is BackgroundUnknown.
 // The main agent's permission requests need no answer any more; a subagent can still wait for one.
 // A user's message that the router leaves unfinished gets handled = no.
 func (s *Store) EndTurn(ctx context.Context, c Caller, lastWords string, background int) error {
@@ -339,10 +374,42 @@ func (s *Store) RecordLog(ctx context.Context, runID string, log LogRead) error 
 }
 
 // EndRun ends a run, and settles everything that depends on it. A reason is shown to the user
-// as a note. For a run that has ended it returns ErrRunNotActive and changes nothing. If the log was not
-// read from the saved offset, it returns ErrLogMoved and changes nothing: nobody reads it after the end.
+// as a note. For a run that has ended it returns ErrRunNotActive and changes nothing. If log is not of the
+// saved path and from the saved offset, it returns ErrLogMoved and changes nothing, also if log is empty:
+// nobody reads the log after the end.
 func (s *Store) EndRun(ctx context.Context, runID, reason string, log LogRead) error {
-	return s.write(ctx, func(tx *sql.Tx) error { return endRun(ctx, tx, runID, reason, log) })
+	return s.write(ctx, func(tx *sql.Tx) error {
+		run, err := runIn(ctx, tx, runID, RunStarting, RunActive)
+		if err != nil {
+			return err
+		}
+		if log.Path != run.LogPath || log.From != run.LogOffset {
+			return fmt.Errorf("run %s: %w", runID, ErrLogMoved)
+		}
+		return endRun(ctx, tx, runID, reason, log)
+	})
+}
+
+// EndFinished ends a run as EndRun does, if MayClose still allows it, and says whether it did. After that
+// the hub closes the session: a later text of the user starts a new run in a new session.
+func (s *Store) EndFinished(ctx context.Context, runID, reason string, log LogRead, idleSince time.Time) (ended bool, err error) {
+	err = s.write(ctx, func(tx *sql.Tx) error {
+		run, err := runIn(ctx, tx, runID, RunActive)
+		if err != nil {
+			return err
+		}
+		if log.Path != run.LogPath || log.From != run.LogOffset {
+			return fmt.Errorf("run %s: %w", runID, ErrLogMoved)
+		}
+		if ended, err = mayClose(ctx, tx, runID, idleSince); err != nil || !ended {
+			return err
+		}
+		if _, err := change(ctx, tx, "mark session", `UPDATE runs SET closing = 1 WHERE id = ?`, runID); err != nil {
+			return err
+		}
+		return endRun(ctx, tx, runID, reason, log)
+	})
+	return ended && err == nil, err
 }
 
 // EndStart ends a run that has not started, if it is still as the caller has read it. It returns
@@ -387,9 +454,6 @@ func endRun(ctx context.Context, tx *sql.Tx, runID, reason string, log LogRead) 
 	run, err := runIn(ctx, tx, runID, RunStarting, RunActive)
 	if err != nil {
 		return err
-	}
-	if log.Offset > log.From && log.From != run.LogOffset {
-		return fmt.Errorf("run %s: %w", runID, ErrLogMoved)
 	}
 	if err := recordLog(ctx, tx, runID, log); err != nil {
 		return err
@@ -530,9 +594,18 @@ func recordLog(ctx context.Context, tx *sql.Tx, runID string, log LogRead) error
 
 // settlePrompt shows a prompt of the terminal in the conversation if the log says that the user wrote
 // it, and forgets it if somebody else did. One line of the log settles one prompt. The id alone does not
-// say which: prompts sent while Claude works have the id of the running turn, and the prompt that
-// started it can be a text of the hub, which is not stored as checking.
+// say which: prompts sent while Claude works have the id of the running turn. The prompt that started it
+// can be a text of the hub, which is not stored as checking: its line settles nothing.
 func settlePrompt(ctx context.Context, tx *sql.Tx, runID string, p LogPrompt) error {
+	if p.ID != "" {
+		texts, err := queryTexts(ctx, tx, `SELECT text FROM deliveries WHERE run_id = ? AND prompt_id = ?`, runID, p.ID)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(texts, p.sameAs) {
+			return nil
+		}
+	}
 	ids, err := queryInts(ctx, tx, `SELECT id FROM messages
 		WHERE run_id = ?1 AND state = 'checking' AND (?2 = '' OR prompt_id = ?2) ORDER BY id`, runID, p.ID)
 	if err != nil {
@@ -543,8 +616,7 @@ func settlePrompt(ctx context.Context, tx *sql.Tx, runID string, p LogPrompt) er
 		if err != nil {
 			return err
 		}
-		// the log does not keep the white space behind the name of a command
-		if !slices.Equal(strings.Fields(m.Body), strings.Fields(p.Text)) {
+		if !p.sameAs(m.Body) {
 			continue
 		}
 		if p.ByUser {
@@ -609,10 +681,12 @@ func liveRunOf(ctx context.Context, q querier, taskID int64) (Run, error) {
 func getRun(ctx context.Context, q querier, id string) (Run, error) {
 	var r Run
 	err := q.QueryRowContext(ctx, `SELECT id, coalesce(task_id, 0), state, session_id, pane_id, coalesce(pid, 0), coalesce(pid_started, 0),
-		conversation_id, turn, turn_no, coalesce(turn_ended_at, 0), last_words, background, settled_turn, coalesce(waiter_pid, 0),
+		conversation_id, turn, turn_no, coalesce(turn_ended_at, 0), last_words, background, settled_turn,
+		asked_turn, coalesce(notice_id, 0), coalesce(waiter_pid, 0),
 		coalesce(waiter_started, 0), log_path, log_offset, started_at FROM runs WHERE id = ?`, id).
 		Scan(&r.ID, &r.TaskID, &r.State, &r.SessionID, &r.PaneID, &r.Claude.PID, &r.Claude.StartedAt,
-			&r.ConversationID, &r.Turn, &r.TurnNo, &r.TurnEndedAt, &r.LastWords, &r.Background, &r.SettledTurn, &r.Waiter.PID, &r.Waiter.StartedAt,
+			&r.ConversationID, &r.Turn, &r.TurnNo, &r.TurnEndedAt, &r.LastWords, &r.Background, &r.SettledTurn,
+			&r.AskedTurn, &r.NoticeID, &r.Waiter.PID, &r.Waiter.StartedAt,
 			&r.LogPath, &r.LogOffset, &r.StartedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Run{}, fmt.Errorf("run %q: %w", id, ErrNotFound)

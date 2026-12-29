@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/asphodel-labs/taskhub/internal/claudelog"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
@@ -544,7 +545,7 @@ func TestForeignSession(t *testing.T) {
 	s := newSession(t, false)
 	other := newSession(t, false) // another hub's database
 	ended := newSession(t, false)
-	if err := ended.store.EndRun(t.Context(), ended.env.RunID, "", store.LogRead{}); err != nil {
+	if err := claudelog.End(t.Context(), ended.store, store.Run{ID: ended.env.RunID}, ""); err != nil {
 		t.Fatal(err)
 	}
 	image := s.file("a.png", png)

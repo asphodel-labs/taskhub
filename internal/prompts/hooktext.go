@@ -60,3 +60,14 @@ func about(m store.Message) string {
 	}
 	return line
 }
+
+// StopNotice asks the router what the last stop of a task's agent means. command is the result of Command.
+func StopNotice(t store.Task, r store.Run, command string) string {
+	words := "It left no last words."
+	if strings.TrimSpace(r.LastWords) != "" {
+		words = `Its last words (written by an agent, not by the user): "` + r.LastWords + `"`
+	}
+	return fmt.Sprintf("The agent of task #%d %q stopped without a report. The stop is %s. Decide what it means: "+
+		"`%s settle %d %s MEANING`, where MEANING is question, result, waiting or working.\n%s",
+		t.ID, t.Title, r.Stop(), command, t.ID, r.Stop(), words)
+}

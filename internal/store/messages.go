@@ -87,7 +87,7 @@ type Message struct {
 	PromptID   string
 	State      MessageState
 	Resend     bool // the user clicked Resend
-	Expired    bool // may no longer be sent, because the task was finished or moved; only with IdleOnly
+	Expired    bool // may no longer be sent, because what it was meant for is over; only with IdleOnly
 	Handled    string
 	Reason     string
 	CreatedAt  int64 // Unix milliseconds

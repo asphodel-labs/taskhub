@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/asphodel-labs/taskhub/internal/claudelog"
 	"github.com/asphodel-labs/taskhub/internal/prompts"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
@@ -136,7 +137,7 @@ func TestToolTakesNothing(t *testing.T) {
 		s := newSession(t)
 		s.busy()
 		id := s.note("note")
-		s.must(s.store.EndRun(t.Context(), s.caller.RunID, "", store.LogRead{}))
+		s.must(claudelog.End(t.Context(), s.store, store.Run{ID: s.caller.RunID}, ""))
 		s.quiet("tool", s.input("post_tool_use.json"))
 		s.wantState(id, store.MessageQueued)
 	})

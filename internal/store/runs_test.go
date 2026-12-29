@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func run(t *testing.T, s *Store, id string) Run {
@@ -70,9 +71,16 @@ func endTurn(t *testing.T, s *Store, c Caller) {
 	}
 }
 
+// unread is a log of the run that holds nothing new.
+func unread(t *testing.T, s *Store, id string) LogRead {
+	t.Helper()
+	r := run(t, s, id)
+	return LogRead{Path: r.LogPath, From: r.LogOffset, Offset: r.LogOffset}
+}
+
 func endRunNow(t *testing.T, s *Store, id string) {
 	t.Helper()
-	if err := s.EndRun(t.Context(), id, "", LogRead{}); err != nil {
+	if err := s.EndRun(t.Context(), id, "", unread(t, s, id)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -319,7 +327,7 @@ func TestEndRunSettlesWhatWaits(t *testing.T) {
 	waiting := queue(t, s, id, "waiting")
 	foreign := addMessageOf(t, s, Message{TaskID: other, Recipient: ToTask, Author: AuthorUser, Kind: KindAnswer, Body: "yes", IdleOnly: true, State: MessageQueued})
 
-	if err := s.EndRun(ctx, c.RunID, "Claude is gone.", LogRead{}); err != nil {
+	if err := s.EndRun(ctx, c.RunID, "Claude is gone.", unread(t, s, c.RunID)); err != nil {
 		t.Fatal(err)
 	}
 	for id, want := range map[int64]MessageState{open: MessageUncertain, answer: MessageUnsent, waiting: MessageQueued, foreign: MessageQueued} {
@@ -375,7 +383,7 @@ func TestEndRunTakesProof(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := s.EndRun(t.Context(), c.RunID, "", LogRead{Offset: 7, HookTexts: tt.texts(d.Text)}); err != nil {
+			if err := s.EndRun(t.Context(), c.RunID, "", LogRead{Path: "/log", Offset: 7, HookTexts: tt.texts(d.Text)}); err != nil {
 				t.Fatal(err)
 			}
 			if got := message(t, s, id).State; got != tt.want {
@@ -709,5 +717,41 @@ func TestFailLaunchAfterUncertain(t *testing.T) {
 	}
 	if got := delivery(t, s, d.ID).State; got != DeliveryClosed {
 		t.Errorf("delivery = %s, want closed", got)
+	}
+}
+
+func TestEndFinished(t *testing.T) {
+	s := newStore(t)
+	id := newTask(t, s)
+	c := activeRun(t, s, id)
+	r := run(t, s, c.RunID)
+	log := LogRead{Path: r.LogPath, Words: []string{"Bye."}, Offset: 5}
+	since := time.Now().Add(time.Hour)
+	end := func(log LogRead, idleSince time.Time, want bool, wantErr error) {
+		t.Helper()
+		ended, err := s.EndFinished(t.Context(), r.ID, "", log, idleSince)
+		if ended != want || !errors.Is(err, wantErr) {
+			t.Errorf("ended = %v, %v, want %v, %v", ended, err, want, wantErr)
+		}
+		if got := run(t, s, r.ID).State; (got == RunEnded) != want {
+			t.Errorf("run = %s, want ended = %v", got, want)
+		}
+	}
+	end(log, since, false, nil) // not finished
+	if err := s.Finish(t.Context(), c, "Works.", ResultGood); err != nil {
+		t.Fatal(err)
+	}
+	endTurn(t, s, c)
+	end(log, time.Now().Add(-time.Hour), false, nil)
+	end(LogRead{Path: r.LogPath, From: 1, Offset: 5}, since, false, ErrLogMoved)
+	if got, err := s.LastSession(t.Context(), id); err != nil || got == "" {
+		t.Errorf("session = %q, %v, want the one of the run", got, err)
+	}
+	end(log, since, true, nil)
+	if got := lastMessage(t, s).Body; got != "Bye." {
+		t.Errorf("last entry = %q, want the end of the log", got)
+	}
+	if got, err := s.LastSession(t.Context(), id); err != nil || got != "" {
+		t.Errorf("session = %q, %v, want none to use again", got, err)
 	}
 }

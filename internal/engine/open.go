@@ -64,10 +64,14 @@ func (e *Engine) starting(ctx context.Context, run store.Run, sessions []agterm.
 	if e.now().Sub(s.since) >= startTimeout {
 		return unlessLaunched(e.Store.EndStart(ctx, run, reasonNotStarted))
 	}
-	if run.TaskID == 0 || run.Claude.PID != 0 || s.launched { // the router's pane is not opened here
+	if run.Claude.PID != 0 || s.launched {
 		return nil
 	}
-	err := unlessLaunched(e.open(ctx, &run, sessions))
+	open := e.open
+	if run.TaskID == 0 {
+		open = e.openRouter
+	}
+	err := unlessLaunched(open(ctx, &run, sessions))
 	if err == nil {
 		return nil
 	}
@@ -133,8 +137,33 @@ func (e *Engine) open(ctx context.Context, run *store.Run, sessions []agterm.Ses
 			return err
 		}
 	}
+	return e.launchIn(ctx, run, session.ID, left, func(runID string) string {
+		return launch.TaskLine(e.Binary, e.Hub.Name, task.ID, runID)
+	})
+}
+
+// openRouter launches the router in the left pane of the hub's session, instead of what runs there: a
+// program that ignores input, or after /clear the Claude of an ended run. Without that session it does
+// nothing.
+func (e *Engine) openRouter(ctx context.Context, run *store.Run, sessions []agterm.Session) error {
+	id, err := e.Store.LastSession(ctx, 0)
+	if err != nil {
+		return err
+	}
+	session, _ := findSession(sessions, id)
+	pane := paneOf(session, leftPane)
+	if pane == "" {
+		return nil
+	}
+	return e.launchIn(ctx, run, session.ID, pane, func(runID string) string {
+		return launch.RouterLine(e.Binary, e.Hub.Name, runID)
+	})
+}
+
+// launchIn restarts a pane with the launch line of the run, which gets a new id.
+func (e *Engine) launchIn(ctx context.Context, run *store.Run, sessionID, pane string, line func(runID string) string) error {
 	// before the restart: launch refuses a pane that is not saved
-	if err := e.Store.SetRunSession(ctx, run.ID, session.ID, left); err != nil {
+	if err := e.Store.SetRunSession(ctx, run.ID, sessionID, pane); err != nil {
 		return err
 	}
 	id, err := e.Store.RenewRun(ctx, run.ID)
@@ -144,7 +173,7 @@ func (e *Engine) open(ctx context.Context, run *store.Run, sessions []agterm.Ses
 	s := e.starts[run.ID]
 	delete(e.starts, run.ID)
 	e.starts[id], run.ID = s, id
-	if err := e.window.Restart(ctx, session.ID, left, launch.TaskLine(e.Binary, e.Hub.Name, task.ID, run.ID)); err != nil {
+	if err := e.window.Restart(ctx, sessionID, pane, line(run.ID)); err != nil {
 		return err
 	}
 	s.launched = true

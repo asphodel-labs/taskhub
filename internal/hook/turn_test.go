@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/asphodel-labs/taskhub/internal/claudelog"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
@@ -152,7 +153,7 @@ func TestLateTurnEvents(t *testing.T) {
 	s := newSession(t)
 	id := s.userText("do it")
 	s.returned()
-	s.must(s.store.EndRun(t.Context(), s.caller.RunID, "", store.LogRead{}))
+	s.must(claudelog.End(t.Context(), s.store, store.Run{ID: s.caller.RunID}, ""))
 	s.quiet("prompt", s.input("user_prompt_submit.json", "prompt", "do it"))
 	s.quiet("stop", s.input("stop.json"))
 	s.quiet("interrupt", s.input("interrupt.json"))
@@ -168,8 +169,8 @@ func TestStop(t *testing.T) {
 	}{
 		{"stop", "stop.json", "Ran `touch one.txt`.", 0},
 		{"stop", "stop_background.json", "Both subagents are running", 2},
-		{"stop", "stop_failure.json", "There's an issue with the selected model", 0},
-		{"interrupt", "interrupt.json", "", 0},
+		{"stop", "stop_failure.json", "There's an issue with the selected model", store.BackgroundUnknown},
+		{"interrupt", "interrupt.json", "", store.BackgroundUnknown},
 	} {
 		t.Run(tt.fixture, func(t *testing.T) {
 			s := newSession(t)
@@ -183,6 +184,12 @@ func TestStop(t *testing.T) {
 		})
 	}
 	s := newSession(t)
+	s.busy()
+	s.quiet("stop", strings.Replace(s.input("stop.json"), `"session_crons":[]`, `"session_crons":[{"id":"c1"}]`, 1))
+	if got := s.run().Background; got != 1 {
+		t.Errorf("background with scheduled work = %d, want 1", got)
+	}
+	s = newSession(t)
 	s.busy()
 	s.quiet("stop", s.input("stop.json", "hook_event_name", "SubagentStop", "agent_id", "a1"))
 	if got := s.run(); got.Turn != store.TurnBusy || got.LastWords != "" {

@@ -39,7 +39,7 @@ const (
 	DeliveryOpen      DeliveryState = "open"
 	DeliveryDelivered DeliveryState = "delivered"
 	DeliveryUncertain DeliveryState = "uncertain"
-	DeliveryClosed    DeliveryState = "closed" // replaced by Resend, or never sent
+	DeliveryClosed    DeliveryState = "closed" // replaced by Resend, never sent, or no longer of use
 )
 
 var (
@@ -328,7 +328,8 @@ func firstMessage(ctx context.Context, tx *sql.Tx, run Run) (Message, error) {
 // waitsForRun selects the messages that wait for a run, by the recipient and the run's task.
 const waitsForRun = `recipient = ?1 AND (?1 = 'router' OR task_id = ?2) AND (state = 'queued' OR state = 'uncertain' AND resend = 1)`
 
-// nextMessage returns the run's uncertain message after Resend, otherwise the oldest that waits.
+// nextMessage returns the run's uncertain message after Resend, otherwise the oldest that waits. A note of
+// the hub to a task goes last: without a live waiter it would hold up the user's texts.
 func nextMessage(ctx context.Context, tx *sql.Tx, run Run) (Message, error) {
 	d, err := unresolvedOf(ctx, tx, run.ID)
 	if err != nil {
@@ -336,17 +337,23 @@ func nextMessage(ctx context.Context, tx *sql.Tx, run Run) (Message, error) {
 	}
 	if d.ID != 0 {
 		m, err := getMessage(ctx, tx, d.MessageID)
-		if err == nil && !m.Resend {
-			err = ErrUnresolved
+		if err != nil || m.Resend {
+			return m, err
 		}
-		return m, err
+		retired, err := retireNotice(ctx, tx, d, m)
+		if err != nil {
+			return Message{}, err
+		}
+		if !retired {
+			return Message{}, ErrUnresolved
+		}
 	}
 	recipient := ToTask
 	if run.TaskID == 0 {
 		recipient = ToRouter
 	}
 	var id int64
-	err = tx.QueryRowContext(ctx, `SELECT id FROM messages WHERE `+waitsForRun+` ORDER BY id LIMIT 1`, recipient, run.TaskID).Scan(&id)
+	err = tx.QueryRowContext(ctx, `SELECT id FROM messages WHERE `+waitsForRun+` ORDER BY recipient = 'task' AND author = 'system', id LIMIT 1`, recipient, run.TaskID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Message{}, ErrNoMessage
 	}
@@ -354,6 +361,23 @@ func nextMessage(ctx context.Context, tx *sql.Tx, run Run) (Message, error) {
 		return Message{}, fmt.Errorf("find first message: %w", err)
 	}
 	return getMessage(ctx, tx, id)
+}
+
+// retireNotice gives up an uncertain notice to the router whose stop is over. Whether it has arrived does not
+// matter any more, and the user could not send it again.
+func retireNotice(ctx context.Context, tx *sql.Tx, d Delivery, m Message) (bool, error) {
+	if d.State != DeliveryUncertain || m.Recipient != ToRouter || m.Author != AuthorSystem {
+		return false, nil
+	}
+	reason, err := staleNotice(ctx, tx, m.ID)
+	if err != nil || reason == "" {
+		return false, err
+	}
+	if err := setDelivery(ctx, tx, d, DeliveryClosed, MessageUnsent); err != nil {
+		return false, err
+	}
+	_, err = change(ctx, tx, "save reason", `UPDATE messages SET reason = ? WHERE id = ?`, reason, m.ID)
+	return err == nil, err
 }
 
 // pasteRun returns the run if its pane can take a paste now, as far as the database knows.

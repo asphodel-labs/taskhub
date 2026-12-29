@@ -1,0 +1,166 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+)
+
+// noLastWords is the text of the question about a stop without last words.
+const noLastWords = "The agent stopped without a word. What should it do?"
+
+// HandleSilence deals with the last stop of a task's agent, if silentRun finds one. It queues the text
+// that notice returns for the router, once for each stop. If the router has not settled the stop within
+// wait, it shows the agent's last words to the user as a question.
+func (s *Store) HandleSilence(ctx context.Context, taskID int64, now time.Time, wait time.Duration, notice func(Task, Run) string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		run, err := silentRun(ctx, tx, taskID, now.UnixMilli())
+		if errors.Is(err, ErrNotSilent) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if run.AskedTurn != run.TurnNo {
+			task, err := getTask(ctx, tx, taskID)
+			if err != nil {
+				return err
+			}
+			id, err := addMessage(ctx, tx, Message{Recipient: ToRouter, Author: AuthorSystem, Kind: KindNote,
+				Body: notice(task, run), State: MessageQueued})
+			if err != nil {
+				return err
+			}
+			_, err = change(ctx, tx, "save notice", `UPDATE runs SET asked_turn = turn_no, notice_id = ? WHERE id = ?`, id, run.ID)
+			return err
+		}
+		asked, err := getMessage(ctx, tx, run.NoticeID)
+		if err != nil || now.UnixMilli()-asked.CreatedAt < wait.Milliseconds() {
+			return err
+		}
+		if _, err := change(ctx, tx, "settle turn", `UPDATE runs SET settled_turn = turn_no WHERE id = ?`, run.ID); err != nil {
+			return err
+		}
+		author, words := AuthorAgent, run.LastWords
+		if strings.TrimSpace(words) == "" {
+			author, words = AuthorSystem, noLastWords
+		}
+		_, err = addQuestion(ctx, tx, run, author, Question{Source: SourceSilence, Text: words})
+		return err
+	})
+}
+
+// staleNotice says why a notice to the router may no longer be sent, or "" if its stop still waits for
+// a decision.
+func staleNotice(ctx context.Context, tx *sql.Tx, messageID int64) (string, error) {
+	var taskID int64
+	err := tx.QueryRowContext(ctx, `SELECT task_id FROM runs WHERE notice_id = ?`, messageID).Scan(&taskID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return reasonStopOver, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("find the stop of message %d: %w", messageID, err)
+	}
+	// the time of background work was over when the notice was written
+	run, err := silentRun(ctx, tx, taskID, math.MaxInt64)
+	if errors.Is(err, ErrNotSilent) || err == nil && (run.NoticeID != messageID || run.AskedTurn != run.TurnNo) {
+		return reasonStopOver, nil
+	}
+	return "", err
+}
+
+// SetAutopilot switches autopilot on or off for a task, or for the whole hub if taskID is 0. A countdown
+// ends at once if both are off then: after the next switch the user has the whole time again.
+func (s *Store) SetAutopilot(ctx context.Context, taskID int64, on bool) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if taskID == 0 {
+			value := "0"
+			if on {
+				value = "1"
+			}
+			if err := setMeta(ctx, tx, metaAutopilot, value); err != nil {
+				return err
+			}
+		} else if n, err := change(ctx, tx, "switch autopilot", `UPDATE tasks SET autopilot = ? WHERE id = ?`, on, taskID); err != nil {
+			return err
+		} else if n == 0 {
+			return fmt.Errorf("task %d: %w", taskID, ErrNotFound)
+		}
+		_, err := change(ctx, tx, "stop countdowns", `UPDATE questions SET auto_at = NULL WHERE auto_at IS NOT NULL AND state = 'open'
+			AND NOT EXISTS (SELECT 1 FROM tasks WHERE tasks.id = questions.task_id AND autopilot = 1)
+			AND NOT EXISTS (SELECT 1 FROM meta WHERE key = ? AND value = '1')`, metaAutopilot)
+		return err
+	})
+}
+
+// RunAutopilot starts, stops or ends the countdown of a task's open question. At its end it gives the
+// recommended answer. Only a need with a recommended answer that nobody holds counts down, and only
+// while no offer waits for the user's click: that offer has the user's own answer to the question.
+func (s *Store) RunAutopilot(ctx context.Context, taskID int64, now time.Time, countdown time.Duration) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		var id, autoAt int64
+		var recommended int
+		var on bool
+		var data string
+		err := tx.QueryRowContext(ctx, `SELECT q.id, coalesce(q.auto_at, 0), q.recommended, q.options,
+				q.held = 0 AND (tasks.autopilot = 1 OR (SELECT value FROM meta WHERE key = ?) = '1')
+				AND NOT EXISTS (SELECT 1 FROM offers WHERE question_id = q.id AND state = 'open')
+			FROM questions AS q JOIN tasks ON tasks.id = q.task_id
+			WHERE q.task_id = ? AND q.source = 'need' AND q.state = 'open' AND q.recommended IS NOT NULL`,
+			metaAutopilot, taskID).Scan(&id, &autoAt, &recommended, &data, &on)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("find the question for autopilot: %w", err)
+		}
+		switch {
+		case !on && autoAt != 0:
+			_, err = change(ctx, tx, "stop countdown", `UPDATE questions SET auto_at = NULL WHERE id = ?`, id)
+		case on && autoAt == 0:
+			_, err = change(ctx, tx, "start countdown", `UPDATE questions SET auto_at = ? WHERE id = ?`, now.Add(countdown).UnixMilli(), id)
+		case on && now.UnixMilli() >= autoAt:
+			var options []string
+			if err := json.Unmarshal([]byte(data), &options); err != nil {
+				return fmt.Errorf("read options of question %d: %w", id, err)
+			}
+			return answer(ctx, tx, id, AuthorAutopilot, options[recommended])
+		}
+		return err
+	})
+}
+
+// ResetCountdowns makes RunAutopilot start each countdown again.
+func (s *Store) ResetCountdowns(ctx context.Context) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		_, err := change(ctx, tx, "reset countdowns", `UPDATE questions SET auto_at = NULL WHERE auto_at IS NOT NULL AND state = 'open'`)
+		return err
+	})
+}
+
+// MayClose says whether nothing in the database speaks against closing the session of a task's run: the
+// agent has called "finish" and ended its turn after that, not later than idleSince, nothing is known to run
+// in the background or could be running unnoticed, and no question, offer or text of the task is open.
+func (s *Store) MayClose(ctx context.Context, runID string, idleSince time.Time) (bool, error) {
+	return mayClose(ctx, s.db, runID, idleSince)
+}
+
+func mayClose(ctx context.Context, q querier, runID string, idleSince time.Time) (may bool, err error) {
+	err = q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM runs JOIN tasks ON tasks.id = runs.task_id
+		WHERE runs.id = ? AND runs.state = 'active' AND tasks.state = 'done' AND tasks.reported = 1
+		AND runs.turn = 'idle' AND runs.turn_ended_at BETWEEN tasks.finished_at AND ? AND runs.background = 0
+		AND NOT EXISTS (SELECT 1 FROM questions WHERE task_id = tasks.id AND state = 'open')
+		AND NOT EXISTS (SELECT 1 FROM offers WHERE task_id = tasks.id AND state = 'open')
+		AND NOT EXISTS (SELECT 1 FROM messages WHERE task_id = tasks.id AND recipient = 'task'
+			AND state NOT IN ('shown', 'delivered', 'unsent'))
+		AND NOT EXISTS (SELECT 1 FROM deliveries WHERE run_id = runs.id AND state IN ('open', 'uncertain')))`, runID, idleSince.UnixMilli()).Scan(&may)
+	if err != nil {
+		return false, fmt.Errorf("check whether run %s is finished: %w", runID, err)
+	}
+	return may, nil
+}

@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/asphodel-labs/taskhub/internal/claudelog"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
@@ -171,7 +172,7 @@ func TestWaitLeavesUserText(t *testing.T) {
 		s.wantStillWaiting(done)
 		s.wantState(id, store.MessageQueued)
 		s.wantState(later, store.MessageQueued)
-		s.must(s.store.EndRun(t.Context(), s.caller.RunID, "", store.LogRead{}))
+		s.must(claudelog.End(t.Context(), s.store, store.Run{ID: s.caller.RunID}, ""))
 		s.wantQuietEnd(done)
 	}
 }

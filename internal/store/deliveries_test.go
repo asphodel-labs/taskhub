@@ -531,7 +531,7 @@ func finishedResend(t *testing.T, s *Store) (Caller, Delivery) {
 }
 
 func TestResendKeepsResultUntilClaim(t *testing.T) {
-	proof := func(d Delivery) LogRead { return LogRead{HookTexts: []string{d.Text}} }
+	proof := func(d Delivery) LogRead { return LogRead{Path: "/log", HookTexts: []string{d.Text}} }
 	for _, tt := range []struct {
 		name string
 		then func(*testing.T, *Store, Caller, Delivery) error
@@ -551,7 +551,7 @@ func TestResendKeepsResultUntilClaim(t *testing.T) {
 			return s.EndRun(t.Context(), c.RunID, "", proof(d))
 		}, TaskDone, MessageDelivered},
 		{"end of the run", func(t *testing.T, s *Store, c Caller, _ Delivery) error {
-			return s.EndRun(t.Context(), c.RunID, "", LogRead{})
+			return s.EndRun(t.Context(), c.RunID, "", unread(t, s, c.RunID))
 		}, TaskNew, MessageUncertain},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

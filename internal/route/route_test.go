@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/asphodel-labs/taskhub/internal/claudelog"
 	"github.com/asphodel-labs/taskhub/internal/config"
 	"github.com/asphodel-labs/taskhub/internal/prompts"
 	"github.com/asphodel-labs/taskhub/internal/report"
@@ -181,7 +182,7 @@ func (s session) lastStop() string {
 
 func (s session) end() {
 	s.Helper()
-	s.must(s.store.EndRun(s.Context(), s.env.RunID, "", store.LogRead{}))
+	s.must(claudelog.End(s.Context(), s.store, store.Run{ID: s.env.RunID}, ""))
 }
 
 func (s session) message(number string) store.Message {

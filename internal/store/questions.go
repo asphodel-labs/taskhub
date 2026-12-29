@@ -42,6 +42,9 @@ const (
 	reasonFinished    = "The task was finished or moved before this was sent."
 	reasonAnswered    = "The question was already answered."
 	reasonNewQuestion = "The agent asked another question before this was sent."
+	reasonNewTurn     = "The agent started to work on something else before this was sent."
+	reasonExpired     = "What this was meant for is over."
+	reasonStopOver    = "The stop of the agent no longer waits for a decision."
 	noteAlreadyRun    = "It was already allowed in the terminal."
 )
 
@@ -50,8 +53,8 @@ var (
 	ErrQuestionClosed = errors.New("the question is no longer open")
 	// ErrOption means that a permission question has no such option.
 	ErrOption = errors.New("not an option of this question")
-	// ErrNotForAutopilot means that only the user may answer: nothing is recommended, or the user
-	// holds the question.
+	// ErrNotForAutopilot means that only the user may answer: the question is not a need, nothing is
+	// recommended, or the user holds the question.
 	ErrNotForAutopilot = errors.New("autopilot may not answer this question")
 	// ErrNotSent means that an agent answered a request of the router that it has not received.
 	ErrNotSent = errors.New("this question was not sent to you yet, check its number")
@@ -71,7 +74,8 @@ type Question struct {
 	State       QuestionState
 	Answer      string
 	AnsweredBy  Author
-	Held        bool // autopilot must not answer
+	Held        bool  // autopilot must not answer
+	AutoAt      int64 // when autopilot answers, 0 while it does not count down
 	OpenedAt    int64
 	ResolvedAt  int64 // 0 while it is open
 	Permission
@@ -128,9 +132,9 @@ func addQuestion(ctx context.Context, tx *sql.Tx, run Run, author Author, q Ques
 		}
 	}
 	err = tx.QueryRowContext(ctx, `INSERT INTO questions
-		(task_id, run_id, source, text, options, recommended, opened_at, hook_pid, hook_started, agent_id, prompt_id, tool, input)
-		VALUES (?, ?, ?, ?, ?, ?, ?, nullif(?, 0), nullif(?, 0), ?, ?, ?, ?) RETURNING id`,
-		run.TaskID, run.ID, q.Source, q.Text, string(options), q.Recommended, nowMS(),
+		(task_id, run_id, turn_no, source, text, options, recommended, opened_at, hook_pid, hook_started, agent_id, prompt_id, tool, input)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, nullif(?, 0), nullif(?, 0), ?, ?, ?, ?) RETURNING id`,
+		run.TaskID, run.ID, run.TurnNo, q.Source, q.Text, string(options), q.Recommended, nowMS(),
 		q.Hook.PID, q.Hook.StartedAt, q.AgentID, q.PromptID, q.Tool, q.Input).Scan(&id)
 	if err != nil {
 		return 0, fmt.Errorf("save question: %w", err)
@@ -157,6 +161,29 @@ func closeUserQuestion(ctx context.Context, tx *sql.Tx, taskID int64) error {
 	return err
 }
 
+// endSilence handles the start of the turn after a silent stop. run is as it was before. The question about
+// the stop closes, its offers expire, and an answer or an offer's text that is not proven to have arrived may
+// not be sent any more: it would answer other words of the agent.
+func endSilence(ctx context.Context, tx *sql.Tx, run Run) error {
+	const ofStop = ` IN (SELECT id FROM questions WHERE run_id = ?2 AND turn_no = ?3 AND source = 'silence')`
+	if _, err := change(ctx, tx, "close silence question", `UPDATE questions SET state = 'closed', resolved_at = ?1
+		WHERE state = 'open' AND id`+ofStop, nowMS(), run.ID, run.TurnNo); err != nil {
+		return err
+	}
+	if _, err := change(ctx, tx, "expire offers", `UPDATE offers SET state = ?1
+		WHERE state = 'open' AND question_id`+ofStop, "expired", run.ID, run.TurnNo); err != nil {
+		return err
+	}
+	_, err := change(ctx, tx, "stop answers", expireTexts+` AND (question_id`+ofStop+`
+		OR offer_id IN (SELECT id FROM offers WHERE question_id`+ofStop+`))`, reasonNewTurn, run.ID, run.TurnNo)
+	return err
+}
+
+// expireTexts stops answers and texts of offers that are not proven to have arrived. ?1 is the reason.
+const expireTexts = `UPDATE messages SET expired = 1, resend = 0,
+	reason = iif(state = 'queued', ?1, reason), state = iif(state = 'queued', 'unsent', state)
+	WHERE recipient = 'task' AND idle_only = 1 AND state IN ('queued', 'sending', 'uncertain')`
+
 // Question returns a question by its number.
 func (s *Store) Question(ctx context.Context, id int64) (Question, error) {
 	return getQuestion(ctx, s.db, id)
@@ -167,40 +194,42 @@ func (s *Store) Question(ctx context.Context, id int64) (Question, error) {
 // hook reads it from the question.
 // Every other one waits as a message for the agent.
 func (s *Store) Answer(ctx context.Context, questionID int64, by Author, text string) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
-		q, err := getQuestion(ctx, tx, questionID)
-		if errors.Is(err, ErrNotFound) || err == nil && (q.State != QuestionOpen || q.Source == SourceRouter) {
-			return fmt.Errorf("question %d: %w", questionID, ErrQuestionClosed)
-		}
-		if err != nil {
-			return err
-		}
-		if by == AuthorAutopilot && (q.Recommended == nil || q.Held) {
-			return fmt.Errorf("question %d: %w", questionID, ErrNotForAutopilot)
-		}
-		m := Message{TaskID: q.TaskID, Recipient: ToTask, Author: by, Kind: KindAnswer, QuestionID: q.ID,
-			IdleOnly: true, State: MessageQueued}
-		isOption := slices.Contains(q.Options, text)
-		if q.Source == SourcePermission {
-			if !isOption {
-				return fmt.Errorf("question %d: %w: %q", questionID, ErrOption, text)
-			}
-			m.IdleOnly, m.State = false, MessageShown
-		} else {
-			if isOption {
-				text = strings.TrimSuffix(text, RecommendedMark)
-			}
-			if text, err = CleanText(text); err != nil {
-				return err
-			}
-		}
-		m.Body = text
-		if err := saveAnswer(ctx, tx, q.ID, by, text); err != nil {
-			return err
-		}
-		_, err = addMessage(ctx, tx, m)
+	return s.write(ctx, func(tx *sql.Tx) error { return answer(ctx, tx, questionID, by, text) })
+}
+
+func answer(ctx context.Context, tx *sql.Tx, questionID int64, by Author, text string) error {
+	q, err := getQuestion(ctx, tx, questionID)
+	if errors.Is(err, ErrNotFound) || err == nil && (q.State != QuestionOpen || q.Source == SourceRouter) {
+		return fmt.Errorf("question %d: %w", questionID, ErrQuestionClosed)
+	}
+	if err != nil {
 		return err
-	})
+	}
+	if by == AuthorAutopilot && (q.Source != SourceNeed || q.Recommended == nil || q.Held) {
+		return fmt.Errorf("question %d: %w", questionID, ErrNotForAutopilot)
+	}
+	m := Message{TaskID: q.TaskID, Recipient: ToTask, Author: by, Kind: KindAnswer, QuestionID: q.ID,
+		IdleOnly: true, State: MessageQueued}
+	isOption := slices.Contains(q.Options, text)
+	if q.Source == SourcePermission {
+		if !isOption {
+			return fmt.Errorf("question %d: %w: %q", questionID, ErrOption, text)
+		}
+		m.IdleOnly, m.State = false, MessageShown
+	} else {
+		if isOption {
+			text = strings.TrimSuffix(text, RecommendedMark)
+		}
+		if text, err = CleanText(text); err != nil {
+			return err
+		}
+	}
+	m.Body = text
+	if err := saveAnswer(ctx, tx, q.ID, by, text); err != nil {
+		return err
+	}
+	_, err = addMessage(ctx, tx, m)
+	return err
 }
 
 // saveAnswer answers a question, and expires the offers that would answer it again. It changes
@@ -405,12 +434,16 @@ func newestQuestion(ctx context.Context, tx *sql.Tx, taskID int64) (id int64, er
 	return id, nil
 }
 
-// stale says why an answer, a text from an offer or a request of the router may no longer be sent:
+// stale says why an answer, a text from an offer, a request of the router or a notice about a stop may
+// no longer be sent. A notice was meant for a stop that nobody has judged yet. For the others:
 // it was meant for one run and one question, and an answer or approval only for the work before a
 // result. It returns "" for every other text.
 func stale(ctx context.Context, tx *sql.Tx, m Message) (string, error) {
 	if m.Expired {
-		return reasonFinished, nil
+		return reasonExpired, nil
+	}
+	if m.Recipient == ToRouter && m.Author == AuthorSystem {
+		return staleNotice(ctx, tx, m.ID)
 	}
 	if m.Recipient != ToTask || m.QuestionID == 0 && m.OfferID == 0 {
 		return "", nil
@@ -448,10 +481,10 @@ func getQuestion(ctx context.Context, q querier, id int64) (Question, error) {
 	var a Question
 	var options string
 	err := q.QueryRowContext(ctx, `SELECT id, task_id, run_id, source, text, options, recommended, state, answer, answered_by,
-		held, opened_at, coalesce(resolved_at, 0), coalesce(hook_pid, 0), coalesce(hook_started, 0), agent_id, prompt_id, tool, input
+		held, coalesce(auto_at, 0), opened_at, coalesce(resolved_at, 0), coalesce(hook_pid, 0), coalesce(hook_started, 0), agent_id, prompt_id, tool, input
 		FROM questions WHERE id = ?`, id).
 		Scan(&a.ID, &a.TaskID, &a.RunID, &a.Source, &a.Text, &options, &a.Recommended, &a.State, &a.Answer, &a.AnsweredBy,
-			&a.Held, &a.OpenedAt, &a.ResolvedAt, &a.Hook.PID, &a.Hook.StartedAt, &a.AgentID, &a.PromptID, &a.Tool, &a.Input)
+			&a.Held, &a.AutoAt, &a.OpenedAt, &a.ResolvedAt, &a.Hook.PID, &a.Hook.StartedAt, &a.AgentID, &a.PromptID, &a.Tool, &a.Input)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Question{}, fmt.Errorf("question %d: %w", id, ErrNotFound)
 	}

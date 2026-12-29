@@ -14,6 +14,9 @@ type Work struct {
 	// RouterWaits says that a text for the router waits, is being sent, has no confirmed author yet, or
 	// was given to its run by a hook without proof so far.
 	RouterWaits bool
+	// NeedsUser says that a task has an open question to the user, an open offer or an unread result.
+	NeedsUser bool
+	OpenTasks bool // at least one task is new, opening or running
 }
 
 // Work returns what there is to do.
@@ -44,9 +47,13 @@ func (s *Store) Work(ctx context.Context) (w Work, err error) {
 		err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM messages
 			WHERE recipient = 'router' AND (state IN ('queued', 'sending', 'checking') OR resend = 1))
 			OR EXISTS (SELECT 1 FROM runs JOIN deliveries AS d ON d.run_id = runs.id WHERE runs.task_id IS NULL
-				AND runs.state <> 'ended' AND d.state IN ('open', 'uncertain') AND d.way IN ('wake', 'tool'))`).Scan(&w.RouterWaits)
+				AND runs.state <> 'ended' AND d.state IN ('open', 'uncertain') AND d.way IN ('wake', 'tool')),
+			EXISTS (SELECT 1 FROM questions WHERE source <> 'router' AND state = 'open')
+			OR EXISTS (SELECT 1 FROM offers WHERE state = 'open') OR EXISTS (SELECT 1 FROM tasks WHERE unread = 1),
+			EXISTS (SELECT 1 FROM tasks WHERE state IN ('new', 'opening', 'running'))`).
+			Scan(&w.RouterWaits, &w.NeedsUser, &w.OpenTasks)
 		if err != nil {
-			return fmt.Errorf("find texts for the router: %w", err)
+			return fmt.Errorf("read what waits: %w", err)
 		}
 		return nil
 	})

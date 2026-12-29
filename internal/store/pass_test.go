@@ -37,6 +37,9 @@ func recordLogOf(t *testing.T, s *Store, runID string, log LogRead) {
 // startTurn gives each prompt the id p1, as Claude does for prompts typed during a turn.
 func TestAuthorOfPrompt(t *testing.T) {
 	byUser := func(id, text string) LogPrompt { return LogPrompt{ID: id, Text: text, Shown: text, ByUser: true} }
+	command := func(text string) LogPrompt {
+		return LogPrompt{ID: "p1", Text: text, Shown: text, ByUser: true, Command: true}
+	}
 	wake := LogPrompt{ID: "p1", Text: "wake"}
 	for _, tt := range []struct {
 		name    string
@@ -48,7 +51,11 @@ func TestAuthorOfPrompt(t *testing.T) {
 		{"looks like a wake", []string{"<task-notification> x"}, []LogPrompt{byUser("p1", "<task-notification> x")}, []string{"shown <task-notification> x"}},
 		{"wake", []string{"wake"}, []LogPrompt{wake}, nil},
 		{"not in the log yet", []string{"a"}, []LogPrompt{byUser("p2", "a")}, []string{"checking a"}},
-		{"command, other white space", []string{"/x\na"}, []LogPrompt{byUser("p1", "/x a")}, []string{"shown /x\na"}},
+		{"command, other white space", []string{"/x\na b"}, []LogPrompt{command("/x a b")}, []string{"shown /x\na b"}},
+		{"command without arguments", []string{"/x "}, []LogPrompt{command("/x")}, []string{"shown /x "}},
+		{"command, other arguments", []string{"/x a\nb"}, []LogPrompt{command("/x a b")}, []string{"checking /x a\nb"}},
+		{"another command", []string{"/xa"}, []LogPrompt{command("/x a")}, []string{"checking /xa"}},
+		{"other white space", []string{"a\nb"}, []LogPrompt{byUser("p1", "a b")}, []string{"checking a\nb"}},
 		{"tags removed", []string{"a<tag>"}, []LogPrompt{{ID: "p1", Text: "a<tag>", Shown: "a", ByUser: true}}, []string{"shown a"}},
 		{"one line, one prompt", []string{"a", "a"}, []LogPrompt{byUser("", "a")}, []string{"shown a", "checking a"}},
 		{"typed during a wake", []string{"wake", "b"}, []LogPrompt{wake, byUser("", "b")}, []string{"shown b"}},
@@ -91,19 +98,40 @@ func TestRecordLogSavesLinesOnce(t *testing.T) {
 
 // The hub's own prompt is not stored as checking, but its line has the id of the prompts queued after it.
 func TestProgramQueuesDuringHubPrompt(t *testing.T) {
+	for _, text := range []string{"of a program", "do\nit", "do it"} {
+		s := newStore(t)
+		id := newTask(t, s)
+		c := activeRun(t, s, id)
+		queue(t, s, id, "do it")
+		pasted(t, s, c.RunID)
+		if m := startTurn(t, s, c, "do it"); m == nil {
+			t.Fatal("the paste is not confirmed")
+		}
+		startTurn(t, s, c, text)
+		recordLogOf(t, s, c.RunID, LogRead{Offset: 9, Prompts: []LogPrompt{
+			{ID: "p1", Text: "do it", Shown: "do it", ByUser: true}, {Text: text, Shown: text}}})
+		if got := bodies(t, s, c.RunID); !slices.Equal(got, []string{"delivered do it"}) {
+			t.Errorf("program wrote %q: messages = %q, want only the hub's", text, got)
+		}
+	}
+}
+
+// The user sends the text of the hub just before Return, and a program queues it too.
+func TestSameTextOfThreeAuthors(t *testing.T) {
 	s := newStore(t)
 	id := newTask(t, s)
 	c := activeRun(t, s, id)
 	queue(t, s, id, "do it")
 	pasted(t, s, c.RunID)
-	if m := startTurn(t, s, c, "do it"); m == nil {
-		t.Fatal("the paste is not confirmed")
+	for i := range 3 {
+		if m := startTurn(t, s, c, "do it"); (m != nil) != (i == 0) {
+			t.Fatalf("prompt %d confirms %+v, want only the first to confirm the paste", i, m)
+		}
 	}
-	startTurn(t, s, c, "of a program")
-	recordLogOf(t, s, c.RunID, LogRead{Offset: 9, Prompts: []LogPrompt{
-		{ID: "p1", Text: "do it", Shown: "do it", ByUser: true}, {Text: "of a program", Shown: "of a program"}}})
-	if got := bodies(t, s, c.RunID); !slices.Equal(got, []string{"delivered do it"}) {
-		t.Errorf("messages = %q, want only the hub's", got)
+	recordLogOf(t, s, c.RunID, LogRead{Offset: 9, Prompts: []LogPrompt{{ID: "p1", Text: "do it", Shown: "do it", ByUser: true},
+		{Text: "do it", Shown: "do it", ByUser: true}, {Text: "do it", Shown: "do it"}}})
+	if got := bodies(t, s, c.RunID); !slices.Equal(got, []string{"delivered do it", "shown do it"}) {
+		t.Errorf("messages = %q, want the hub's and one of the user", got)
 	}
 }
 
@@ -112,8 +140,14 @@ func TestEndRunAsSecondReader(t *testing.T) {
 	s := newStore(t)
 	c := activeRun(t, s, newTask(t, s))
 	recordLogOf(t, s, c.RunID, LogRead{Offset: 5, Words: []string{"one"}})
-	if err := s.EndRun(t.Context(), c.RunID, "", LogRead{Offset: 7, Words: []string{"one", "two"}}); !errors.Is(err, ErrLogMoved) {
-		t.Errorf("end: %v, want ErrLogMoved", err)
+	for name, log := range map[string]LogRead{
+		"old offset":            {Path: "/log", Offset: 7, Words: []string{"one", "two"}},
+		"old offset, no lines":  {Path: "/log"},
+		"before the log's path": {From: 5, Offset: 5},
+	} {
+		if err := s.EndRun(t.Context(), c.RunID, "", log); !errors.Is(err, ErrLogMoved) {
+			t.Errorf("%s: %v, want ErrLogMoved", name, err)
+		}
 	}
 	if got := run(t, s, c.RunID); got.State != RunActive || got.LogOffset != 5 {
 		t.Errorf("run = %+v, want no change", got)

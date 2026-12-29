@@ -195,7 +195,7 @@ func TestNoReturn(t *testing.T) {
 		{"another program", func(w *world, _ store.Run) { w.groups = "7 8\n" }},
 		{"turn started", func(w *world, run store.Run) { w.prompt(run, "typed") }},
 		{"turn started and ended", func(w *world, run store.Run) { w.prompt(run, "do it"); w.stop(run) }},
-		{"run ended", func(w *world, run store.Run) { w.must(w.store.EndRun(w.t.Context(), run.ID, "", store.LogRead{})) }},
+		{"run ended", func(w *world, run store.Run) { w.endRun(run) }},
 		{"paste reported a failure", func(w *world, _ store.Run) { w.after = func(string) error { return errors.New("no answer") } }},
 		{"unreadable screen", func(w *world, _ store.Run) {
 			w.before = func(string) error { return errors.New("no answer") }

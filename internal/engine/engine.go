@@ -78,6 +78,10 @@ type Engine struct {
 	starts map[string]*start // by run, only of runs that have not started yet
 	// occupied are the runs whose input line was not empty at the last look.
 	occupied map[string]occupied
+
+	routerStarts []time.Time // the last ones that this engine made
+	routerFailed bool        // the user knows that the router is not started for a while
+	status       string      // of the hub's session, as set last
 }
 
 // start is what this engine knows about the start of a run. After a restart of the server it begins again.
@@ -133,13 +137,14 @@ func (e *Engine) report(ctx context.Context, err error) bool {
 
 // Settle decides about the texts that an earlier server had sent: those with proof are delivered, all
 // others are uncertain. It never continues an attempt. A log that cannot be read is only reported: it
-// proves nothing, and must not keep the engine from the other runs.
+// proves nothing, and must not keep the engine from the other runs. Countdowns of autopilot start again:
+// without a server the user could not take over.
 func (e *Engine) Settle(ctx context.Context) error {
 	work, err := e.Store.Work(ctx)
 	if err != nil {
 		return err
 	}
-	var errs []error
+	errs := []error{e.Store.ResetCountdowns(ctx)}
 	for _, run := range work.Runs {
 		log, err := claudelog.Read(run)
 		if err != nil {
@@ -157,7 +162,15 @@ func (e *Engine) Pass(ctx context.Context) error {
 		return err
 	}
 	e.forget(work.Runs)
-	if idle(work) {
+	hubSession, err := e.Store.LastSession(ctx, 0)
+	if err != nil {
+		return err
+	}
+	startRouter, err := e.routerDue(ctx, work, hubSession)
+	if err != nil {
+		return err
+	}
+	if idle(work) && !startRouter && (hubSession == "" || e.status == hubStatus(work)) {
 		return nil
 	}
 	// after the runs: a session that is saved in work and missing here is gone
@@ -176,15 +189,27 @@ func (e *Engine) Pass(ctx context.Context) error {
 		}
 		work.Runs = append(work.Runs, run)
 	}
+	if startRouter {
+		run, started, err := e.startRouter(ctx, hubSession, sessions)
+		if err != nil {
+			errs = append(errs, err)
+		} else if started {
+			work.Runs = append(work.Runs, run)
+		}
+	}
 	for _, run := range work.Runs {
-		if err := e.follow(ctx, run, sessions); err != nil && !errors.Is(err, store.ErrRunNotActive) { // a hook has ended the run
+		err := e.follow(ctx, run, sessions)
+		if err == nil {
+			err = e.closeFinished(ctx, run, tree)
+		}
+		if err != nil && !errors.Is(err, store.ErrRunNotActive) { // a hook has ended the run
 			errs = append(errs, fmt.Errorf("run %s of task %d: %w", run.ID, run.TaskID, err))
 		}
 	}
-	return errors.Join(errs...)
+	return errors.Join(append(errs, e.showStatus(ctx, work, hubSession, sessions))...)
 }
 
-// idle says that there is nothing to do: only a router that runs and has nothing to read.
+// idle says that no run and no text needs anything: only a router that runs and has nothing to read.
 func idle(w store.Work) bool {
 	if len(w.New) > 0 || w.RouterWaits {
 		return false

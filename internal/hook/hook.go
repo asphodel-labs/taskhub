@@ -46,7 +46,8 @@ type input struct {
 	Prompt         string `json:"prompt"`
 
 	LastWords   string            `json:"last_assistant_message"`
-	Background  []json.RawMessage `json:"background_tasks"`
+	Background  []json.RawMessage `json:"background_tasks"` // nil if the event does not say
+	Crons       []json.RawMessage `json:"session_crons"`    // scheduled work, which ends with the session
 	Tool        string            `json:"tool_name"`
 	ToolInput   json.RawMessage   `json:"tool_input"`
 	Suggestions []json.RawMessage `json:"permission_suggestions"`

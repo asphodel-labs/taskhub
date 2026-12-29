@@ -496,3 +496,82 @@ func TestUnknownPromptIsChecked(t *testing.T) {
 		}
 	}
 }
+
+// What the user answered to the agent's last words must not reach a later moment of its work.
+func TestSilenceAnswerAndNextTurn(t *testing.T) {
+	kinds := map[string]func(*testing.T, *Store, int64) int64{
+		"answer": func(t *testing.T, s *Store, question int64) int64 {
+			if err := s.Answer(t.Context(), question, AuthorUser, "push it"); err != nil {
+				t.Fatal(err)
+			}
+			return lastMessage(t, s).ID
+		},
+		"offer": func(t *testing.T, s *Store, _ int64) int64 { return offerSent(t, s) },
+	}
+	for name, send := range kinds {
+		setup := func(t *testing.T) (*Store, Caller, int64) {
+			s := newStore(t)
+			c := activeRun(t, s, newTask(t, s))
+			startTurn(t, s, c, "typed")
+			endTurn(t, s, c)
+			return s, c, send(t, s, ask(t, s, c, Question{Source: SourceSilence, Text: "Push it?"}))
+		}
+		t.Run(name+" starts the turn", func(t *testing.T) {
+			s, c, msg := setup(t)
+			d := pasted(t, s, c.RunID)
+			startTurn(t, s, c, "push it")
+			wantState(t, s, msg, MessageDelivered)
+			if got := delivery(t, s, d.ID).State; got != DeliveryDelivered || message(t, s, msg).Expired {
+				t.Errorf("delivery = %s, want delivered", got)
+			}
+		})
+		t.Run(name+" waits", func(t *testing.T) {
+			s, c, msg := setup(t)
+			startTurn(t, s, c, "draft")
+			if got := message(t, s, msg); got.State != MessageUnsent || got.Reason != reasonNewTurn {
+				t.Errorf("message = %+v, want unsent with the reason", got)
+			}
+		})
+		t.Run(name+" is behind Return", func(t *testing.T) {
+			s, c, msg := setup(t)
+			d := pasted(t, s, c.RunID)
+			startTurn(t, s, c, "draft")
+			markUncertain(t, s, d.ID)
+			if err := s.Resend(t.Context(), msg, d.ID); !errors.Is(err, ErrStale) {
+				t.Errorf("Resend: %v, want ErrStale", err)
+			}
+			startTurn(t, s, c, "push it") // it was in Claude's queue
+			wantState(t, s, msg, MessageDelivered)
+		})
+		t.Run(name+" waits after Resend", func(t *testing.T) {
+			s, c, msg := setup(t)
+			d := paste(t, s, c.RunID)
+			markUncertain(t, s, d.ID)
+			resend(t, s, d)
+			startTurn(t, s, c, "draft")
+			endTurn(t, s, c)
+			if err := claimBy(t, s, c, WayPaste); !errors.Is(err, ErrUnresolved) {
+				t.Errorf("claim: %v, want ErrUnresolved", err)
+			}
+			if got := message(t, s, msg); got.State != MessageUncertain || got.Resend {
+				t.Errorf("message = %+v, want uncertain without the mark", got)
+			}
+		})
+	}
+	t.Run("other texts stay", func(t *testing.T) {
+		s := newStore(t)
+		c := activeRun(t, s, newTask(t, s))
+		startTurn(t, s, c, "typed")
+		endTurn(t, s, c)
+		ask(t, s, c, Question{Source: SourceSilence, Text: "Push it?"})
+		text := queue(t, s, 1, "text")
+		startTurn(t, s, c, "draft")
+		later := offerSent(t, s) // made for this turn, not for the last words before it
+		answer := answered(t, s, c, "yes")
+		endTurn(t, s, c)
+		startTurn(t, s, c, "draft")
+		for _, id := range []int64{text, later, answer} {
+			wantState(t, s, id, MessageQueued)
+		}
+	})
+}

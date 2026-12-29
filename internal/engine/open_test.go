@@ -36,8 +36,8 @@ func TestOpenNewProject(t *testing.T) {
 	}
 	w.pass()
 	want := []*session{
-		{ID: "s1", Name: "api", Cwd: w.project, Surfaces: []pane{{"p1", "left"}}},
-		{ID: "s2", Name: fmt.Sprintf("-Fix it #%d", id), Cwd: w.project, Parent: "s1", Surfaces: []pane{{"p2", "left"}}},
+		{ID: "s1", Name: "api", Cwd: w.project, Surfaces: []pane{{ID: "p1", Kind: "left"}}},
+		{ID: "s2", Name: fmt.Sprintf("-Fix it #%d", id), Cwd: w.project, Parent: "s1", Surfaces: []pane{{ID: "p2", Kind: "left"}}},
 	}
 	if !reflect.DeepEqual(w.sessions, want) {
 		t.Errorf("sessions = %+v %+v", w.sessions[0], w.sessions[1])
@@ -58,7 +58,7 @@ func TestOpenNewProject(t *testing.T) {
 
 func TestOpenInExistingProject(t *testing.T) {
 	w := newWorld(t, "")
-	left := []pane{{"p", "left"}}
+	left := []pane{{ID: "p", Kind: "left"}}
 	w.sessions = []*session{
 		{ID: "remote", Name: "api", Cwd: w.project, RemoteHost: "mac", Surfaces: left},
 		{ID: "other", Name: "web", Cwd: w.other, Surfaces: left},
@@ -83,8 +83,8 @@ func TestOpenAgain(t *testing.T) {
 	remote := *w.sessions[1]
 	remote.ID, remote.RemoteHost = "remote", "mac"
 	foreign, same := *w.sessions[1], *w.sessions[1]
-	foreign.ID, foreign.Parent, foreign.Surfaces = "foreign", "web", []pane{{"foreign", "left"}}
-	same.ID, same.Surfaces = "same", []pane{{"same", "left"}}
+	foreign.ID, foreign.Parent, foreign.Surfaces = "foreign", "web", []pane{{ID: "foreign", Kind: "left"}}
+	same.ID, same.Surfaces = "same", []pane{{ID: "same", Kind: "left"}}
 	w.sessions = append([]*session{&remote, &foreign, &same}, w.sessions...)
 	w.calls = nil
 	w.pass()
@@ -100,10 +100,10 @@ func TestNameIsTaken(t *testing.T) {
 	id := w.newTask("Fix it")
 	name := fmt.Sprintf("Fix it #%d", id)
 	w.sessions = []*session{
-		{ID: "web", Name: "web", Cwd: w.other, Surfaces: []pane{{"web", "left"}}},
-		{ID: "foreign", Name: name, Cwd: w.other, Parent: "web", Surfaces: []pane{{"foreign", "left"}}},
-		{ID: "api", Name: "api", Cwd: w.project, Surfaces: []pane{{"api", "left"}}},
-		{ID: "same", Name: name, Cwd: w.project, Parent: "api", Surfaces: []pane{{"same", "left"}}},
+		{ID: "web", Name: "web", Cwd: w.other, Surfaces: []pane{{ID: "web", Kind: "left"}}},
+		{ID: "foreign", Name: name, Cwd: w.other, Parent: "web", Surfaces: []pane{{ID: "foreign", Kind: "left"}}},
+		{ID: "api", Name: "api", Cwd: w.project, Surfaces: []pane{{ID: "api", Kind: "left"}}},
+		{ID: "same", Name: name, Cwd: w.project, Parent: "api", Surfaces: []pane{{ID: "same", Kind: "left"}}},
 	}
 	w.pass()
 	w.wantCalls("session new", "session split", "s5-right: exec env 'codex'", "p5: "+w.launchLine(id))

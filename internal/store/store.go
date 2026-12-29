@@ -18,12 +18,13 @@ import (
 // schemaVersion is the version of schema.sql.
 const schemaVersion = 1
 
-// Keys of the meta table. schema.sql adds "revision" and the hub-wide "autopilot".
+// Keys of the meta table. schema.sql adds "revision" and the hub-wide autopilot, "0" or "1".
 const (
-	metaHub     = "hub"
-	metaVersion = "schema_version"
-	metaRoot    = "root"
-	metaWindow  = "window_id"
+	metaAutopilot = "autopilot"
+	metaHub       = "hub"
+	metaVersion   = "schema_version"
+	metaRoot      = "root"
+	metaWindow    = "window_id"
 )
 
 const (

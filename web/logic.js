@@ -394,6 +394,24 @@ export function buttons(task) {
   return { open: session, stop: busy, restart: task.state === 'lost' && state === 'ended', close: session && state !== 'starting', ask };
 }
 
+/** Returns the entry of a menu that a key moves to, or -1. at is the entry with the focus, or -1. */
+export function menuMove(key, at, count) {
+  switch (key) {
+    case 'ArrowDown':
+      return (at + 1) % count;
+    case 'ArrowUp':
+      return at <= 0 ? count - 1 : at - 1;
+    case 'Home':
+      return 0;
+    case 'End':
+      return count - 1;
+  }
+  return -1;
+}
+
+/** Returns where a menu begins on one axis, so that all of it is in the window: at the pointer if there is room. */
+export const menuStart = (pointer, size, room) => Math.max(0, Math.min(pointer, room - size));
+
 /** Says when the agent has last told something, or 0. */
 export const reportedAt = (messages) => messages.findLast(({ author, recipient }) => author === 'agent' && recipient === 'user')?.at ?? 0;
 

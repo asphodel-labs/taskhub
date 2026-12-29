@@ -315,7 +315,7 @@ function go(name, id = 0) {
 function arrive() {
   toEnd();
   const from = document.activeElement;
-  if (!from?.closest('input, textarea')) {
+  if (!from?.closest('input, textarea, #menu')) {
     const target = logic.keyTarget(shown.task.questions, 0);
     const option = target && $('side').querySelector(`[data-question="${target.id}"][role=radio][tabindex="0"]`);
     if (option) {
@@ -370,10 +370,11 @@ const actions = {
     await post(`/api/pulls/${pull}/fix`, { what });
     say(`Sent to the agent of #${task}.`);
   },
+  file: ({ path, line }) => post('/api/files/open', { path, line: Number(line) }),
   open: ({ task }) => post(`/api/tasks/${task}/open`),
   stop: async ({ task, run, turnNo }) => {
     await post(`/api/tasks/${task}/stop`, { run, turn_no: Number(turnNo) });
-    say('The main agent was interrupted. A second agent, if there is one, keeps running.');
+    say(`The main agent of #${task} was interrupted. A second agent, if there is one, keeps running.`);
   },
   restart: ({ task, ...data }) => post(`/api/tasks/${task}/restart`, seen(data)),
   close: async ({ task, ask, ...data }) => {
@@ -459,7 +460,7 @@ const actions = {
 
 /** Does what a click asks for. The same click counts again only when the hub has answered and the page shows it. */
 async function act(data) {
-  const key = data.do === 'reply' ? `reply${data.question}` : JSON.stringify([data.do, data.task, data.id, data.offer, data.question, data.pull, data.what]);
+  const key = data.do === 'reply' ? `reply${data.question}` : JSON.stringify([data.do, data.task, data.id, data.offer, data.question, data.pull, data.what, data.path, data.line]);
   if (running.has(key)) {
     return;
   }
@@ -498,6 +499,67 @@ document.addEventListener('click', (event) => {
   }
   act({ ...node.dataset });
 });
+
+// --- the menu of a row ---
+
+const menu = $('menu');
+let beforeMenu = null; // what had the focus
+
+function hideMenu() {
+  if (!menu.hidden) {
+    if (menu.contains(document.activeElement)) {
+      beforeMenu?.focus({ preventScroll: true });
+    }
+    menu.hidden = true;
+  }
+}
+
+$('tasks').addEventListener('contextmenu', (event) => {
+  const row = event.target.closest('.row');
+  if (!row || closed || event.target.closest('a') || !getSelection().isCollapsed) {
+    return; // the menu of the browser can copy a link or a selected text
+  }
+  const task = state.tasks.find(({ id }) => id === Number(row.dataset.task));
+  const items = task ? view.menuItems(task, state.autopilot) : [];
+  if (items.length === 0) {
+    return;
+  }
+  event.preventDefault();
+  hideMenu();
+  beforeMenu = document.activeElement;
+  menu.replaceChildren(...items);
+  menu.setAttribute('aria-label', `Task ${task.id}`);
+  menu.hidden = false;
+  menu.style.left = `${logic.menuStart(event.clientX, menu.offsetWidth, innerWidth)}px`;
+  menu.style.top = `${logic.menuStart(event.clientY, menu.offsetHeight, innerHeight)}px`;
+  menu.focus({ preventScroll: true });
+});
+
+// The click then goes on to act. The focus must be back before that: the question before Close returns it.
+menu.addEventListener('click', hideMenu);
+
+menu.addEventListener('keydown', (event) => {
+  event.stopPropagation(); // the other keys of the page are for what is behind the menu
+  if (event.key === 'Escape' || event.key === 'Tab') {
+    event.preventDefault();
+    hideMenu();
+    return;
+  }
+  const items = [...menu.children];
+  const to = logic.menuMove(event.key, items.indexOf(document.activeElement), items.length);
+  if (to >= 0) {
+    event.preventDefault();
+    items[to].focus();
+  }
+});
+
+document.addEventListener('pointerdown', (event) => {
+  if (!menu.contains(event.target)) {
+    hideMenu();
+  }
+}, true);
+window.addEventListener('blur', hideMenu);
+window.addEventListener('resize', hideMenu);
 
 // --- the options of a question ---
 

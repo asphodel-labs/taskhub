@@ -162,6 +162,8 @@ a { color: color-mix(in srgb, var(--blue) 80%, var(--fg)); }
 #side .chat > .user { margin: 4px -10px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--blue) 15%, var(--bg)); }
 
 .link { padding: 0; border: 0; border-radius: 3px; background: none !important; color: inherit; font: inherit; text-align: left; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.file { display: inline; padding: 0; border: 0; border-radius: 3px; background: none !important; color: color-mix(in srgb, var(--blue) 80%, var(--fg)); font: inherit; text-align: left; white-space: normal; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.file:hover { text-decoration: underline; text-underline-offset: 3px; }
 .link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .row { cursor: pointer; }
 .row:hover { background: var(--raised); }
@@ -260,6 +262,12 @@ h3.asks { display: flex; align-items: center; gap: 7px; font-size: 13px; font-we
 .send { flex-wrap: wrap; }
 .reply { background: var(--yellow); color: #1b1200; font-weight: 650; }
 .reply:hover:not(:disabled) { background: color-mix(in srgb, var(--yellow) 85%, var(--fg)); }
+
+#menu { position: fixed; z-index: 2; display: grid; min-width: 190px; padding: 5px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); box-shadow: 0 6px 22px rgb(0 0 0 / .3); }
+#menu:focus { outline: none; }
+#menu button { display: flex; align-items: center; gap: 9px; background: none; text-align: left; }
+#menu button:not(:has(.icon)) { padding-left: 36px; }
+#menu button:is(:hover, :focus) { outline: none; background: var(--raised); }
 
 dialog { margin: auto; padding: 20px 22px; max-width: min(92vw, 1100px); border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--fg); }
 dialog::backdrop { background: rgb(0 0 0 / .45); }

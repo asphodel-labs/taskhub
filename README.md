@@ -163,6 +163,12 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 - The hub shows a copy from the moment of the question. The file must be text in UTF-8 of at most 512 KB.
 - The agents are told to use this instead of webrev or revdiff. If one opens such a page itself, you see it only in its session: click Open session.
 
+**Read a file.** If an agent or the router names a file in backticks or in a link, and the file exists, its name is a link. A click opens the file in an agterm panel over the page, at the line if the name has one, as in `src/list.go:42`.
+
+- Only files inside the hub's root open. A relative name starts in the folder of the task's project, and in Chat in the root. The agents are told to give the full path for a file in a worktree; if one does not, you see the file of the project folder, which can differ.
+- Markdown is shown rendered, from its start. Pictures and PDFs open too. agterm decides by the name which other files it shows: not HTML, SVG or `go.mod`, for example. The page then says "Agterm cannot show this file".
+- Close the open file before you open another one.
+
 **Chat** has what you wrote to the hub, and the router's answers. Ask there about your tasks.
 
 **Autopilot**, for one task or for all, gives the recommended answer after 10 seconds, unless you take over or write to the agent, on the page or in its terminal. If you write before the agent has the answer of autopilot, that answer is withdrawn and the question is open again. It does not answer permission requests or questions without a recommended answer. The agents are told to ask for push, merge and publishing without one.
@@ -175,6 +181,8 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 - The number of open review comments counts the first 100 threads.
 
 **Buttons of a task.** Open session shows its terminal, Stop interrupts the agent, Close session ends it, and Start again continues a task whose session was closed: the new agent gets your waiting text or, if there is none, a note of the hub to read the conversation of the task and go on. A finished task closes its session by itself if you never opened it and it has no second agent.
+
+A right-click on a task in the list shows the same buttons in a menu, without opening the task. A task without buttons, such as a finished one whose session is closed, has no such menu.
 
 **A second agent** does not report to the hub. Open the session to answer its questions.
 

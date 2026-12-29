@@ -1,4 +1,4 @@
--- Added in version 5. What the agent asks about certain lines of a document. An answer is a note with the number of the question.
+-- Added in version 6. What the agent asks about certain lines of a document. An answer is a note with the number of the question.
 CREATE TABLE document_questions (
     question_id INTEGER NOT NULL REFERENCES documents (question_id),
     number      INTEGER NOT NULL, -- from 1, in the order of the command

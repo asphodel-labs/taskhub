@@ -87,6 +87,7 @@ type questionJSON struct {
 	Notes       int          `json:"notes"`    // the number of saved notes on it
 	Asked       int          `json:"asked"`    // the number of questions in it
 	Replied     int          `json:"replied"`  // how many of these have a saved answer
+	Second      bool         `json:"second"`   // the second agent asks it on its screen
 }
 
 type documentJSON struct {
@@ -252,7 +253,7 @@ func (s *Server) taskJSON(c store.TaskCard) (taskJSON, error) {
 func (s *Server) questionJSON(q store.Question, project string) (questionJSON, error) {
 	text, err := toHTML(q.Text, s.folder(project))
 	out := questionJSON{ID: q.ID, Source: q.Source, Text: q.Text, HTML: text, Options: q.Options, Recommended: q.Recommended,
-		AutoAt: q.AutoAt, Held: q.Held, OpenedAt: q.OpenedAt, Document: q.DocumentName, Notes: q.Notes, Asked: q.Asked, Replied: q.Replied}
+		AutoAt: q.AutoAt, Held: q.Held, OpenedAt: q.OpenedAt, Document: q.DocumentName, Notes: q.Notes, Asked: q.Asked, Replied: q.Replied, Second: q.Pane != ""}
 	if q.Held {
 		out.AutoAt = 0 // the engine ends the countdown in its next pass
 	}

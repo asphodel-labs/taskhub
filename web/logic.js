@@ -45,7 +45,7 @@ function need(task, now) {
   if (question) {
     const text = plain(question.text);
     const left = countdown(question, now);
-    return { label: question.source === 'permission' ? 'Needs your permission' : question.document ? 'Needs your review' : 'Needs your answer', text: left ? `${left} · ${text}` : text };
+    return { label: question.source === 'permission' && !question.second ? 'Needs your permission' : question.document ? 'Needs your review' : 'Needs your answer', text: left ? `${left} · ${text}` : text };
   }
   if (task.offers.length > 0) {
     return { label: 'Needs your approval', text: plain(task.offers[0].text) };
@@ -225,10 +225,10 @@ export function option(question, index) {
   return what ? { text: what, recommended, scope: where === 'this session' ? 'until this session ends' : 'saved for this repository' } : { text, recommended, scope: '' };
 }
 
-/** Splits a permission request into its first line and what Claude wants to do, or returns null for a text in
- * markdown. Markdown would change characters of a command. */
+/** Splits a permission request, or a question of the second agent, into its first line and the rest, or returns null for
+ * a text in markdown. Markdown would change characters of a command. */
 export function request(text) {
-  if (!text.startsWith('Claude wants to ')) {
+  if (!text.startsWith('Claude wants to ') && !text.startsWith('The second agent asks:\n')) {
     return null;
   }
   const end = text.indexOf('\n');

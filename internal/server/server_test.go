@@ -39,6 +39,7 @@ type hub struct {
 	calls  []string // of agtermctl, with what it read from stdin
 	fails  string   // what agtermctl answers instead of ok
 	lost   error    // why agtermctl gives no answer
+	screen string   // what a pane shows
 	during func()   // happens while agtermctl works
 	failed []string // what the server has reported
 }
@@ -86,6 +87,11 @@ func (h *hub) Run(_ context.Context, stdin, _ string, args ...string) (string, s
 	}
 	if h.fails != "" {
 		return `{"ok":false,"error":"` + h.fails + `"}`, "", 1, nil
+	}
+	if h.screen != "" && args[1] == "text" {
+		data, err := json.Marshal(map[string]any{"ok": true, "result": map[string]string{"text": h.screen}})
+		h.must(err)
+		return string(data), "", 0, nil
 	}
 	return `{"ok":true,"result":{}}`, "", 0, nil
 }
@@ -997,6 +1003,54 @@ func TestStop(t *testing.T) {
 	h.post(409, "/api/tasks/2/stop", `{"run":"%s","turn_no":2}`, c.RunID)
 	h.post(409, "/api/tasks/1/stop", `{"run":"x","turn_no":2}`)
 	h.post(404, "/api/tasks/99/stop", `{"run":"x","turn_no":2}`)
+}
+
+func TestAnswerOfSecondAgent(t *testing.T) {
+	h := newHub(t, "work")
+	c := h.active(h.newTask())
+	ask := func(words string) {
+		t.Helper()
+		h.screen = "────────\n Run " + words + "?\n ❯ 1. Yes\n   2. No\n\n esc to cancel"
+		h.must(h.store.SetDialog(t.Context(), c.RunID, &store.Question{Text: store.SecondAsks + "Run " + words + "?", Options: []string{"Yes", "No"}, Pane: "right"}, time.Now()))
+	}
+	keys := func() (keys []string) {
+		for _, call := range h.calls {
+			if strings.HasPrefix(call, "session type") {
+				keys = append(keys, call)
+			}
+		}
+		h.calls = nil
+		return keys
+	}
+	ask("ls")
+	if q := h.state().Tasks[0].Questions; len(q) != 1 || !q[0].Second {
+		t.Errorf("questions = %+v", q)
+	}
+	h.post(400, "/api/questions/1/answer", `{"text":"Maybe"}`)
+	if got := keys(); len(got) != 0 {
+		t.Errorf("keys = %q for an answer that does not exist", got)
+	}
+	h.post(204, "/api/questions/1/answer", `{"text":"No"}`)
+	h.post(409, "/api/questions/1/answer", `{"text":"No"}`)
+	if got, want := keys(), []string{"session type --stdin --pane-id right --target session-1 --window W --json2"}; !slices.Equal(got, want) {
+		t.Errorf("keys = %q, want %q", got, want)
+	}
+
+	ask("rm")
+	h.screen = strings.Replace(h.screen, "Run rm", "Run rm -r", 1)
+	h.wakes = 0
+	h.post(409, "/api/questions/2/answer", `{"text":"Yes"}`)
+	if got := keys(); len(got) != 0 || h.wakes != 1 {
+		t.Errorf("keys = %q, wakes = %d for a dialog that has changed", got, h.wakes)
+	}
+	if q, err := h.store.Question(t.Context(), 2); err != nil || q.State != store.QuestionOpen {
+		t.Errorf("question = %+v, %v, want it open until the engine has looked", q, err)
+	}
+	h.fails = "broken"
+	h.post(502, "/api/questions/2/answer", `{"text":"Yes"}`)
+	if q, err := h.store.Question(t.Context(), 2); err != nil || q.State != store.QuestionOpen {
+		t.Errorf("question = %+v, %v, want it open after a screen that could not be read", q, err)
+	}
 }
 
 func TestRestart(t *testing.T) {

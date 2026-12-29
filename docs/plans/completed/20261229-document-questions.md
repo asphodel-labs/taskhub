@@ -56,7 +56,7 @@ Notes on docs/plan.md:
 - **An answer is saved as a note with the number of its question.** So saving, two open pages, a lost connection, a restart, `held` and unsent notes work as they do for notes, without a second mechanism. The text is the picked answer without its mark, or the user's own words.
 - **Autopilot answers only if every question has a recommended answer.** It then sends all of them. `review` refuses a recommended answer for the whole document if a question at a place has none, and says which one. This keeps the rule that a question without a recommended answer waits for the user.
 - **The card stands below the last block that starts at or before the last line of the range.** So a range that ends in an empty line or at the end of a code block also has a place.
-- **The database gets a new table and version.** It is version 5 today. Other running tasks may also add a version; the one that is merged later takes the next number.
+- **The database gets a new table and version.** It is version 6; version 5 is the dialogs of a second agent.
 
 ```sql
 CREATE TABLE document_questions (

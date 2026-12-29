@@ -93,6 +93,8 @@ type Question struct {
 	DocumentName   string
 	Notes          int
 	Asked, Replied int
+	// Pane is where the second agent asks this on its screen, empty for every other question. SetDialog saves it.
+	Pane string
 }
 
 // Permission is the part of a question that only a permission request has.
@@ -373,10 +375,10 @@ func (s *Store) EndSubagent(ctx context.Context, c Caller, agentID string) error
 }
 
 // closePermissions closes the permission requests of one agent of a run. agentID is empty for the
-// main agent.
+// main agent. Those of a second agent stay.
 func closePermissions(ctx context.Context, tx *sql.Tx, runID, agentID string) error {
 	_, err := change(ctx, tx, "close permission questions", `UPDATE questions SET state = 'closed', resolved_at = ?
-		WHERE run_id = ? AND source = 'permission' AND agent_id = ? AND state = 'open'`, nowMS(), runID, agentID)
+		WHERE run_id = ? AND source = 'permission' AND agent_id = ? AND state = 'open'`+notDialog, nowMS(), runID, agentID)
 	return err
 }
 
@@ -551,11 +553,11 @@ func getQuestion(ctx context.Context, q querier, id int64) (Question, error) {
 		held, coalesce(auto_at, 0), opened_at, coalesce(resolved_at, 0), coalesce(hook_pid, 0), coalesce(hook_started, 0), agent_id, prompt_id, tool, input,
 		coalesce(name, ''), (SELECT count(*) FROM json_each(notes) WHERE value ->> 'question' IS NULL),
 		(SELECT count(*) FROM document_questions WHERE document_questions.question_id = questions.id),
-		(SELECT count(*) FROM json_each(notes) WHERE value ->> 'question' IS NOT NULL)
-		FROM questions LEFT JOIN documents ON question_id = id WHERE id = ?`, id).
+		(SELECT count(*) FROM json_each(notes) WHERE value ->> 'question' IS NOT NULL), coalesce(pane_id, '')
+		FROM questions LEFT JOIN documents ON documents.question_id = id LEFT JOIN dialogs ON dialogs.question_id = id WHERE id = ?`, id).
 		Scan(&a.ID, &a.TaskID, &a.RunID, &a.Source, &a.Text, &options, &a.Recommended, &a.State, &a.Answer, &a.AnsweredBy,
 			&a.Held, &a.AutoAt, &a.OpenedAt, &a.ResolvedAt, &a.Hook.PID, &a.Hook.StartedAt, &a.AgentID, &a.PromptID, &a.Tool, &a.Input,
-			&a.DocumentName, &a.Notes, &a.Asked, &a.Replied)
+			&a.DocumentName, &a.Notes, &a.Asked, &a.Replied, &a.Pane)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Question{}, fmt.Errorf("question %d: %w", id, ErrNotFound)
 	}

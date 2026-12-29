@@ -383,6 +383,27 @@ Agents started in **auto mode** on this machine, where the classifier decides mo
 - In each of the first three runs one command was refused at first: an `answer` whose text in single quotes had several lines, in the first two runs also double quotes. The model repeated it in one line, and that passed. The texts were not kept. Several lines and double quotes pass, a later line with `#` does not: see "Acceptance". In the last run too one `answer` with a list of several lines was refused, and a second one passed.
 - **Found later:** Claude Code asks for a command with several lines if the path of `taskhub` has quotes without need: see "Quotes around the path" under "Acceptance". Whether this caused the refusals here is not known, because the texts were not kept.
 
+## Dialogs of a second agent
+
+Run on 2026-12-29 with agterm 0.49.1, Codex 0.180.0 and Claude Code 2.1.358 (Haiku 5.5) in the right pane, 40 columns wide. Codex had no model credits, so a small local program stood in for its model and asked for the tool calls. The dialogs and the keys were those of the real Codex.
+
+| Dialog | On the screen | Digit |
+|---|---|---|
+| Codex: command, edit, no credits | `› 1. …`, numbered. Each line is filled with spaces up to the width of the pane, and the first one is empty | Answers at once: 1 and 3, 1, 2 |
+| Codex: trust a folder | The same | Not pressed: Codex saves the answer |
+| Codex: command of 40 lines | `[… 127 lines]`, and the third option, No, is not on the screen | Not offered |
+| Codex: `request_user_input_async` | Nothing was seen within 30 s | None |
+| Claude Code: `AskUserQuestion`, a tip | `❯ 1. …` below a rule `────` | Answers at once: 2, 2 |
+| Claude Code: Bash permission | The same | Not pressed |
+| Claude Code: question with several answers | `❯ 1. [ ] …`, `space to toggle` | Not offered |
+| Claude Code: trust a folder | `❯ No, exit`, no numbers | Not offered |
+| Claude Code: command of 40 lines | The rule is not on the screen, and `↑ 67 more lines` is | Not offered |
+
+- The last lines of every dialog have `esc` with `cancel` or `back`. While the agents work, they have `esc to interrupt`.
+- With the real engine, server, agterm and Codex, the question was in the hub 1.6 s after the start of the engine. The answer "Yes, proceed" ran the command, and nothing was asked again within 9 s.
+- The dialog of Codex about an edit names only the file. The changed lines are above it on the screen, so the hub does not have them.
+- **Cost:** one `agtermctl session text` every 3 s for each task with a second agent. Its CPU time was not measured.
+
 ## CPU time of one pass
 
 Measured on 2026-12-29 with 10 open tasks: 40 passes of the real engine, `getrusage` for the process and for its ended commands, a temporary database, empty logs. `tree` was a real `agtermctl tree` of a window in use, and `ps` was real. For the two reads of a screen `agtermctl window list` ran instead. The CPU time inside agterm is not included. The rows marked "now" were measured later that day in the same way, with 42 passes, 1.5 s apart by the engine's clock.
@@ -582,6 +603,7 @@ Coverage of `internal/` without `internal/demo`, by all tests, also with the doc
 - `internal/hook/testdata/*.json`: real hook inputs. `claude_log.jsonl`: Claude log lines for a typed prompt that starts with a literal tag, an answer, a long paste, a prompt typed while Claude works, a wake, `additionalContext` deliveries and an interrupt.
 - `internal/agterm/testdata/*.json`: replies of `tree`, `window list`, `session new` and `session restart`.
 - `internal/agterm/testdata/screen_*.txt`: screens after a paste, in both renderers, and `screen_fullscreen_hidden_*`, `_history` and `_long_title_empty` from the narrow pane. Only the folder in the header was replaced.
+- `internal/agterm/testdata/dialog_*.txt`: the dialogs from "Dialogs of a second agent". Names of folders and the user were replaced by others of the same length.
 - Ids, home folder and temporary paths were replaced. Nothing else was changed, except that sessions of other checks were left out of `tree.json`, and windows other than the probe's were left out of `window_list.json`, apart from one closed window that was renamed.
 
 ### Files from a conversation: pass

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -36,6 +37,8 @@ type InboxItem struct {
 	Reason      InboxReason
 	Title       string // others wrote it
 	Author      string // empty if the account was deleted
+	Bot         bool   // the author
+	Labels      []string
 	ProjectPath string
 	UpdatedAt   int64
 	TaskID      int64 // that the user started for it, 0 if there is none
@@ -44,8 +47,9 @@ type InboxItem struct {
 // Inbox is what the last check of GitHub found.
 type Inbox struct {
 	Items     []InboxItem
-	Error     string // why the last check failed; the items are then those of the one before
-	CheckedAt int64  // 0 before the first check
+	Colors    map[string]int // of the labels, by their name in lower case
+	Error     string         // why the last check failed; the items are then those of the one before
+	CheckedAt int64          // 0 before the first check
 }
 
 // SaveInbox replaces the items of the inbox. One that is still there keeps its task, and stays hidden if nothing has
@@ -63,12 +67,20 @@ func (s *Store) SaveInbox(ctx context.Context, items []InboxItem, failure string
 		for _, url := range old {
 			gone[url] = true
 		}
+		if err := addLabelColors(ctx, tx, items); err != nil {
+			return err
+		}
 		for _, i := range items {
 			delete(gone, i.URL)
-			if _, err := change(ctx, tx, "save item", `INSERT INTO inbox (url, kind, reason, title, author, project_path, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+			labels, err := json.Marshal(i.Labels)
+			if err != nil {
+				return fmt.Errorf("write the labels: %w", err)
+			}
+			if _, err := change(ctx, tx, "save item", `INSERT INTO inbox (url, kind, reason, title, author, project_path, updated_at, bot, labels) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT (url) DO UPDATE SET reason = excluded.reason, title = excluded.title, author = excluded.author, project_path = excluded.project_path,
+				bot = excluded.bot, labels = excluded.labels,
 				hidden = hidden AND updated_at = excluded.updated_at, updated_at = excluded.updated_at`,
-				i.URL, i.Kind, i.Reason, i.Title, i.Author, i.ProjectPath, i.UpdatedAt); err != nil {
+				i.URL, i.Kind, i.Reason, i.Title, i.Author, i.ProjectPath, i.UpdatedAt, i.Bot, string(labels)); err != nil {
 				return err
 			}
 		}
@@ -133,12 +145,15 @@ func inboxOf(ctx context.Context, tx *sql.Tx) (box Inbox, err error) {
 	if box.CheckedAt, err = strconv.ParseInt(checked, 10, 64); err != nil {
 		return box, fmt.Errorf("read %s: %w", metaInboxChecked, err)
 	}
+	if box.Colors, err = labelColors(ctx, tx); err != nil {
+		return box, err
+	}
 	box.Items, err = readInbox(ctx, tx, `hidden = 0 AND url NOT IN (SELECT url FROM pulls)`)
 	return box, err
 }
 
 func readInbox(ctx context.Context, tx *sql.Tx, where string, args ...any) (items []InboxItem, err error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id, url, kind, reason, title, author, project_path, updated_at, coalesce(task_id, 0)
+	rows, err := tx.QueryContext(ctx, `SELECT id, url, kind, reason, title, author, project_path, updated_at, coalesce(task_id, 0), bot, labels
 		FROM inbox WHERE `+where+` ORDER BY updated_at DESC, id`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("read the inbox: %w", err)
@@ -146,8 +161,12 @@ func readInbox(ctx context.Context, tx *sql.Tx, where string, args ...any) (item
 	defer func() { _ = rows.Close() }() // rows.Err has its failure
 	for rows.Next() {
 		var i InboxItem
-		if err := rows.Scan(&i.ID, &i.URL, &i.Kind, &i.Reason, &i.Title, &i.Author, &i.ProjectPath, &i.UpdatedAt, &i.TaskID); err != nil {
+		var labels string
+		if err := rows.Scan(&i.ID, &i.URL, &i.Kind, &i.Reason, &i.Title, &i.Author, &i.ProjectPath, &i.UpdatedAt, &i.TaskID, &i.Bot, &labels); err != nil {
 			return nil, fmt.Errorf("read the inbox: %w", err)
+		}
+		if err := json.Unmarshal([]byte(labels), &i.Labels); err != nil {
+			return nil, fmt.Errorf("read the labels of %s: %w", i.URL, err)
 		}
 		items = append(items, i)
 	}

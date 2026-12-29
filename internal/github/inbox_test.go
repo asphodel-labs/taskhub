@@ -52,17 +52,17 @@ func TestRepositories(t *testing.T) {
 
 func TestInbox(t *testing.T) {
 	node := func(kind, url, repository string) string {
-		return `{"__typename":"` + kind + `","url":"` + url + `","title":"T","updatedAt":"2030-01-02T03:04:05Z","author":{"login":"mira"},"repository":{"nameWithOwner":"` + repository + `"}}`
+		return `{"__typename":"` + kind + `","url":"` + url + `","title":"T","updatedAt":"2030-01-02T03:04:05Z","author":{"__typename":"User","login":"mira"},"repository":{"nameWithOwner":"` + repository + `"}}`
 	}
 	// the same answer serves both requests
-	g := &gh{answer: `{"data":{"viewer":{"login":"me"},"review":{"nodes":[` + node("PullRequest", "u1", "O/R") + `]},
+	g := &gh{answer: `{"data":{"viewer":{"login":"me"},"review":{"nodes":[` + strings.Replace(node("PullRequest", "u1", "O/R"), `"User","login":"mira"}`, `"Bot","login":"renovate"},"labels":{"nodes":[{"name":"Bug"},{"name":"ui"}]}`, 1) + `]},
 		"assigned":{"nodes":[` + node("PullRequest", "u1", "O/R") + `,` + node("Issue", "u2", "o/r") + `,` + node("Issue", "u3", "o/other") + `]},
 		"mentioned":{"nodes":[` + node("Issue", "u2", "o/r") + `]},
-		"discussions":{"nodes":[` + strings.Replace(node("Discussion", "u4", "o/r"), `{"login":"mira"}`, "null", 1) + `]}}}`}
+		"discussions":{"nodes":[` + strings.Replace(node("Discussion", "u4", "o/r"), `{"__typename":"User","login":"mira"}`, "null", 1) + `]}}}`}
 	at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC).UnixMilli()
 	got, err := Client{Runner: g}.Inbox(t.Context(), map[string]string{TokenEnv: "secret"}, map[string]string{"o/r": "/p"})
 	want := []store.InboxItem{
-		{URL: "u1", Kind: store.InboxPull, Reason: store.InboxReview, Title: "T", Author: "mira", ProjectPath: "/p", UpdatedAt: at},
+		{URL: "u1", Kind: store.InboxPull, Reason: store.InboxReview, Title: "T", Author: "renovate", Bot: true, Labels: []string{"Bug", "ui"}, ProjectPath: "/p", UpdatedAt: at},
 		{URL: "u2", Kind: store.InboxIssue, Reason: store.InboxAssigned, Title: "T", Author: "mira", ProjectPath: "/p", UpdatedAt: at},
 		{URL: "u4", Kind: store.InboxDiscussion, Reason: store.InboxMentioned, Title: "T", ProjectPath: "/p", UpdatedAt: at},
 	}

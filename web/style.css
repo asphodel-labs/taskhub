@@ -88,7 +88,8 @@ main > section { display: flex; flex-direction: column; min-width: 0; min-height
 #filters:empty + #tasks { padding-top: 10px; }
 .filter { color: var(--tone, var(--fg)); padding-block: 3px; }
 .filter .count { color: inherit; }
-.filter[aria-pressed=true] { background: var(--raised); border-color: currentColor; }
+select.filter { max-width: 160px; padding: 4px 6px; border: 1px solid transparent; border-radius: 7px; background: var(--card); font: inherit; cursor: pointer; }
+.filter[aria-pressed=true], .filter.chosen { background: var(--raised); border-color: currentColor; }
 .analyzing, .planning { --tone: color-mix(in srgb, var(--magenta) 72%, var(--fg)); }
 .implementing, .working { --tone: color-mix(in srgb, var(--cyan) 72%, var(--fg)); }
 .reviewing, .finalizing, .good, .answer { --tone: color-mix(in srgb, var(--green) 72%, var(--fg)); }
@@ -119,6 +120,27 @@ h3, .text, .title { overflow: hidden; text-overflow: ellipsis; white-space: nowr
 .row .autopilot { color: var(--blue); }
 .chip { flex: none; padding: 0 7px; border-radius: 5px; font-size: 13px; background: color-mix(in srgb, var(--tone, var(--dim)) 20%, transparent); color: var(--tone, var(--fg)); }
 .chip.plain { --tone: var(--dim); }
+.labels { display: flex; flex-wrap: wrap; gap: 5px; }
+/* The colours of labels. store.LabelColors is their number. */
+.labels .chip { background: color-mix(in srgb, var(--label) 45%, transparent); flex: 0 1 auto; max-width: 100%; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.l0 { --label: #008787; }
+.l1 { --label: #0087d7; }
+.l2 { --label: #5f5fff; }
+.l3 { --label: #5f8700; }
+.l4 { --label: #5f87ff; }
+.l5 { --label: #875faf; }
+.l6 { --label: #8787af; }
+.l7 { --label: #af00ff; }
+.l8 { --label: #af5f87; }
+.l9 { --label: #af8700; }
+.l10 { --label: #af875f; }
+.l11 { --label: #d7005f; }
+.l12 { --label: #d700d7; }
+.l13 { --label: #d75f00; }
+.l14 { --label: #d75f5f; }
+.l15 { --label: #d75fd7; }
+.l16 { --label: #ff0000; }
+.l17 { --label: #ff00af; }
 .text { color: var(--dim); font-size: 13.5px; }
 .row.needs { background: var(--need-card); }
 .needs h3 { font-weight: 700; }

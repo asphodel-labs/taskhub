@@ -19,17 +19,21 @@ const inboxQuery = `query($review:String!,$assigned:String!,$mentioned:String!,$
 	`mentioned:search(type:ISSUE,first:100,query:$mentioned){nodes{...item}} ` +
 	`discussions:search(type:DISCUSSION,first:100,query:$discussions){nodes{...item}}} ` +
 	`fragment item on SearchResultItem{__typename ` +
-	`... on PullRequest{url title updatedAt author{login} repository{nameWithOwner}} ` +
-	`... on Issue{url title updatedAt author{login} repository{nameWithOwner}} ` +
-	`... on Discussion{url title updatedAt author{login} repository{nameWithOwner}}}`
+	`... on PullRequest{url title updatedAt author{__typename login} labels(first:20){nodes{name}} repository{nameWithOwner}} ` +
+	`... on Issue{url title updatedAt author{__typename login} labels(first:20){nodes{name}} repository{nameWithOwner}} ` +
+	`... on Discussion{url title updatedAt author{__typename login} labels(first:20){nodes{name}} repository{nameWithOwner}}}`
 
 type found struct {
 	Nodes []struct {
-		Typename   string `json:"__typename"`
-		URL        string
-		Title      string
-		UpdatedAt  time.Time
-		Author     *struct{ Login string } // null if the account was deleted
+		Typename  string `json:"__typename"`
+		URL       string
+		Title     string
+		UpdatedAt time.Time
+		Author    *struct { // null if the account was deleted
+			Typename string `json:"__typename"`
+			Login    string
+		}
+		Labels     struct{ Nodes []struct{ Name string } }
 		Repository struct{ NameWithOwner string }
 	}
 }
@@ -76,7 +80,10 @@ func (c Client) Inbox(ctx context.Context, env, repositories map[string]string) 
 			seen[n.URL] = true
 			item := store.InboxItem{URL: n.URL, Kind: kinds[n.Typename], Reason: search.reason, Title: n.Title, ProjectPath: project, UpdatedAt: n.UpdatedAt.UnixMilli()}
 			if n.Author != nil {
-				item.Author = n.Author.Login
+				item.Author, item.Bot = n.Author.Login, n.Author.Typename == "Bot"
+			}
+			for _, label := range n.Labels.Nodes {
+				item.Labels = append(item.Labels, label.Name)
 			}
 			items = append(items, item)
 		}

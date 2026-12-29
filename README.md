@@ -199,6 +199,8 @@ The agent names its branch with the result, and is told to ask you before that w
 
 - It lists only repositories that are a git remote of a project of this hub. For a fork, add the original repository as a second remote if you want its items too. After a repository was renamed on GitHub, correct the address of the remote.
 - **Start review** and **Start task** start a task in that project with a prepared text. The agent must ask before it pushes, merges or writes on GitHub. A review runs the skill in `review_skill`. Without one, the agent is told to run no tests on your Mac and to read the results of the CI.
+- Each row shows the author, the time of the last change and the labels. A label always has the same color in a hub.
+- The filters show only people or only bots, one author, or one label. An author is a bot if GitHub says so.
 - **Hide** removes an item until something changes in it on GitHub. An item that no longer waits disappears by itself.
 - Pull requests that your tasks created are in the tab PRs instead.
 - The hub asks GitHub as for the pull requests, with the account of `github_user`, and reads the last 100 items for each reason.

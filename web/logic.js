@@ -842,8 +842,20 @@ export const inboxCount = ({ items }) => items.filter(({ task }) => task === 0).
 /** Says whether an item of the inbox has all words of the search. #12 is the number of its task. */
 export function matchesInbox(item, search) {
   const { kind, reason } = inboxLabels(item);
-  const all = [item.title, item.author, item.project, item.url, pullName(item.url), kind, reason].join('\n').toLowerCase();
+  const all = [item.title, item.author, item.project, item.url, pullName(item.url), kind, reason, ...item.labels.map(({ name }) => name)].join('\n').toLowerCase();
   return search.toLowerCase().split(/\s+/).filter(Boolean).every((word) => (/^#\d+$/.test(word) ? word === `#${item.task}` : all.includes(word)));
+}
+
+const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+/** Says whether the filters keep an item of the inbox. by is 'people', 'bots' or empty; an empty author or label means all. */
+export const keepsInbox = (item, { by, author, label }) => (!by || item.bot === (by === 'bots'))
+  && (!author || same(item.author, author)) && (!label || item.labels.some(({ name }) => same(name, label)));
+
+/** Returns the authors and the labels to choose from, each once and by name. One that is chosen stays, also without an item. */
+export function inboxChoices(items, { author, label }) {
+  const once = (names) => [...new Map(names.filter(Boolean).map((name) => [name.toLowerCase(), name])).values()].sort((a, b) => a.localeCompare(b));
+  return { authors: once([author, ...items.map((item) => item.author)]), labels: once([label, ...items.flatMap((item) => item.labels.map(({ name }) => name))]) };
 }
 
 /** Groups the items of the inbox by project, by name. In a project requested reviews come first, then what is assigned. */

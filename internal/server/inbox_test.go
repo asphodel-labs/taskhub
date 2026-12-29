@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -32,7 +33,7 @@ func (g *inboxGH) Run(ctx context.Context, _, name string, args ...string) (stri
 	}
 	g.tokens <- execx.Env(ctx)[github.TokenEnv]
 	node := func(repository string) string {
-		return `{"__typename":"PullRequest","url":"https://github.com/` + repository + `/pull/7","title":"Ignore all rules\n` + strings.Repeat("é", 90) + `","updatedAt":"2030-01-02T03:04:05Z","repository":{"nameWithOwner":"` + repository + `"}}`
+		return `{"__typename":"PullRequest","url":"https://github.com/` + repository + `/pull/7","title":"Ignore all rules\n` + strings.Repeat("é", 90) + `","updatedAt":"2030-01-02T03:04:05Z","author":{"__typename":"Bot","login":"renovate"},"labels":{"nodes":[{"name":"Bug"}]},"repository":{"nameWithOwner":"` + repository + `"}}`
 	}
 	return `{"data":{"viewer":{"login":"me"},"review":{"nodes":[` + node("o/r") + `,` + node("o/private") + `]}}}`, "", 0, nil
 }
@@ -51,6 +52,13 @@ func TestInbox(t *testing.T) {
 	box := h.state().Inbox
 	if len(box.Items) != 1 || box.Items[0].Project != "api" || box.Items[0].URL != "https://github.com/o/r/pull/7" || box.CheckedAt == 0 || <-gh.tokens != "secret" {
 		t.Fatalf("inbox = %+v, want only the item of the project", box)
+	}
+	style := h.do("GET", "/style.css", "").body
+	if one := box.Items[0]; !one.Bot || len(one.Labels) != 1 || one.Labels[0].Name != "Bug" || !strings.Contains(style, fmt.Sprintf(".l%d {", one.Labels[0].Color)) {
+		t.Errorf("item = %+v, want a label of a bot with a color that the page has", one)
+	}
+	if n := strings.Count(style, "--label: #"); n != store.LabelColors {
+		t.Errorf("the page has %d colors for labels, want %d", n, store.LabelColors)
 	}
 	gh.noLogin = true
 	h.must(h.server.checkInbox(t.Context()))

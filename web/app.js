@@ -16,6 +16,7 @@ let skew = 0; // the server's clock minus the one of this computer
 let etag = '';
 let tab = 'tasks';
 let filter = '';
+const inboxFilter = { by: '', author: '', label: '' };
 let older = false; // Done shows also what was finished more than a day ago
 let taskID = 0; // of the open task, 0 if there is none
 let lastDay = null; // the last answer of /api/quiet: {..., etag}, only while nothing is open
@@ -218,19 +219,35 @@ function drawPulls(time) {
     : [h('p', { class: 'empty', 'data-key': 'empty' }, state.pulls.length > 0 ? `No pull request here matches “${search.trim()}”.` : 'No open pull requests. One that a task creates on GitHub appears here.')]);
 }
 
+/** Makes the filters of the inbox. A chosen one stays, so that the user can take it back. */
+function inboxFilters(items) {
+  if (items.length === 0 && !Object.values(inboxFilter).some(Boolean)) {
+    return [];
+  }
+  const { authors, labels } = logic.inboxChoices(items, inboxFilter);
+  const by = (key, label) => h('button', { type: 'button', class: 'filter', 'data-key': key, 'data-do': 'inbox-by', 'aria-pressed': String(inboxFilter.by === key) },
+    label, ' ', h('span', { class: 'count' }, String(items.filter((item) => logic.keepsInbox(item, { by: key })).length)));
+  const choice = (name, title, all, names) => (names.length === 0 ? null : h('select', { class: `filter${inboxFilter[name] ? ' chosen' : ''}`, name, 'data-key': name, 'aria-label': title },
+    h('option', { value: '' }, all), ...names.map((value) => h('option', { value }, value))));
+  return [by('people', 'People'), by('bots', 'Bots'), choice('author', 'Author', 'All authors', authors), choice('label', 'Label', 'All labels', labels)];
+}
+
 /** Draws what waits for the user on GitHub on the left. */
 function drawInbox(time) {
   const { items, error, checked_at: checked } = state.inbox;
   const search = $('search').value;
-  const found = logic.inboxGroups(items.filter((item) => logic.matchesInbox(item, search)));
-  patchChildren($('filters'), [refreshButton(), checked ? h('span', { class: 'time', 'data-key': 'checked' }, `checked ${logic.duration(time - checked)} ago`) : null].filter(Boolean));
+  const found = logic.inboxGroups(items.filter((item) => logic.keepsInbox(item, inboxFilter) && logic.matchesInbox(item, search)));
+  patchChildren($('filters'), [refreshButton(), ...inboxFilters(items), checked ? h('span', { class: 'time', 'data-key': 'checked' }, `checked ${logic.duration(time - checked)} ago`) : null].filter(Boolean));
+  for (const select of $('filters').querySelectorAll('select')) {
+    select.value = inboxFilter[select.name];
+  }
   const parts = found.map(({ project, items: list }) => h('section', { 'data-key': `p${project}` }, view.projectName('h2', project),
     h('ul', { class: 'rows' }, ...list.map((item) => view.inboxRow(item, state.tasks.find(({ id }) => id === item.task), { time, selected: item.task !== 0 && item.task === taskID })))));
   if (error) {
     parts.unshift(h('p', { class: 'empty', 'data-key': 'error' }, `GitHub could not be read: ${error}`));
   }
   if (found.length === 0 && (!error || items.length > 0)) {
-    parts.push(h('p', { class: 'empty', 'data-key': 'empty' }, items.length > 0 ? `Nothing here matches “${search.trim()}”.` : checked ? 'Nothing waits for you in the GitHub repositories of this hub’s projects.' : 'GitHub was not asked yet.'));
+    parts.push(h('p', { class: 'empty', 'data-key': 'empty' }, items.length > 0 ? search.trim() ? `Nothing here matches “${search.trim()}”.` : 'Nothing here matches the filters.' : checked ? 'Nothing waits for you in the GitHub repositories of this hub’s projects.' : 'GitHub was not asked yet.'));
   }
   drawInto($('tasks'), parts);
 }
@@ -429,6 +446,10 @@ const actions = {
   'inbox-start': async ({ id }) => {
     const { task } = await (await post(`/api/inbox/${id}/start`)).json();
     say(`Task #${task} started.`);
+  },
+  'inbox-by': ({ key }) => {
+    inboxFilter.by = inboxFilter.by === key ? '' : key;
+    drawTasks();
   },
   'inbox-hide': ({ id }) => post(`/api/inbox/${id}/hide`),
   open: ({ task }) => post(`/api/tasks/${task}/open`),
@@ -728,6 +749,10 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
+$('filters').addEventListener('change', ({ target }) => {
+  inboxFilter[target.name] = target.value;
+  drawTasks();
+});
 $('search').addEventListener('input', () => {
   if (state) {
     leaveDocument(); // it covers the list

@@ -25,15 +25,26 @@ type inboxItemJSON struct {
 	Reason    store.InboxReason `json:"reason"`
 	Title     string            `json:"title"`
 	Author    string            `json:"author"`
+	Bot       bool              `json:"bot"`
+	Labels    []labelJSON       `json:"labels"`
 	Project   string            `json:"project"`
 	UpdatedAt int64             `json:"updated_at"`
 	Task      int64             `json:"task"` // 0 if none was started
 }
 
+type labelJSON struct {
+	Name  string `json:"name"`
+	Color int    `json:"color"` // always the same one for a name
+}
+
 func (s *Server) inboxJSON(box store.Inbox) inboxJSON {
 	out := inboxJSON{Items: []inboxItemJSON{}, Error: box.Error, CheckedAt: box.CheckedAt}
 	for _, i := range box.Items {
-		out.Items = append(out.Items, inboxItemJSON{ID: i.ID, URL: i.URL, Kind: i.Kind, Reason: i.Reason, Title: i.Title, Author: i.Author,
+		labels := []labelJSON{}
+		for _, name := range i.Labels {
+			labels = append(labels, labelJSON{Name: name, Color: box.Colors[strings.ToLower(name)]})
+		}
+		out.Items = append(out.Items, inboxItemJSON{ID: i.ID, URL: i.URL, Kind: i.Kind, Reason: i.Reason, Title: i.Title, Author: i.Author, Bot: i.Bot, Labels: labels,
 			Project: s.project(i.ProjectPath), UpdatedAt: i.UpdatedAt, Task: i.TaskID})
 	}
 	return out

@@ -231,6 +231,14 @@ With the worktree goes its local branch, if its changes are in the main branch o
 - Each row shows the author, the time of the last change and the labels. A label always has the same color in a hub.
 - A click on the name of a project collapses its items to that line, and another click shows them again. The number beside the name counts the items that match the search and the filters. The browser remembers what is collapsed.
 - The filters show only people or only bots, one author, or one label. An author is a bot if GitHub says so.
+- **Changes** shows the changes of an open pull request in the page, also on a phone. The tab PRs has it too.
+  - A click on the head of a file or of a change collapses it. A file with more than 1,000 changed lines starts collapsed. The browser remembers what is collapsed.
+  - The threads of GitHub are below their lines. **Reply**, **Resolve** and **Reopen** go to GitHub at once, from the account of `github_user`. A thread whose lines are gone is at the top of its file, or above all files if that is gone too.
+  - Click a line to write a note, and Shift-click a second one for all lines between them. The hub saves notes while you type. **Send notes…** shows them and asks. Then they go to GitHub as one review, which neither approves nor asks for changes.
+  - After a push, a note whose lines have changed is at the top of its file. It is sent only if you choose to put it into the text of the review.
+  - If the answer of GitHub is lost, the page says that the notes may have arrived. Look there, and then remove them or send them again.
+  - While you have an unfinished review on GitHub, the hub sends no notes and replies.
+  - Pictures in comments are not shown.
 - **Revdiff** shows the changes of a pull request in the program `revdiff`, over the page in agterm. Write notes there and quit. The hub lists them and asks. After `y` they go to GitHub as one review with comments, from the account of `github_user`. It neither approves nor asks for changes. A note at a line that GitHub does not show in its diff goes into the text of the review. Notes that you did not send are there again the next time. Your clone keeps its files and branches: only commits are fetched.
 - **Approve…** reads how the pull request is now, shows its last commit, checks and conflicts, and asks. Then it approves exactly that commit, from the account of `github_user`. No agent takes part.
 - A pull request shows its CI (passed, failed or running, for all checks of the last commit) and how it is: changes requested, draft, conflict, in the merge queue, approved, or pending review. These words also work in the search. If GitHub does not answer in time for some, they have no status until the next check.

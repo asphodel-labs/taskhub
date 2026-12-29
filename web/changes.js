@@ -1,0 +1,573 @@
+// The changes of a pull request, over the page: its files and lines, the threads on GitHub and the notes of the user. The poll does not draw it
+// again, so nothing that the user reads or writes here moves.
+import { h, icon, patchChildren } from '/dom.js';
+import * as logic from '/logic.js';
+
+const readLimit = 330_000; // the first fetch of a large repository takes long, and the hub gives it 5 minutes
+const sendLimit = 90_000; // the hub asks GitHub several times, and the user must learn whether it was sent
+const lineHeight = 19; // of a line that is not loaded yet
+const ahead = '900px'; // how far below the screen the lines of a file are loaded
+
+const button = (label, action, attributes = {}) => h('button', { type: 'button', 'data-change': action, ...attributes }, label);
+
+/** Makes HTML of the server into an element. */
+function fromServer(tag, className, html) {
+  const node = h(tag, { class: className });
+  node.innerHTML = html;
+  return node;
+}
+
+/** Makes a field as high as its text. */
+function grow(area) {
+  area.style.height = 'auto';
+  area.style.height = `${area.scrollHeight}px`;
+}
+
+/** Makes the view. on has what app.js does: call(method, path, body, limit), confirm(question, text, yes, no, choices), keep(id, save) for a note to
+ * save, flush() until all are saved, now() and closed(). folds remembers what is collapsed, see logic.folds. */
+export function changesView(on, folds) {
+  const pane = document.getElementById('changes');
+  const head = document.getElementById('changes-head');
+  const body = document.getElementById('changes-body');
+  const replies = new Map(); // of each thread: the text that the user has not sent
+  const working = new Set(); // clicks on their way
+  const inHub = new Set(); // the notes that the hub has
+  let view = null; // {path, url, data, files, problem, info}
+  let field = null; // of the note that the user writes: {note, node, before}
+  let from = null; // where the last note was opened: {file, hunk, row}
+
+  const watch = new IntersectionObserver((entries) => entries.filter(({ isIntersecting }) => isIntersecting).forEach(({ target }) => load(fileOf(target))),
+    { root: body, rootMargin: ahead });
+
+  const fileOf = (node) => view?.files[Number(node.closest('[data-file]')?.dataset.file ?? -1)];
+  const find = (list, id) => list.find((one) => one.id === id);
+
+  // --- what is collapsed ---
+
+  const nameOf = (file, hunk) => [view.data.url, file.path, ...(hunk ? [`${hunk.rows[0].o ?? ''}-${hunk.rows[0].n ?? ''}`] : [])].join('\n');
+  const isFolded = (file) => folds.has(nameOf(file)) !== logic.isLarge(file); // the browser remembers what differs from the start
+
+  function drawFold(file) {
+    const folded = isFolded(file);
+    file.node.querySelector('.file-head').setAttribute('aria-expanded', String(!folded));
+    file.node.querySelector('.file-body').hidden = folded;
+    if (!folded) { // the observer tells again whether it is near
+      watch.unobserve(file.node);
+      watch.observe(file.node);
+    }
+  }
+
+  // --- the parts ---
+
+  function threadNode(thread) {
+    const [first] = thread.comments;
+    const id = thread.id;
+    const reply = replies.get(id);
+    const busy = working.has(id);
+    const area = reply === undefined ? null : h('textarea', { rows: '2', 'aria-label': 'Your reply', disabled: busy });
+    if (area) {
+      area.value = reply;
+    }
+    const short = first ? `${first.author || 'deleted account'}: ${fromServer('p', '', first.html).textContent.trim().replace(/\s+/g, ' ').slice(0, 90)}` : '';
+    return h('details', { class: `thread${thread.resolved ? ' resolved' : ''}`, 'data-thread': id, open: !thread.resolved || reply !== undefined },
+      h('summary', {}, h('span', { class: 'label' }, logic.placeName(thread)), thread.resolved ? h('span', { class: 'chip good' }, 'Resolved') : null,
+        thread.outdated ? h('span', { class: 'chip' }, 'Outdated') : null, h('span', { class: 'short' }, short)),
+      ...thread.comments.map((comment) => h('div', { class: 'comment' },
+        h('p', { class: 'line' }, h('b', {}, comment.author || 'deleted account'), h('span', { class: 'time' }, `${logic.duration(on.now() - comment.at)} ago`),
+          comment.pending ? h('span', { class: 'chip needs' }, 'only you see this: your review is not finished') : null,
+          comment.url ? h('a', { href: comment.url, target: '_blank', rel: 'noopener noreferrer' }, 'GitHub') : null),
+        fromServer('div', 'body html', comment.html))),
+      area,
+      h('div', { class: 'line tools' },
+        area ? button(busy ? 'Sending…' : 'Send the reply', 'reply-send', { class: 'main', disabled: busy }) : null,
+        area ? button('Cancel', 'reply-cancel', { disabled: busy }) : null,
+        !area && thread.can_reply ? button('Reply', 'reply') : null,
+        thread.can_switch ? button(thread.resolved ? 'Reopen' : 'Resolve', 'resolve', { disabled: busy }) : null));
+  }
+
+  const noteNode = (note) => h('div', { class: 'review-note', 'data-id': note.id },
+    h('p', { class: 'label' }, `Your note, ${logic.placeName(note)}`, note.fits ? null : ' · these lines have changed since:'),
+    note.fits ? null : h('pre', { class: 'quote-lines' }, note.quote),
+    h('p', { class: 'words' }, note.text),
+    note.attempt ? null : h('div', { class: 'line' }, button('Change', 'note-change'), button('Delete', 'note-delete')));
+
+  function unsureNode({ attempt, notes }) {
+    const count = logic.several(notes.length, 'note');
+    return h('div', { class: 'review-note unsure', 'data-attempt': attempt },
+      h('p', {}, h('b', {}, `${count} may have arrived on GitHub.`), ' The answer was lost. Look at ', h('a', { href: view.data.url, target: '_blank', rel: 'noopener noreferrer' }, 'the pull request'), ' first.'),
+      ...notes.map((note) => h('p', { class: 'words' }, `${note.path}, ${logic.placeName(note)}: ${note.text}`)),
+      h('div', { class: 'line' }, button('They are there: remove them here', 'arrived'), button('They are not there: send again', 'again')));
+  }
+
+  function lineNode(row) {
+    const node = fromServer('div', `code-line${row.n ? row.o ? '' : ' added' : ' removed'}`, `<span class="code"></span>`);
+    node.dataset.o = row.o ?? '';
+    node.dataset.n = row.n ?? '';
+    node.firstChild.innerHTML = row.h; // made by the server
+    if (row.e) {
+      node.firstChild.append(h('span', { class: 'no-newline', title: 'No line break at the end of the file' }, ' ⊘'));
+    }
+    return node;
+  }
+
+  function hunkNode(file, hunk, index) {
+    const folded = folds.has(nameOf(file, hunk));
+    return h('div', { class: 'hunk', 'data-hunk': index },
+      h('button', { type: 'button', class: 'hunk-head', 'data-change': 'hunk', 'aria-expanded': String(!folded) }, icon('fold'), h('span', {}, logic.hunkName(hunk)), h('span', { class: 'section' }, hunk.section)),
+      h('div', { class: 'hunk-lines', hidden: folded }, ...hunk.rows.map(lineNode)));
+  }
+
+  const fileNode = (file, index) => h('section', { class: 'changed-file', 'data-file': index, 'aria-label': file.path },
+    h('button', { type: 'button', class: 'file-head', 'data-change': 'file' }, icon('fold'), h('span', { class: 'name' }, file.path), h('span', { class: 'facts' }, logic.fileFacts(file)),
+      h('span', { class: 'about' }), h('span', { class: 'plus' }, `+${file.added}`), h('span', { class: 'minus' }, `−${file.removed}`)),
+    h('div', { class: 'file-body' }, h('div', { class: 'file-top' }), h('div', { class: 'file-lines' })));
+
+  // --- drawing ---
+
+  function drawHead() {
+    const { data, problem, info, busy } = view;
+    const open = data ? logic.noteGroups(data.notes).open.length : 0;
+    const all = data?.files.length > 0 && view.files.every(isFolded);
+    patchChildren(head, [
+      h('div', { class: 'line head' }, h('h2', { id: 'changes-title', tabindex: '-1' }, `${logic.pullName(view.url)}${data ? `  ${data.title}` : ''}`),
+        data ? h('span', { class: 'chip' }, logic.several(data.files.length, 'file')) : null,
+        data ? h('span', { class: 'plus' }, `+${data.files.reduce((sum, file) => sum + file.added, 0)}`) : null,
+        data ? h('span', { class: 'minus' }, `−${data.files.reduce((sum, file) => sum + file.removed, 0)}`) : null,
+        button('Refresh', 'refresh', { 'data-key': 'refresh', disabled: busy }),
+        data?.files.length > 0 ? button(all ? 'Expand all' : 'Collapse all', 'all', { 'data-key': 'all' }) : null,
+        open > 0 ? button(busy ? 'Working…' : `Send ${logic.several(open, 'note')}…`, 'send', { 'data-key': 'send', class: 'reply', disabled: busy }) : null,
+        button('Close', 'close', { 'data-key': 'close', title: 'Back to the list (Esc)' })),
+      h('p', { class: 'help', role: 'status', 'data-key': 'info' }, ...(info ?? (data ? ['Click a line to write a note.', h('span', { class: 'keys' }, ' Shift-click another line for all lines between them. Esc goes back.')] : []))),
+      data?.pending ? h('p', { class: 'help', 'data-key': 'pending' }, 'You have a review on GitHub that is not finished. Replies and notes can be sent when you have submitted or discarded it ',
+        h('a', { href: data.pending, target: '_blank', rel: 'noopener noreferrer' }, 'there'), '.') : null,
+      h('p', { class: 'problem', role: 'alert', 'data-key': 'problem' }, problem),
+    ].filter(Boolean));
+  }
+
+  /** Puts a node below the lines that it is about, or at the top of its file, or above all files. */
+  function place(node, at, isShown = true) {
+    const file = view.files.find(({ path }) => path === at.path);
+    if (!file) {
+      node.prepend(node.nodeName === 'DETAILS' ? '' : h('p', { class: 'label' }, at.path));
+      node.querySelector('.label').textContent = `${at.path}, ${logic.placeName(at)}`;
+      body.querySelector('.changes-top').append(node);
+      return;
+    }
+    const found = file.hunks && isShown ? logic.placeIn(file.hunks, at) : null;
+    if (!found) {
+      file.node.querySelector('.file-top').append(node);
+      return;
+    }
+    let after = file.node.querySelector(`[data-hunk="${found.hunk}"] .hunk-lines`).querySelectorAll('.code-line')[found.row];
+    while (after.nextElementSibling && !after.nextElementSibling.matches('.code-line')) {
+      after = after.nextElementSibling;
+    }
+    after.after(node);
+  }
+
+  /** Draws the threads and notes again, of one file or of all. The field stays. */
+  function drawTalk(only = null) {
+    const inside = only ? only.node : body;
+    [...inside.querySelectorAll('.thread, .review-note')].filter((node) => node !== field?.node).forEach((node) => node.remove());
+    const { data } = view;
+    const isHere = ({ path }) => !only || path === only.path;
+    data.threads.filter(isHere).forEach((thread) => place(threadNode(thread), thread));
+    const { open, unsure } = logic.noteGroups(data.notes);
+    [...open, ...data.notes.filter(({ sending }) => sending)].filter((note) => isHere(note) && note !== field?.note).forEach((note) => place(noteNode(note), note, note.fits));
+    if (!only) {
+      body.querySelector('.changes-top').prepend(...unsure.map(unsureNode));
+    }
+    for (const file of view.files) {
+      const threads = data.threads.filter((thread) => thread.path === file.path && !thread.resolved).length;
+      const notes = data.notes.filter((note) => note.path === file.path && note.text).length;
+      file.node.querySelector('.about').textContent = [threads && logic.several(threads, 'open thread'), notes && logic.several(notes, 'note')].filter(Boolean).join(', ');
+    }
+    body.querySelectorAll('.thread textarea').forEach(grow);
+  }
+
+  /** Loads the lines of a file. */
+  async function load(file) {
+    if (!file || file.hunks || file.loading || isFolded(file)) {
+      return;
+    }
+    watch.unobserve(file.node);
+    const lines = file.node.querySelector('.file-lines');
+    if (file.binary || file.added + file.removed === 0) {
+      return;
+    }
+    file.loading = true;
+    const opened = view;
+    const { base, head: last } = view.data;
+    try {
+      const query = new URLSearchParams({ base, head: last, path: file.path, old: file.old });
+      const { hunks, too_large: tooLarge } = await (await on.call('GET', `${view.path}/changes/file?${query}`, undefined, readLimit)).json();
+      if (view !== opened || !file.node.isConnected) {
+        return;
+      }
+      file.hunks = hunks;
+      lines.style.minHeight = '';
+      lines.replaceChildren(...(tooLarge ? [h('p', { class: 'help' }, 'This file has too many lines for the page.')] : hunks.map((hunk, index) => hunkNode(file, hunk, index))));
+      drawTalk(file);
+    } catch (error) {
+      if (view === opened && file.node.isConnected) {
+        lines.replaceChildren(h('p', { class: 'problem' }, `The lines could not be read: ${error.message} `, button('Try again', 'load')));
+      }
+    } finally {
+      file.loading = false;
+    }
+  }
+
+  /** Reads the pull request again. The view keeps its place if the same files are there. */
+  async function refresh(info = null) {
+    const opened = view;
+    const { scrollTop } = body;
+    Object.assign(view, { busy: true, problem: '', info: view.data ? view.info : ['Fetching the changes…'] });
+    drawHead();
+    try {
+      await on.flush();
+      const data = await (await on.call('GET', `${view.path}/changes`, undefined, readLimit)).json();
+      if (view !== opened) {
+        return;
+      }
+      finish();
+      const same = view.data?.base === data.base && view.data?.head === data.head;
+      Object.assign(view, { data, info, busy: false });
+      data.notes.forEach(({ id }) => inHub.add(id));
+      from = null;
+      if (!same) {
+        watch.disconnect();
+        view.files = data.files.map((file) => ({ ...file, hunks: null, loading: false }));
+        body.replaceChildren(h('div', { class: 'changes-top' }), ...view.files.map((file, index) => {
+          file.node = fileNode(file, index);
+          if (!file.binary) {
+            file.node.querySelector('.file-lines').style.minHeight = `${(file.added + file.removed > 0 ? file.added + file.removed + 7 : 0) * lineHeight}px`;
+          }
+          return file.node;
+        }));
+        view.files.forEach(drawFold);
+      }
+      drawTalk();
+      drawHead();
+      body.scrollTop = scrollTop;
+    } catch (error) {
+      if (view === opened) {
+        Object.assign(view, { busy: false, info: null, problem: error.message });
+        drawHead();
+      }
+    }
+  }
+
+  async function readThreads() {
+    const opened = view;
+    const { threads, pending } = await (await on.call('GET', `${view.path}/changes/threads`, undefined, sendLimit)).json();
+    if (view === opened) {
+      Object.assign(view.data, { threads, pending });
+    }
+  }
+
+  // --- the field of a note ---
+
+  function setText(note, text) {
+    note.text = text;
+    const { data, path } = view;
+    if (!data.notes.includes(note)) {
+      data.notes.push(note);
+    }
+    const file = data.files.find((one) => one.path === note.path);
+    on.keep(note.id, { api: path, url: data.url, id: note.id, text, base: data.base, head: data.head, path: note.path, old: file?.old ?? '', side: note.side, line: note.line, start_line: note.start_line });
+    if (text.trim() === '') {
+      data.notes = data.notes.filter((one) => one !== note);
+    }
+    drawHead();
+  }
+
+  function edit(note) {
+    finish();
+    const node = h('div', { class: 'review-note field' }, h('p', { class: 'label' }, `Your note, ${logic.placeName(note)}`), h('textarea', { rows: '3', 'aria-label': `Note, ${logic.placeName(note)}` }),
+      h('div', { class: 'line' }, button('Done', 'note-done', { class: 'main' }), button('Cancel', 'note-cancel'), h('span', { class: 'help keys' }, '⌘↵ done · Esc cancels')));
+    field = { note, node, before: note.text };
+    drawTalk(view.files.find(({ path }) => path === note.path) ?? null);
+    place(node, note, note.fits);
+    const area = node.querySelector('textarea');
+    area.value = note.text;
+    area.addEventListener('input', () => { // what is typed is kept at once: the page can end without a warning
+      grow(area);
+      setText(note, area.value);
+    });
+    grow(area);
+    area.focus({ preventScroll: true });
+    node.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** Closes the field. Its text stays as the note. */
+  function finish() {
+    if (field) {
+      const { node } = field;
+      field = null;
+      node.remove();
+      drawTalk();
+    }
+  }
+
+  function cancel() {
+    const { note, before, node } = field;
+    if (node.querySelector('textarea').value !== before) {
+      setText(note, before);
+    }
+    finish();
+  }
+
+  /** Opens the field for a line, or for all lines up to the one where the last note was opened. */
+  function openAt(node, isRange) {
+    const file = fileOf(node);
+    const block = node.closest('[data-hunk]');
+    const at = { file, hunk: Number(block.dataset.hunk), row: [...block.querySelectorAll('.code-line')].indexOf(node) };
+    const { rows } = file.hunks[at.hunk];
+    const start = isRange && from?.file === file && from.hunk === at.hunk ? from : at;
+    const lines = logic.linesAt(rows[start.row], rows[at.row]);
+    if (!lines) {
+      view.problem = 'A note is either for lines before the change or for lines after it. Start and end at lines of the same kind.';
+      drawHead();
+      return;
+    }
+    view.problem = '';
+    if (field && start !== at && field.note.text === '') {
+      finish();
+    }
+    if (start === at) {
+      from = at;
+    }
+    const isSame = (note) => note.path === file.path && note.side === lines.side && note.line === lines.line && note.start_line === lines.start_line;
+    const known = logic.noteGroups(view.data.notes).open.find((note) => note.fits && isSame(note));
+    if (known && known === field?.note) {
+      return;
+    }
+    edit(known ?? { id: crypto.randomUUID(), path: file.path, ...lines, quote: '', text: '', version: 0, fits: true, attempt: '', sending: false });
+  }
+
+  // --- clicks ---
+
+  /** Does something on GitHub or in the hub that a thread or the head waits for. */
+  async function work(key, does) {
+    if (working.has(key)) {
+      return;
+    }
+    const opened = view;
+    working.add(key);
+    view.problem = '';
+    drawHead();
+    drawTalk();
+    let problem = '';
+    try {
+      await does();
+    } catch (error) {
+      problem = error.status ? error.message : `No answer from the hub (${error.message}). It may have been done: refresh before you try again.`;
+    }
+    working.delete(key);
+    if (view === opened && !on.closed()) {
+      view.problem = problem;
+      drawTalk();
+      drawHead();
+    }
+  }
+
+  async function send() {
+    finish();
+    const opened = view;
+    await on.flush();
+    if (view !== opened || view.problem) { // a note was not saved
+      return;
+    }
+    const { data } = view;
+    const { open } = logic.noteGroups(data.notes);
+    const boxes = new Map();
+    const list = h('div', { class: 'to-send' }, ...open.map((note) => {
+      const box = note.fits ? null : h('input', { type: 'checkbox' });
+      boxes.set(note, box);
+      return h('div', { class: 'review-note' }, h('p', { class: 'label' }, `${note.path}, ${logic.placeName(note)}`), h('p', { class: 'words' }, note.text),
+        box && h('label', { class: 'line' }, box, 'Its lines have changed. Put it into the text of the review; otherwise it stays here.'));
+    }));
+    const question = `Send ${logic.several(open.length, 'note')} to ${logic.pullName(view.url)}?`;
+    if (!await on.confirm(question, `They go to GitHub as one review from ${data.user}, for everyone who can see the pull request. It neither approves nor asks for changes.`, 'Send', 'Cancel', list) || view !== opened) {
+      return;
+    }
+    const notes = open.filter((note) => note.fits || boxes.get(note).checked).map(({ id, version, fits }) => ({ id, version, in_text: !fits }));
+    if (notes.length === 0) {
+      view.info = ['Nothing was sent: no note was chosen.'];
+      drawHead();
+      return;
+    }
+    view.busy = true;
+    drawHead();
+    let problem = '';
+    let info = null;
+    try {
+      const { url } = await (await on.call('POST', `${view.path}/changes/send`, { base: data.base, head: data.head, notes }, sendLimit)).json();
+      info = [`${logic.several(notes.length, 'note')} sent. `, url ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, 'See the review') : ''];
+    } catch (error) {
+      problem = error.status ? error.message : `No answer from the hub (${error.message}).`;
+    }
+    if (view === opened) {
+      await refresh(info);
+      if (problem && view === opened) {
+        view.problem = problem;
+        drawHead();
+      }
+    }
+  }
+
+  const actions = {
+    close: () => on.back(),
+    refresh: () => refresh(),
+    send,
+    all() {
+      const fold = !view.files.every(isFolded);
+      finish();
+      view.files.filter((file) => isFolded(file) !== fold).forEach((file) => {
+        folds.toggle(nameOf(file));
+        drawFold(file);
+      });
+      drawHead();
+    },
+    file(node) {
+      const file = fileOf(node);
+      folds.toggle(nameOf(file));
+      drawFold(file);
+      drawHead();
+      if (isFolded(file) && file.node.getBoundingClientRect().top < body.getBoundingClientRect().top) { // its end was in view, and now something else would be
+        file.node.scrollIntoView({ block: 'start' });
+      }
+    },
+    hunk(node) {
+      const file = fileOf(node);
+      folds.toggle(nameOf(file, file.hunks[node.closest('[data-hunk]').dataset.hunk]));
+      node.nextElementSibling.hidden = !node.nextElementSibling.hidden;
+      node.setAttribute('aria-expanded', String(!node.nextElementSibling.hidden));
+    },
+    load: (node) => load(fileOf(node)),
+    'note-change': (node) => edit(find(view.data.notes, node.closest('[data-id]').dataset.id)),
+    'note-delete'(node) {
+      setText(find(view.data.notes, node.closest('[data-id]').dataset.id), '');
+      drawTalk();
+    },
+    'note-done': finish,
+    'note-cancel': cancel,
+    arrived: (node) => decide(node, false),
+    again: (node) => decide(node, true),
+    reply(node) {
+      const { thread } = node.closest('[data-thread]').dataset;
+      replies.set(thread, '');
+      drawTalk();
+      body.querySelector(`[data-thread="${CSS.escape(thread)}"] textarea`).focus();
+    },
+    'reply-cancel'(node) {
+      replies.delete(node.closest('[data-thread]').dataset.thread);
+      drawTalk();
+    },
+    'reply-send'(node) {
+      const { id, comments } = find(view.data.threads, node.closest('[data-thread]').dataset.thread);
+      const text = replies.get(id) ?? '';
+      if (text.trim() !== '') {
+        work(id, async () => {
+          await on.call('POST', `${view.path}/changes/reply`, { comment: comments[0].id, text }, sendLimit);
+          replies.delete(id);
+          await readThreads();
+        });
+      }
+    },
+    resolve(node) {
+      const { id, resolved } = find(view.data.threads, node.closest('[data-thread]').dataset.thread);
+      work(id, async () => {
+        await on.call('POST', `${view.path}/changes/resolve`, { thread: id, resolved: !resolved }, sendLimit);
+        await readThreads();
+      });
+    },
+  };
+
+  /** Ends a review that may have arrived. */
+  function decide(node, again) {
+    const { attempt } = node.closest('[data-attempt]').dataset;
+    work(attempt, async () => {
+      await on.call('POST', `${view.path}/changes/decide`, { attempt, again }, sendLimit);
+      await refresh(again ? ['The notes are at their lines again. Send them when you are ready.'] : null);
+    });
+  }
+
+  pane.addEventListener('click', (event) => {
+    const node = event.target.closest('[data-change]');
+    if (node) {
+      actions[node.dataset.change](node);
+      return;
+    }
+    const line = event.target.closest('.code-line');
+    if (line && (event.shiftKey || getSelection().isCollapsed)) {
+      getSelection().removeAllRanges();
+      openAt(line, event.shiftKey);
+    }
+  });
+  pane.addEventListener('input', ({ target }) => {
+    const thread = target.closest('.thread');
+    if (thread) {
+      replies.set(thread.dataset.thread, target.value);
+      grow(target);
+    }
+  });
+
+  return {
+    /** Says whether the view is open. */
+    shown: () => view !== null,
+    /** Opens the changes of a pull request. path is that of its actions in the hub. */
+    show(path, url) {
+      view = { path, url, data: null, files: [], problem: '', info: null, busy: false };
+      body.replaceChildren(h('div', { class: 'changes-top' }));
+      pane.hidden = false;
+      refresh();
+      document.getElementById('changes-title').focus({ preventScroll: true });
+    },
+    hide() {
+      if (view?.data) {
+        finish();
+      }
+      watch.disconnect();
+      view = null;
+      pane.hidden = true;
+      body.replaceChildren();
+      head.replaceChildren();
+    },
+    /** Says whether the hub has a note. */
+    inHub: (id) => inHub.has(id),
+    /** Takes what the hub said about a note that it was given to save: its version, or why it has not saved it. */
+    saved(id, version, problem) {
+      if (!problem) {
+        inHub.add(id);
+      }
+      const note = view?.data && find(view.data.notes, id);
+      if (note && version) {
+        note.version = version;
+      }
+      if (view?.data) {
+        view.problem = problem;
+        drawHead();
+      }
+    },
+    press(event) {
+      const inText = event.target.closest('textarea');
+      const mine = field?.node.contains(event.target);
+      const isSend = event.key === 'Enter' && (event.metaKey || event.ctrlKey);
+      if (mine && (isSend || event.key === 'Escape')) {
+        event.preventDefault();
+        (isSend ? finish : cancel)();
+      } else if (inText && isSend) {
+        event.preventDefault();
+        actions['reply-send'](inText);
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        if (inText) {
+          inText.blur(); // the text of a reply stays
+        } else {
+          on.back();
+        }
+      }
+    },
+  };
+}

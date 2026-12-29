@@ -73,6 +73,9 @@ const browserTitle = 'Opens it in the browser of the Mac';
 const draftButton = ({ draft }, action, data) => button(draft ? 'Mark ready' : 'Make draft', action, { ...data, draft: String(!draft) },
   { title: draft ? 'Marks the draft as ready for review on GitHub' : 'Makes the pull request a draft on GitHub' });
 
+/** Makes the button for the changes of a pull request. path is that of its actions in the hub. */
+const changesButton = (path, url) => button('Changes', 'changes', { path, url }, { title: 'Shows the changes here, with the threads on GitHub. You can write notes, answer and resolve.' });
+
 /** Makes the lines about a pull request: its address and state, and the buttons for its agent. */
 function pullLines(pull, time, tools = []) {
   const fixes = logic.pullFixes(pull);
@@ -93,7 +96,7 @@ export function pullRow(pull, task, { time, selected }) {
     h('div', { class: 'what' },
       h('div', { class: 'line' }, h('h3', { title: pull.title }, pull.task ? rowButton({ id: pull.task, title: pull.title || pull.task_title }, selected) : pull.title), pull.task ? number(pull.task) : null,
         task ? h('span', { class: `chip ${key}`, title: 'The task' }, label) : null, projectName('span', pull.project)),
-      ...pullLines(pull, time, [button('Browser', 'pull-browser', { url: pull.url }, { title: browserTitle }),
+      ...pullLines(pull, time, [pull.state === 'OPEN' ? changesButton(logic.pullPath(pull), pull.url) : null, button('Browser', 'pull-browser', { url: pull.url }, { title: browserTitle }),
         pull.state === 'OPEN' ? draftButton(pull, 'pull-draft', { url: pull.url }) : null])));
 }
 
@@ -115,6 +118,7 @@ export function inboxRow(item, task, { time, selected }) {
       item.task ? h('div', { class: 'line' }, show(item.task, 'Task'), number(item.task), task ? h('span', { class: `chip ${key}` }, label) : null) : null,
       h('div', { class: 'tools' },
         item.task ? null : button(start, 'inbox-start', { id: item.id }, { title: 'Starts a task in this project. The agent asks before it pushes or writes on GitHub.' }),
+        item.kind === 'pull' ? changesButton(`/api/inbox/${item.id}`, item.url) : null,
         item.kind === 'pull' ? button('Revdiff', 'inbox-revdiff', { id: item.id }, { title: 'Opens the changes in revdiff, in agterm. Your notes go to GitHub as comments after you confirm it.' }) : null,
         item.kind === 'pull' ? button('Approve…', 'inbox-approve', { id: item.id }, { title: 'Shows how the pull request is now, and asks before it approves it on GitHub' }) : null,
         item.kind === 'pull' ? button('Merge…', 'inbox-merge', { id: item.id }, { title: 'Shows how the pull request is now, and asks before it merges it on GitHub, adds it to the merge queue or takes it out' }) : null,

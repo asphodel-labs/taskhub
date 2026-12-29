@@ -3,6 +3,7 @@ module github.com/asphodel-labs/taskhub
 go 1.27.3
 
 require (
+	github.com/alecthomas/chroma/v2 v2.27.0
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/yuin/goldmark v1.8.8
 	golang.org/x/sys v0.49.0
@@ -11,6 +12,7 @@ require (
 )
 
 require (
+	github.com/dlclark/regexp2/v2 v2.2.1 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect

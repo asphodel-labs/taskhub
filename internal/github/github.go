@@ -31,6 +31,16 @@ var (
 	createCall = regexp.MustCompile(`(?m)(?:^|[;&|(])\s*(?:\w+=\S*\s+)*gh\s+pr\s+(?:create|new)\b`)
 )
 
+// refused matches what gh prints after an answer that says that GitHub did not do it.
+var refused = regexp.MustCompile(`\(HTTP 4[0-9][0-9]\)`)
+
+// ErrRefused is in the error of a call that GitHub has answered and not done. After another error it may have done it.
+var ErrRefused = errors.New("GitHub refused it")
+
+type refusal struct{ error }
+
+func (refusal) Is(target error) bool { return target == ErrRefused }
+
 const query = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){` +
 	`mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed autoMergeAllowed viewerDefaultMergeMethod pullRequest(number:$number){` +
 	`mergeStateStatus isInMergeQueue isMergeQueueEnabled autoMergeRequest{enabledAt} ` +
@@ -216,7 +226,11 @@ func (c Client) runWith(ctx context.Context, env map[string]string, stdin string
 	}
 	if code != 0 {
 		reason := []rune(strings.TrimPrefix(strings.TrimSpace(stderr), "gh: "))
-		return "", fmt.Errorf("gh: %s", string(reason[:min(len(reason), maxError)]))
+		err := fmt.Errorf("gh: %s", string(reason[:min(len(reason), maxError)]))
+		if refused.MatchString(stderr) {
+			err = refusal{err}
+		}
+		return "", err
 	}
 	return stdout, nil
 }

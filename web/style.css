@@ -378,6 +378,59 @@ td :is(.review-note, .review-questions) { min-width: 320px; }
 .review-question textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); overflow-y: auto; }
 .review-note button { padding: 2px 9px; background: var(--raised); }
 
+/* the changes of a pull request */
+#changes { position: absolute; inset: 0; z-index: 1; background: var(--bg); }
+#changes-head { display: grid; gap: 4px; padding: 10px 18px; border-bottom: 1px solid var(--line); }
+#changes-head .head { flex-wrap: wrap; }
+#changes-head h2 { flex: 1 1 260px; font-size: 15px; }
+#changes-body { padding: 10px 18px 60vh; }
+.plus { color: color-mix(in srgb, var(--green) 80%, var(--fg)); font: 12px var(--mono); }
+.minus { color: color-mix(in srgb, var(--red) 80%, var(--fg)); font: 12px var(--mono); }
+.changed-file { margin-bottom: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.file-head, .hunk-head { display: flex; align-items: center; gap: 9px; width: 100%; border: 0; text-align: left; }
+.file-head { position: sticky; top: -10px; z-index: 1; padding: 7px 11px; border-radius: 7px; background: var(--card); white-space: normal; }
+.file-head .name { min-width: 0; font: 600 12.5px/1.4 var(--mono); overflow-wrap: anywhere; }
+.file-head .facts { color: var(--dim); font-size: 12.5px; overflow-wrap: anywhere; }
+.file-head .about { flex: 1; color: var(--need-text); font-size: 12.5px; text-align: right; }
+.hunk-head { padding: 3px 11px; border-radius: 0; background: color-mix(in srgb, var(--blue) 9%, var(--bg)); color: var(--dim); font: 12px/1.45 var(--mono); }
+.hunk-head .section { overflow: hidden; text-overflow: ellipsis; }
+:is(.file-head, .hunk-head) .icon { width: 13px; height: 13px; }
+:is(.file-head, .hunk-head)[aria-expanded=false] .icon { transform: rotate(-90deg); }
+.code-line { display: grid; grid-template-columns: 46px 46px minmax(0, 1fr); font: 12.5px/19px var(--mono); cursor: pointer; }
+.code-line::before, .code-line::after { grid-row: 1; padding-right: 8px; color: var(--dim); font-size: 11.5px; text-align: right; }
+.code-line::before { content: attr(data-o); grid-column: 1; }
+.code-line::after { content: attr(data-n); grid-column: 2; }
+.code-line .code { grid-column: 3; grid-row: 1; min-height: 19px; padding: 0 10px 0 18px; text-indent: -12px; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+.code-line .code::before { content: " "; display: inline-block; width: 12px; text-indent: 0; }
+.code-line.added { background: color-mix(in srgb, var(--green) 15%, var(--bg)); }
+.code-line.added .code::before { content: "+"; }
+.code-line.removed { background: color-mix(in srgb, var(--red) 15%, var(--bg)); }
+.code-line.removed .code::before { content: "−"; }
+.code-line:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 55%, var(--bg)); }
+.no-newline { color: var(--dim); }
+.c-key { color: color-mix(in srgb, var(--magenta) 80%, var(--fg)); }
+.c-type { color: color-mix(in srgb, var(--cyan) 80%, var(--fg)); }
+.c-text { color: color-mix(in srgb, var(--green) 75%, var(--fg)); }
+.c-number { color: color-mix(in srgb, var(--yellow) 75%, var(--fg)); }
+.c-name { color: color-mix(in srgb, var(--blue) 80%, var(--fg)); }
+.c-note { color: var(--dim); font-style: italic; }
+.file-lines > p { padding: 8px 12px; }
+#changes :is(.thread, .review-note) { max-width: 860px; margin: 6px 12px 8px; }
+.thread { padding: 7px 12px; border: 1px solid var(--line); border-left: 3px solid var(--blue); border-radius: 0 7px 7px 0; background: var(--card); }
+.thread.resolved { border-left-color: var(--green); }
+.thread summary { display: flex; align-items: center; gap: 9px; cursor: pointer; }
+.thread .short { flex: 1; overflow: hidden; color: var(--dim); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.thread[open] .short { visibility: hidden; }
+.comment { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--line); }
+.comment .body { margin-top: 3px; overflow-wrap: anywhere; }
+.comment .body pre { overflow-x: auto; }
+.thread textarea { width: 100%; margin-top: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); overflow-y: auto; }
+.thread .tools button { padding: 2px 9px; background: var(--raised); }
+.quote-lines { font: 12px/1.45 var(--mono); color: var(--dim); white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-note.unsure { border-left-color: var(--red); }
+.to-send { display: grid; gap: 8px; max-height: 50vh; margin-top: 12px; overflow-y: auto; }
+.to-send label { gap: 8px; margin: 0; font-size: 13px; }
+
 /* the form of a new task */
 .has-form :is(#side-head, #side, #box) { display: none; }
 #task-form { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 11px; padding: 10px 18px 14px; overflow-y: auto; }
@@ -446,7 +499,12 @@ textarea { resize: none; border: 0; background: none; padding: 4px 0; max-height
   #filters { flex: none; flex-wrap: nowrap; overflow-x: auto; }
   .filter { flex: none; }
   .facts { flex-wrap: wrap; row-gap: 2px; }
-  #side-head, #side, #review-head { padding-inline: 14px; }
+  #side-head, #side, #review-head, #changes-head { padding-inline: 14px; }
+  #changes-body { padding-inline: 4px; }
+  .code-line { grid-template-columns: 32px 32px minmax(0, 1fr); }
+  .code-line::before, .code-line::after { padding-right: 4px; font-size: 10px; }
+  .file-head { flex-wrap: wrap; }
+  #changes :is(.thread, .review-note) { margin-inline: 4px; }
   .body.document { padding-left: 46px; padding-right: 12px; }
   .document :is([data-from]:not(thead, tr), [data-line])::before { width: 38px; }
 }
@@ -459,7 +517,7 @@ textarea { resize: none; border: 0; background: none; padding: 4px 0; max-height
   summary { padding-block: 8px; }
   #side-head { max-height: 45%; overflow-y: auto; } /* on a low screen the conversation needs room too */
   #images button { min-height: 0; padding: 6px; }
-  input, textarea, .review-note textarea, #task-form :is(input, textarea, select) { font-size: 16px; } /* Safari on an iPhone zooms in on a field with smaller text */
+  input, textarea, :is(.review-note, .thread) textarea, #task-form :is(input, textarea, select) { font-size: 16px; } /* Safari on an iPhone zooms in on a field with smaller text */
   kbd, .keys { display: none; }
 }
 @media (prefers-reduced-motion: no-preference) {

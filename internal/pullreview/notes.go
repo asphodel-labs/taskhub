@@ -149,13 +149,14 @@ func split(notes []github.Comment, shown []lines) (comments []github.Comment, bo
 		if fits {
 			comments = append(comments, note)
 		} else {
-			others = append(others, "`"+place(note)+"`: "+note.Body)
+			others = append(others, "`"+Place(note)+"`: "+note.Body)
 		}
 	}
 	return comments, strings.Join(others, "\n\n")
 }
 
-func place(note github.Comment) string {
+// Place names the lines of a comment, or its file.
+func Place(note github.Comment) string {
 	switch {
 	case note.Line == 0:
 		return note.Path

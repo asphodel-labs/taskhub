@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -104,7 +105,7 @@ func TestReview(t *testing.T) {
 		t.Errorf("revdiff with notes from before = %q, want %q", shown[1], want)
 	}
 	fetch := slices.IndexFunc(p.calls, func(call string) bool { return strings.Contains(call, " fetch ") })
-	if fetch < 0 || !strings.HasSuffix(p.calls[fetch], "https://github.com/o/r.x.git +refs/pull/7/head:refs/taskhub/o/r.x/7/head +refs/heads/main:refs/taskhub/o/r.x/7/base") ||
+	if fetch < 0 || !regexp.MustCompile(`https://github.com/o/r\.x\.git \+refs/pull/7/head:refs/taskhub/\w+/head \+refs/heads/main:refs/taskhub/\w+/base$`).MatchString(p.calls[fetch]) ||
 		strings.Contains(p.calls[fetch], "secret") || p.envs[fetch][github.TokenEnv] != "secret" {
 		t.Errorf("fetch = %q", p.calls)
 	}

@@ -1,0 +1,36 @@
+// Package cart computes what the customer sees in the cart.
+package cart
+
+import "time"
+
+/*
+Delivery times are in the time zone of the shop.
+A parcel leaves on the day after the order.
+*/
+
+// Cutoff is the hour after which an order counts for the next day.
+const Cutoff = 16
+
+// DeliveryDate returns the day on which an order arrives.
+func DeliveryDate(ordered time.Time) time.Time {
+	day := ordered
+	if ordered.Hour() >= Cutoff {
+		day = day.AddDate(0, 0, 1)
+	}
+	return day.AddDate(0, 0, 2)
+}
+
+// Weekend says whether the shop is closed on a day.
+func Weekend(day time.Time) bool {
+	return day.Weekday() == time.Saturday || day.Weekday() == time.Sunday
+}
+
+// Label is the text beside the parcel.
+func Label(day time.Time) string {
+	return "Arrives on " + day.Format("2 January")
+}
+
+// Late says whether a parcel should be there already.
+func Late(day, now time.Time) bool {
+	return now.After(day)
+}

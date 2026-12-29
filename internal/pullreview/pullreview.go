@@ -1,9 +1,11 @@
-// Package pullreview shows a pull request in the program revdiff, and sends the notes of the user to GitHub as one review.
+// Package pullreview reads the changes of a pull request for the page, and shows them in the program revdiff, whose notes it
+// sends to GitHub as one review.
 package pullreview
 
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -57,7 +59,7 @@ func (r Review) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	base, head, err := r.fetch(ctx, env, repository, number, branch)
+	base, head, err := Commits(ctx, r.Runner, env, r.Project, r.URL, branch)
 	if err != nil {
 		return err
 	}
@@ -93,7 +95,7 @@ func (r Review) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	diff, err := r.git(ctx, gitTimeout, "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv",
+	diff, err := git(ctx, r.Runner, r.Project, gitTimeout, "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv",
 		"--src-prefix=a/", "--dst-prefix=b/", "--find-renames", "--unified=3", "--inter-hunk-context=0", base, head)
 	if err != nil {
 		return err
@@ -105,7 +107,7 @@ func (r Review) Run(ctx context.Context) error {
 	comments, body := split(notes, shown)
 
 	for _, note := range notes {
-		if err := r.say("\n%s\n%s\n", place(note), note.Body); err != nil {
+		if err := r.say("\n%s\n%s\n", Place(note), note.Body); err != nil {
 			return err
 		}
 	}
@@ -128,35 +130,41 @@ func (r Review) Run(ctx context.Context) error {
 	return nil
 }
 
-// fetch gets the commits of the pull request and returns the two to compare, as GitHub does. It uses the account of the hub,
-// not the remotes of the clone.
-func (r Review) fetch(ctx context.Context, env map[string]string, repository, number, branch string) (base, head string, err error) {
+// Commits fetches a pull request into a clone and returns the two commits to compare, as GitHub does. branch is the one into
+// which it goes. It uses the account of the hub, not the remotes of the clone, whose files and branches stay as they are.
+func Commits(ctx context.Context, runner execx.Runner, env map[string]string, project, address, branch string) (base, head string, err error) {
+	repository, number, err := github.Parts(address)
+	if err != nil {
+		return "", "", err
+	}
 	env = maps.Clone(env)
 	env["GIT_TERMINAL_PROMPT"] = "0"
-	refs := "refs/taskhub/" + repository + "/" + number
-	if _, err := r.git(execx.WithEnv(ctx, env), fetchTimeout, "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
+	refs := "refs/taskhub/" + rand.Text() // another fetch can run at the same time, also in another process
+	defer func() {
+		for _, ref := range []string{"/head", "/base"} { // git keeps the commits for days, and the clone stays tidy
+			if _, failed := git(context.WithoutCancel(ctx), runner, project, gitTimeout, "update-ref", "-d", refs+ref); err == nil {
+				err = failed
+			}
+		}
+	}()
+	if _, err := git(execx.WithEnv(ctx, env), runner, project, fetchTimeout, "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
 		"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "https://github.com/"+repository+".git",
 		"+refs/pull/"+number+"/head:"+refs+"/head", "+refs/heads/"+branch+":"+refs+"/base"); err != nil {
 		return "", "", err
 	}
-	if head, err = r.git(ctx, gitTimeout, "rev-parse", "--verify", refs+"/head"); err != nil {
+	if head, err = git(ctx, runner, project, gitTimeout, "rev-parse", "--verify", refs+"/head"); err != nil {
 		return "", "", err
 	}
-	if base, err = r.git(ctx, gitTimeout, "merge-base", refs+"/base", refs+"/head"); err != nil {
+	if base, err = git(ctx, runner, project, gitTimeout, "merge-base", refs+"/base", refs+"/head"); err != nil {
 		return "", "", err
-	}
-	for _, ref := range []string{"/head", "/base"} { // git keeps the commits for days, and the clone stays tidy
-		if _, err := r.git(ctx, gitTimeout, "update-ref", "-d", refs+ref); err != nil {
-			return "", "", err
-		}
 	}
 	return strings.TrimSpace(base), strings.TrimSpace(head), nil
 }
 
-func (r Review) git(ctx context.Context, timeout time.Duration, args ...string) (string, error) {
+func git(ctx context.Context, runner execx.Runner, project string, timeout time.Duration, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	stdout, stderr, code, err := r.Runner.Run(ctx, "", "git", append([]string{"-C", r.Project}, args...)...)
+	stdout, stderr, code, err := runner.Run(ctx, "", "git", append([]string{"-C", project}, args...)...)
 	if err != nil {
 		return "", err
 	}

@@ -965,14 +965,17 @@ export function inboxGroups(items) {
   return [...found].map(([project, list]) => ({ project, items: list.sort((a, b) => rank.indexOf(a.reason) - rank.indexOf(b.reason) || b.updated_at - a.updated_at) }));
 }
 
-/** Keeps in storage which projects of the inbox are collapsed. */
-export function folds(storage, name) {
+/** Keeps in storage which projects of the inbox are collapsed, or other names. Only the last max of them stay. */
+export function folds(storage, name, max = Infinity) {
   const projects = new Set(JSON.parse(storage.getItem(name) ?? '[]'));
   return {
     has: (project) => projects.has(project),
     toggle(project) {
       if (!projects.delete(project)) {
         projects.add(project);
+      }
+      for (const old of [...projects].slice(0, Math.max(0, projects.size - max))) {
+        projects.delete(old);
       }
       storage.setItem(name, JSON.stringify([...projects]));
     },
@@ -1233,4 +1236,59 @@ export function receipts(post) {
       return true;
     },
   };
+}
+
+// --- the changes of a pull request ---
+
+const manyLines = 1000; // changed lines from which a file starts collapsed
+
+export const isLarge = ({ added, removed }) => added + removed > manyLines;
+
+/** Says what happened to a file besides its lines. */
+export function fileFacts({ status, old, binary, added, removed, old_mode: from, new_mode: to }) {
+  const facts = [{ A: 'new file', D: 'deleted', R: `renamed from ${old}`, C: `copied from ${old}`, T: 'another type' }[status],
+    from && `mode ${from} → ${to}`, binary && 'binary', isLarge({ added, removed }) && 'large'];
+  return facts.filter(Boolean).join(', ');
+}
+
+/** Returns the lines on GitHub for a click on a row, or on two rows of one change. The side is that of the new lines if they
+ * have both. Returns null if the rows have no side in common. */
+export function linesAt(row, other = row) {
+  const [side, a, b] = row.n && other.n ? ['RIGHT', row.n, other.n] : ['LEFT', row.o, other.o];
+  return a && b ? { side, start_line: Math.min(a, b), line: Math.max(a, b) } : null;
+}
+
+/** Returns where the last line of a thread or note is, as {hunk, row}, or null if the changes do not show it. */
+export function placeIn(hunks, { side, line }) {
+  for (const [hunk, { rows }] of hunks.entries()) {
+    const row = line ? rows.findIndex(({ o, n }) => (side === 'LEFT' ? o : n) === line) : -1;
+    if (row >= 0) {
+      return { hunk, row };
+    }
+  }
+  return null;
+}
+
+/** Names the lines of a thread or note. */
+export function placeName({ side, line, start_line: start }) {
+  if (!line) {
+    return 'whole file';
+  }
+  return `${start && start < line ? `lines ${start}–${line}` : `line ${line}`}${side === 'LEFT' ? ', before the change' : ''}`;
+}
+
+/** Names a change by its lines, the new ones if it has them. */
+export function hunkName({ rows }) {
+  const numbers = rows.map(({ n }) => n).filter(Boolean);
+  const [first, last] = numbers.length > 0 ? [numbers[0], numbers.at(-1)] : [rows[0].o, rows.at(-1).o];
+  return first === last ? `Line ${first}` : `Lines ${first}–${last}`;
+}
+
+/** Sorts the notes of a pull request: those that can be sent, and for each review that may have arrived its notes. */
+export function noteGroups(notes) {
+  const attempts = new Map();
+  for (const note of notes.filter(({ attempt, sending }) => attempt && !sending)) {
+    attempts.set(note.attempt, [...attempts.get(note.attempt) ?? [], note]);
+  }
+  return { open: notes.filter(({ attempt }) => !attempt), unsure: [...attempts].map(([attempt, list]) => ({ attempt, notes: list })) };
 }

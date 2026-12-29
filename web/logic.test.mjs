@@ -1039,3 +1039,31 @@ test('forms of new tasks in the list', () => {
   assert.deepEqual(found('implementing', ''), []);
   assert.deepEqual(logic.filters([], now, '', '', 2), [{ key: 'needs', label: 'Needs you', count: 2 }]);
 });
+
+test('lines, places and notes in the changes of a pull request', () => {
+  const rows = [{ o: 4, n: 4 }, { o: 5 }, { n: 5 }, { n: 6 }];
+  assert.deepEqual(logic.linesAt(rows[1]), { side: 'LEFT', start_line: 5, line: 5 });
+  assert.deepEqual(logic.linesAt(rows[3], rows[0]), { side: 'RIGHT', start_line: 4, line: 6 });
+  assert.deepEqual(logic.linesAt(rows[0], rows[1]), { side: 'LEFT', start_line: 4, line: 5 });
+  assert.equal(logic.linesAt(rows[1], rows[2]), null);
+  const hunks = [{ rows: [{ n: 1 }] }, { rows }];
+  assert.deepEqual(logic.placeIn(hunks, { side: 'RIGHT', line: 5 }), { hunk: 1, row: 2 });
+  assert.deepEqual(logic.placeIn(hunks, { side: 'LEFT', line: 5 }), { hunk: 1, row: 1 });
+  assert.equal(logic.placeIn(hunks, { side: 'LEFT', line: 6 }), null);
+  assert.equal(logic.placeIn(hunks, { side: 'LEFT', line: 0 }), null); // an added row has no old number
+  assert.deepEqual([{ line: 0 }, { line: 3, side: 'RIGHT', start_line: 0 }, { line: 3, side: 'LEFT', start_line: 2 }].map(logic.placeName), ['whole file', 'line 3', 'lines 2–3, before the change']);
+  assert.deepEqual([{ rows }, { rows: [{ o: 7 }] }].map(logic.hunkName), ['Lines 4–6', 'Line 7']);
+  const file = { status: 'M', old: '', binary: false, added: 1, removed: 0, old_mode: '', new_mode: '' };
+  assert.equal(logic.fileFacts(file), '');
+  assert.equal(logic.fileFacts({ ...file, status: 'R', old: 'a', old_mode: '100644', new_mode: '100755' }), 'renamed from a, mode 100644 → 100755');
+  assert.deepEqual([1000, 1001].map((added) => logic.isLarge({ added, removed: 0 })), [false, true]);
+  const notes = [{ id: 1, attempt: '' }, { id: 2, attempt: 'x', sending: true }, { id: 3, attempt: 'y' }, { id: 4, attempt: 'y' }];
+  assert.deepEqual(logic.noteGroups(notes), { open: [notes[0]], unsure: [{ attempt: 'y', notes: [notes[2], notes[3]] }] });
+});
+
+test('only the last names stay collapsed', () => {
+  const kept = new Map();
+  const folds = logic.folds({ getItem: (name) => kept.get(name) ?? null, setItem: (name, value) => kept.set(name, value) }, 'folds', 2);
+  ['a', 'b', 'c'].forEach(folds.toggle);
+  assert.deepEqual(['a', 'b', 'c'].map(folds.has), [false, true, true]);
+});

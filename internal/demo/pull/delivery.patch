@@ -1,0 +1,38 @@
+diff --git a/cart/delivery.go b/cart/delivery.go
+index 4ab7a74..bcebbfd 100644
+--- a/cart/delivery.go
++++ b/cart/delivery.go
+@@ -5,7 +5,8 @@ import "time"
+ 
+ /*
+ Delivery times are in the time zone of the shop.
+-A parcel leaves on the day after the order.
++A parcel leaves on the next day on which the shop is open.
++Holidays are not known here.
+ */
+ 
+ // Cutoff is the hour after which an order counts for the next day.
+@@ -17,7 +18,13 @@ func DeliveryDate(ordered time.Time) time.Time {
+ 	if ordered.Hour() >= Cutoff {
+ 		day = day.AddDate(0, 0, 1)
+ 	}
+-	return day.AddDate(0, 0, 2)
++	for left := 2; left > 0; {
++		day = day.AddDate(0, 0, 1)
++		if !Weekend(day) {
++			left--
++		}
++	}
++	return day
+ }
+ 
+ // Weekend says whether the shop is closed on a day.
+@@ -27,7 +34,7 @@ func Weekend(day time.Time) bool {
+ 
+ // Label is the text beside the parcel.
+ func Label(day time.Time) string {
+-	return "Arrives on " + day.Format("2 January")
++	return "Arrives on " + day.Format("Monday, 2 January")
+ }
+ 
+ // Late says whether a parcel should be there already.

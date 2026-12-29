@@ -688,3 +688,17 @@ Run on 2026-12-29 with agterm 0.49.1, in a minimized window of its own, with the
 
 - `README.md:7` was refused in this run, because the hub used `--text` for markdown with a line. It now uses `--markdown` and leaves out the line; the tests with the fake `agtermctl` cover that.
 - **Not checked:** how the panel and the links look (the window was minimized), which keys close the panel, real mouse clicks, selecting the text of a link, and how often agents follow the new rule for names.
+
+### Changes of a pull request: pass
+
+Run on 2026-12-29 with git and gh, and with the page of `serve --demo` in WebKit of Playwright, at 1280 and at 390 pixels, in the light and the dark theme.
+
+| Check | Observed |
+|---|---|
+| Two commits of a small repository: another mode, new, empty, deleted, binary and renamed files, no line break at the end, lines that begin with `---` and `++`, a file name with `<i>` and an umlaut | All files listed. The lines read for each file agree with the numbers of `git diff --numstat` |
+| The last 12 commits on the first line of this repository, 86 files | The numbers agree for each file |
+| An open pull request of a public repository with one file and no threads, only read | Its state, commits, file and colors were read. No name of the fetch was left in the clone, and its files stayed the same |
+| Page: note, note on a range, reload, reply, resolve, collapse, send | Worked against the sample data. Nothing was sent to GitHub |
+
+- **Not checked:** real threads, and a real reply, resolve and review from the page. Tests with a fake `gh` cover them.
+- **Not checked:** the page in the iPhone app of agterm.

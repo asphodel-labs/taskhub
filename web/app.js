@@ -1,3 +1,4 @@
+import { changesView } from '/changes.js';
 import { atEnd, drawInto, h, icon, mayFollow, patchChildren, setText } from '/dom.js';
 import { taskForm } from '/form.js';
 import * as logic from '/logic.js';
@@ -71,14 +72,17 @@ function close() {
   const reviewed = new Map([...reviews.values(), ...noteDrafts.all().map(({ task, text }) => ({ question: task, ...text }))].map((review) => [review.question, review]));
   const notes = [...reviewed.values()].filter((review) => review.notes.length > 0)
     .map((review) => ({ id: `notes ${review.question}`, text: logic.notesText(review), busy: review.sending ?? false }));
+  const pullNotes = pullNoteDrafts.all().map(({ task, text }) => ({ id: `pull note ${task}`, text: text.text, busy: false }));
   const forms = formDrafts.all().map(({ task, text }) => ({ id: `form ${task}`, text: `${text.title}\n\n${text.description}`, busy: false }));
-  const { unsent, unsure } = logic.leftover([...boxes.values(), ...notOpened, ...notes, ...forms], outbox.all());
+  const { unsent, unsure } = logic.leftover([...boxes.values(), ...notOpened, ...notes, ...pullNotes, ...forms], outbox.all());
   reviews.clear();
   sessionStorage.removeItem(draftsKey);
   sessionStorage.removeItem(outboxKey);
   sessionStorage.removeItem(notesKey);
   localStorage.removeItem(foldsKey);
   sessionStorage.removeItem(formsKey);
+  sessionStorage.removeItem(pullNotesKey);
+  localStorage.removeItem(changesKey);
   document.title = `${title}: reopen`;
   const parts = [h('h1', {}, `This is no longer the hub “${title}”`),
     h('p', {}, 'Another program answers at this address now. Nothing more is shown or sent from this page. Close it and open the hub again.')];
@@ -361,7 +365,7 @@ const receipts = logic.receipts((_, upTo) => post('/api/chat/read', { message: u
 
 /** Marks Chat as read if the user sees it now. If that fails, the next drawing or focus tries again. */
 async function markRead() {
-  if (!document.hasFocus() || closed || review.shown()) { // a document covers everything else
+  if (!document.hasFocus() || closed || review.shown() || changes.shown()) { // a document covers everything else
     return;
   }
   const last = state.chat.findLast(({ recipient }) => recipient === 'user')?.id ?? 0;
@@ -546,6 +550,7 @@ const actions = {
       say(done);
     }
   },
+  changes: ({ path, url }) => showChanges(path, url),
   'inbox-revdiff': ({ id }) => post(`/api/inbox/${id}/revdiff`),
   confirm: ({ task, finished }) => post(`/api/tasks/${task}/confirm`, { finished_at: Number(finished) }),
   open: ({ task }) => post(`/api/tasks/${task}/open`),
@@ -818,6 +823,12 @@ $('side').addEventListener('pointerdown', (event) => {
 });
 
 document.addEventListener('keydown', (event) => {
+  if (changes.shown()) { // the keys below are for what is behind it
+    if (!closed && !$('dialog').open && !event.isComposing) {
+      changes.press(event);
+    }
+    return;
+  }
   if (closed || !state || !taskID || $('dialog').open || event.isComposing) {
     return;
   }
@@ -871,7 +882,7 @@ $('search').addEventListener('input', () => {
 });
 
 document.addEventListener('keydown', (event) => {
-  if (closed || !state || $('dialog').open || review.shown() || !event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.target.closest('input, textarea')) {
+  if (closed || !state || $('dialog').open || review.shown() || changes.shown() || !event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.target.closest('input, textarea')) {
     return; // in a text field these keys move the cursor
   }
   if (event.code === 'KeyF' && $('search').checkVisibility()) { // a narrow page can hide the list
@@ -983,9 +994,7 @@ async function openDocument(question) {
     reviews.set(question, opened);
   }
   review.show(opened);
-  for (const part of document.querySelectorAll('main > section:not(#review)')) {
-    part.inert = true;
-  }
+  setInert('review', true);
   drawDocument();
 }
 
@@ -1014,9 +1023,7 @@ function leaveDocument() {
     return;
   }
   review.hide();
-  for (const part of document.querySelectorAll('main > section')) {
-    part.inert = false;
-  }
+  setInert('review', false);
   noteDrafts.flush(opened.question);
 }
 
@@ -1075,6 +1082,59 @@ async function lateNotes(question) {
     throw new Error('the question is still open');
   }
   return text;
+}
+
+// --- the changes of a pull request ---
+
+const pullNotesKey = `taskhub ${hub} pull notes`;
+const changesKey = `taskhub ${hub} changes`;
+
+const pullNoteDrafts = logic.drafts(sessionStorage, pullNotesKey, async ({ task: id, text: { api, url, ...note } }) => {
+  if (note.text.trim() === '' && !changes.inHub(id)) {
+    return true; // the hub never got it
+  }
+  try {
+    const body = JSON.stringify({ ...note, new: !changes.inHub(id) });
+    const { version } = await (await call('POST', `${api}/changes/note`, body, {}, body.length < maxKeepalive)).json();
+    changes.saved(id, version, '');
+    return true;
+  } catch (error) {
+    const line = `Your note at ${note.path} of ${logic.pullName(url)} was not saved: ${error.message}.`;
+    if (!closed) {
+      changes.saved(id, 0, line);
+      if (!changes.shown()) {
+        say(line, true);
+      }
+    }
+    return false; // the page keeps it and tries again
+  }
+});
+
+const changes = changesView({
+  call: (method, path, body, limit) => call(method, path, body === undefined ? undefined : JSON.stringify(body), {}, false, limit),
+  confirm,
+  keep: (id, note) => pullNoteDrafts.keep(id, note),
+  flush: () => Promise.all(pullNoteDrafts.all().map(({ task }) => pullNoteDrafts.flush(task))),
+  now,
+  closed: () => closed,
+  back() {
+    changes.hide();
+    setInert('changes', false);
+    draw();
+    $('tasks').focus({ preventScroll: true });
+  },
+}, logic.folds(localStorage, changesKey, 1000));
+
+/** Makes the page behind a view that covers it inert, or usable again. */
+function setInert(over, is) {
+  for (const part of document.querySelectorAll(`main > section:not(#${over})`)) {
+    part.inert = is;
+  }
+}
+
+function showChanges(path, url) {
+  setInert('changes', true);
+  changes.show(path, url);
 }
 
 // --- the form of a new task ---
@@ -1584,7 +1644,7 @@ $('new-task').addEventListener('click', () => {
 });
 
 // a page that goes away or into the background saves the drafts at once
-const leave = () => [drafts, noteDrafts, formDrafts].forEach((kept) => kept.leave());
+const leave = () => [drafts, noteDrafts, formDrafts, pullNoteDrafts].forEach((kept) => kept.leave());
 document.addEventListener('visibilitychange', () => document.hidden && leave());
 window.addEventListener('pagehide', leave);
 window.addEventListener('focus', () => state && markRead());

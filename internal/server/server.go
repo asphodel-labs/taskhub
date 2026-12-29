@@ -56,6 +56,7 @@ type Options struct {
 	Report  func(error)   // gets the failures that the user only sees as "failed"
 	GitHub  github.Client // without a Runner nothing is checked
 	Git     execx.Runner  // nil: the page shows no changes in the code, branches are not followed, and worktrees stay
+	Changes execx.Runner  // runs git and gh for the changes of a pull request
 	// Skills returns the skills that an agent has in the folder of a project.
 	Skills func(ctx context.Context, dir string) ([]skills.Skill, error)
 }
@@ -72,6 +73,9 @@ type Server struct {
 
 	mu    sync.Mutex         // also while a key is pressed
 	stops map[turn]time.Time // when Esc was pressed, or may have been
+
+	reviewMu sync.Mutex
+	reviews  map[string]bool // that are on their way to GitHub now, by their attempt
 
 	codeMu   sync.Mutex // held while git works
 	lastCode codeCache
@@ -96,7 +100,7 @@ func New(o Options, l net.Listener) (*Server, error) {
 	if err := t.Execute(&page, o.Hub); err != nil {
 		return nil, fmt.Errorf("prepare the page: %w", err)
 	}
-	return &Server{Options: o, listener: l, page: page.Bytes(), uploadAge: uploadAge, refresh: make(chan struct{}, 1), stops: map[turn]time.Time{}}, nil
+	return &Server{Options: o, listener: l, page: page.Bytes(), uploadAge: uploadAge, refresh: make(chan struct{}, 1), stops: map[turn]time.Time{}, reviews: map[string]bool{}}, nil
 }
 
 // Run answers requests until the context ends or the listener fails, and closes the listener.
@@ -153,7 +157,7 @@ func (s *Server) handler() http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(s.page) // the browser is gone if this fails
 	})
-	for _, name := range []string{"style.css", "app.js", "dom.js", "form.js", "logic.js", "review.js", "view.js", "icon.svg"} {
+	for _, name := range []string{"style.css", "app.js", "changes.js", "dom.js", "form.js", "logic.js", "review.js", "view.js", "icon.svg"} {
 		mux.HandleFunc("GET /"+name, func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, web.Files, name) })
 	}
 	mux.HandleFunc("GET /attachments/{hub}/{id}", s.attachment)
@@ -205,6 +209,17 @@ func (s *Server) handler() http.Handler {
 		"/api/tasks/{id}/confirm":    s.confirm,
 	} {
 		mux.HandleFunc("POST "+path, s.api(do))
+	}
+	for tab, find := range map[string]findPull{"pulls": s.taskChanges, "inbox": s.inboxChanges} {
+		changes := "/api/" + tab + "/{id}/changes"
+		mux.HandleFunc("GET "+changes, s.api(s.of(find, s.changes)))
+		mux.HandleFunc("GET "+changes+"/file", s.api(s.of(find, s.changedFile)))
+		mux.HandleFunc("GET "+changes+"/threads", s.api(s.of(find, s.threads)))
+		mux.HandleFunc("POST "+changes+"/reply", s.api(s.of(find, s.replyThread)))
+		mux.HandleFunc("POST "+changes+"/resolve", s.api(s.of(find, s.resolveThread)))
+		mux.HandleFunc("POST "+changes+"/note", s.api(s.of(find, s.savePullNote)))
+		mux.HandleFunc("POST "+changes+"/send", s.api(s.of(find, s.sendPullNotes)))
+		mux.HandleFunc("POST "+changes+"/decide", s.api(s.of(find, s.decidePullNotes)))
 	}
 	return s.guard(mux)
 }
@@ -322,7 +337,7 @@ var refusals = map[int][]error{
 	http.StatusNotFound:   {store.ErrNotFound},
 	http.StatusConflict: {store.ErrQuestionClosed, store.ErrOfferClosed, store.ErrNotUncertain, store.ErrStale, store.ErrNotStale,
 		store.ErrResending, store.ErrNotUnfinished, store.ErrAttachment, store.ErrSendKey, store.ErrChanged, store.ErrNoOpenSession, store.ErrTaskState,
-		store.ErrRunExists, store.ErrRunNotActive, store.ErrFormClosed},
+		store.ErrRunExists, store.ErrRunNotActive, store.ErrFormClosed, store.ErrNoteGone, store.ErrNotesChanged, store.ErrAttempt},
 	http.StatusUnsupportedMediaType: {images.ErrType},
 }
 

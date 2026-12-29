@@ -161,8 +161,18 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 - **Not merged**: the main branch lacks commits of its branch. The task stays in the list, also after a day, until they are merged.
 - **Merged, not pushed**: the work is only in your local main branch. A repository without a main branch on `origin` never shows this.
 - **Session open**: the session of the agent is still there after you clicked Done.
+- **Worktree kept**: the hub did not remove a worktree of the task. The task stays in the list and says why.
 
 The agent names its branch with the result, and is told to ask you before that what happens with an unmerged one. The hub checks the branch with git every 15 seconds while the page is open, and reads `origin` as you fetched it last. A pull request of the task that was merged on GitHub counts as merged and pushed. The hub cannot see whether something is installed or deployed: the agent is told to write that in the result, after "To use it:". Tasks that were finished before this version have no label for their branch.
+
+**Worktrees.** The hub notes which worktrees the agent of a task makes with `git worktree add` or the tool EnterWorktree, and an agent can name one that the hub missed. After you clicked Done, the hub checks them every minute while the page is open, and removes one if all of this is true:
+
+- No other task that has used it is open, and no session of its tasks is left.
+- No pull request of its tasks is open.
+- Its work is in the main branch, also after a squash merge, or in a merged pull request of the task. A worktree in which nothing was committed, such as for a review, needs no merge.
+- It has no changes that are not committed, and no new files. Files that git ignores, such as `bin/` or `.env`, are deleted with it.
+
+With the worktree goes its local branch, if its changes are in the main branch or in that pull request. The hub never deletes the main branch, or anything on `origin`. It does not touch worktrees that no task has made or named, and those from before this version. To find a squash merge without a pull request of the task, it needs git 2.38 or later.
 
 **Use a skill.** Type `/` in the box of a task. The list shows the skills that its agent has: yours, those of your plugins and those of the project. Keep typing to search, ↑ and ↓ move, Enter or Tab takes the name, and Esc closes the list. Add what the skill needs, and send it.
 

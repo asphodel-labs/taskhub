@@ -33,7 +33,7 @@ func (c call) tool(ctx context.Context) (int, error) {
 	if notMine(err) {
 		return 0, nil
 	}
-	return 0, errors.Join(err, c.savePull(ctx), c.giveText(ctx))
+	return 0, errors.Join(err, c.savePull(ctx), c.saveWorktrees(ctx), c.giveText(ctx))
 }
 
 // savePull saves the pull request that the tool call has created. gh prints its address last. It also does so if it

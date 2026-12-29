@@ -55,7 +55,7 @@ type Options struct {
 	Wake    func()        // starts a pass of the engine
 	Report  func(error)   // gets the failures that the user only sees as "failed"
 	GitHub  github.Client // without a Runner nothing is checked
-	Git     execx.Runner  // nil: the page shows no changes in the code, and branches are not followed
+	Git     execx.Runner  // nil: the page shows no changes in the code, branches are not followed, and worktrees stay
 	// Skills returns the skills that an agent has in the folder of a project.
 	Skills func(ctx context.Context, dir string) ([]skills.Skill, error)
 }

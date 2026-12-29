@@ -46,9 +46,10 @@ export function leftovers(task) {
   if (task.state !== 'done') {
     return [];
   }
-  const { branch, run } = task;
+  const { branch, run, worktrees = [] } = task;
   return [branch?.place === 'unmerged' && { text: 'Not merged', tone: 'needs', title: branchText(branch) },
     branch?.place === 'merged' && { text: 'Merged, not pushed', tone: 'working', title: branchText(branch) },
+    worktrees.length > 0 && { text: 'Worktree kept', tone: 'plain', title: worktreeText(worktrees) },
     run?.session && !task.to_check && { text: 'Session open', tone: 'plain', title: 'The session of the agent is still open' }].filter(Boolean);
 }
 
@@ -56,6 +57,8 @@ function branchText({ name, place, missing }) {
   return place === 'merged' ? 'The work is in the local main branch, but not on origin.'
     : `${several(missing, 'commit')} of the branch ${name} ${missing === 1 ? 'is' : 'are'} not in the main branch.`;
 }
+
+const worktreeText = (worktrees) => worktrees.map(({ path, reason }) => `The worktree ${path} was kept: ${reason}.`).join(' ');
 
 function need(task, now) {
   const [question] = task.questions;
@@ -509,7 +512,7 @@ export function headline(task, queued) {
     case 'moved':
       return 'Another session has taken over this work.';
     case 'done':
-      return `${resultLabel(task.result_kind)}. ${task.branch ? `${branchText(task.branch)} ` : ''}Write below to continue under the same number.`;
+      return `${resultLabel(task.result_kind)}. ${task.branch ? `${branchText(task.branch)} ` : ''}${task.worktrees?.length > 0 ? `${worktreeText(task.worktrees)} ` : ''}Write below to continue under the same number.`;
     case 'new': case 'opening':
       return 'A session with an agent opens.';
   }

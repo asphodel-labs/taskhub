@@ -126,7 +126,7 @@ func (c Client) PullCommit(ctx context.Context, env map[string]string, address s
 		return p, "", errors.New("GitHub did not return the pull request")
 	}
 	p = store.PullStatus{Title: pull.Title, State: pull.State, Draft: pull.IsDraft, Mergeable: pull.Mergeable, Review: pull.ReviewDecision,
-		Comments: pull.Comments.TotalCount}
+		Comments: pull.Comments.TotalCount, Commit: pull.HeadRefOid}
 	if pull.ClosedAt != nil {
 		p.ClosedAt = pull.ClosedAt.UnixMilli()
 	}

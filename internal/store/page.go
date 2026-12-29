@@ -47,9 +47,10 @@ type TaskCard struct {
 	Questions []Question // open, to the user
 	Offers    []Offer    // open
 	Pulls     []Pull
-	Branch    *Branch // of a finished task, if its work is not yet where it belongs
-	Texts     int     // texts of the user that no agent is proven to have read
-	ClosedAt  int64   // when the task was closed or lost, 0 if it is open
+	Branch    *Branch        // of a finished task, if its work is not yet where it belongs
+	Worktrees []KeptWorktree // of a confirmed task
+	Texts     int            // texts of the user that no agent is proven to have read
+	ClosedAt  int64          // when the task was closed or lost, 0 if it is open
 	// Waited is the time in which nobody worked on the task, in milliseconds.
 	Waited int64
 	// LeftWaited is the part of Waited since the agent gave its estimate.
@@ -99,7 +100,7 @@ func (s *Store) Revision(ctx context.Context) (int64, error) {
 }
 
 // Page returns the state of the hub. all adds the tasks that were closed more than a day ago; without it only those
-// of them are there that wait for the user or have work that is not merged.
+// of them are there that wait for the user, have work that is not merged, or have a worktree that was kept.
 func (s *Store) Page(ctx context.Context, all bool) (p Page, revision int64, err error) {
 	revision, err = s.Read(ctx, func(tx *sql.Tx) error {
 		p.Now = nowMS()
@@ -124,7 +125,7 @@ func (s *Store) Page(ctx context.Context, all bool) (p Page, revision int64, err
 		}
 		tasks, err := queryInts(ctx, tx, `SELECT id FROM tasks
 			WHERE ?1 OR state NOT IN ('done', 'moved') OR finished_at >= ?2 OR `+needsUser+`
-			OR id IN (SELECT task_id FROM branches WHERE place = 'unmerged' AND `+leftBranch+`) ORDER BY id`, all, since)
+			OR id IN (SELECT task_id FROM branches WHERE place = 'unmerged' AND `+leftBranch+`) OR `+hasKept+` ORDER BY id`, all, since)
 		if err != nil {
 			return err
 		}
@@ -243,6 +244,11 @@ func taskCard(ctx context.Context, tx *sql.Tx, id, now int64) (c TaskCard, err e
 	}
 	if len(branches) > 0 {
 		c.Branch = &branches[0]
+	}
+	if c.State == TaskDone && !c.ToCheck {
+		if c.Worktrees, err = keptWorktrees(ctx, tx, id); err != nil {
+			return c, err
+		}
 	}
 	err = tx.QueryRowContext(ctx, `SELECT
 		(SELECT count(*) FROM messages WHERE task_id = ?1 AND recipient = 'task' AND author = 'user' AND state IN ('queued', 'uncertain')),

@@ -63,10 +63,11 @@ var commands = map[string]Command{
 	"review": {"review FILE 'question' ['answer' ...] [--at 'LINES: question']", map[string]bool{"at": true}, Call.review},
 	"finish": {"finish 'result' --good|--bad|--answer [--branch NAME|--no-branch]",
 		map[string]bool{"good": false, "bad": false, "answer": false, "branch": true, "no-branch": false}, Call.finish},
-	"moved":   {"moved 'who'", nil, Call.moved},
-	"reply":   {"reply NUMBER 'text'", nil, Call.reply},
-	"pr":      {"pr URL", nil, Call.pr},
-	"history": {"history [TASK]", nil, Call.history},
+	"moved":    {"moved 'who'", nil, Call.moved},
+	"reply":    {"reply NUMBER 'text'", nil, Call.reply},
+	"pr":       {"pr URL", nil, Call.pr},
+	"worktree": {"worktree PATH", nil, Call.worktree},
+	"history":  {"history [TASK]", nil, Call.history},
 }
 
 // Run handles one command of a task's agent.
@@ -403,6 +404,43 @@ func (c Call) pr(ctx context.Context) (string, error) {
 		return fmt.Sprintf("The hub follows this pull request already, for task #%d.", owner), nil
 	}
 	return "Saved. The user sees the pull request in the hub.", err
+}
+
+// worktree reports a worktree that the hub did not notice by itself.
+func (c Call) worktree(ctx context.Context) (string, error) {
+	if err := c.Args.Count(1, 1); err != nil {
+		return "", err
+	}
+	run, err := c.Store.CheckCaller(ctx, c.Caller)
+	if err != nil {
+		return "", err
+	}
+	if run.TaskID == 0 {
+		return "", store.ErrNotTask
+	}
+	task, err := c.Store.Task(ctx, run.TaskID)
+	if err != nil {
+		return "", err
+	}
+	named, err := os.Stat(c.Args.Texts[0])
+	if err != nil {
+		return "", err
+	}
+	all, err := git.Worktrees(ctx, c.Git, task.ProjectPath)
+	if err != nil {
+		return "", err
+	}
+	for _, w := range all {
+		if info, err := os.Stat(w.Path); err != nil || !os.SameFile(info, named) {
+			continue
+		}
+		origin, _, err := git.History(ctx, c.Git, w.Path)
+		if err != nil {
+			return "", err
+		}
+		return "Saved. The hub removes this worktree when the user has confirmed the result and its work is merged.", c.Store.AddWorktree(ctx, c.Caller, w.Path, origin)
+	}
+	return "", fmt.Errorf("%s is not the folder of a worktree of %s, so nothing was saved", c.Args.Texts[0], task.ProjectPath)
 }
 
 // history prints the caller's own task, or for the router the one that it names.

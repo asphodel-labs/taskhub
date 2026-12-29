@@ -20,6 +20,7 @@ type PullStatus struct {
 	Unresolved int    // threads of review comments
 	Comments   int    // in the conversation
 	ClosedAt   int64  // when it was merged or closed, 0 if it is open
+	Commit     string // the last one
 }
 
 // Pull is a pull request that the agent of a task has created.
@@ -62,8 +63,8 @@ func (s *Store) SavePull(ctx context.Context, id int64, p PullStatus, failure st
 			return err
 		}
 		_, err := change(ctx, tx, "save status", `UPDATE pulls SET title = ?, state = ?, draft = ?, mergeable = ?, review = ?, checks = ?,
-			unresolved = ?, comments = ?, closed_at = nullif(?, 0), error = '', checked_at = ? WHERE id = ?`,
-			p.Title, p.State, p.Draft, p.Mergeable, p.Review, p.Checks, p.Unresolved, p.Comments, p.ClosedAt, nowMS(), id)
+			unresolved = ?, comments = ?, closed_at = nullif(?, 0), last_commit = ?, error = '', checked_at = ? WHERE id = ?`,
+			p.Title, p.State, p.Draft, p.Mergeable, p.Review, p.Checks, p.Unresolved, p.Comments, p.ClosedAt, p.Commit, nowMS(), id)
 		return err
 	})
 }
@@ -95,7 +96,7 @@ func (s *Store) DuePulls(ctx context.Context, since int64) (pulls []Pull, err er
 
 func readPulls(ctx context.Context, tx *sql.Tx, where string, args ...any) (pulls []Pull, err error) {
 	rows, err := tx.QueryContext(ctx, `SELECT pulls.id, task_id, tasks.title, project_path, url, pulls.title, pulls.state, pulls.draft, mergeable, review, checks,
-		unresolved, comments, coalesce(closed_at, 0), error, coalesce(checked_at, 0)
+		unresolved, comments, coalesce(closed_at, 0), last_commit, error, coalesce(checked_at, 0)
 		FROM pulls JOIN tasks ON tasks.id = task_id WHERE `+where+` ORDER BY pulls.id`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("read pull requests: %w", err)
@@ -104,7 +105,7 @@ func readPulls(ctx context.Context, tx *sql.Tx, where string, args ...any) (pull
 	for rows.Next() {
 		var p Pull
 		if err := rows.Scan(&p.ID, &p.TaskID, &p.TaskTitle, &p.ProjectPath, &p.URL, &p.Title, &p.State, &p.Draft, &p.Mergeable, &p.Review, &p.Checks,
-			&p.Unresolved, &p.Comments, &p.ClosedAt, &p.Error, &p.CheckedAt); err != nil {
+			&p.Unresolved, &p.Comments, &p.ClosedAt, &p.Commit, &p.Error, &p.CheckedAt); err != nil {
 			return nil, fmt.Errorf("read pull requests: %w", err)
 		}
 		pulls = append(pulls, p)

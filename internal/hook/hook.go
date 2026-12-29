@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/asphodel-labs/taskhub/internal/claudelog"
+	"github.com/asphodel-labs/taskhub/internal/execx"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
@@ -33,6 +34,7 @@ type Env struct {
 	Stdout  io.Writer
 	Stderr  io.Writer
 	Poll    time.Duration // how often a hook looks for a text or an answer
+	Git     execx.Runner
 }
 
 // input holds the fields of Claude Code's hook input that the handlers use.
@@ -40,6 +42,7 @@ type input struct {
 	Event          string `json:"hook_event_name"`
 	SessionID      string `json:"session_id"`
 	TranscriptPath string `json:"transcript_path"`
+	Dir            string `json:"cwd"`
 	Source         string `json:"source"`   // of SessionStart
 	AgentID        string `json:"agent_id"` // set in a subagent
 	PromptID       string `json:"prompt_id"`

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -791,4 +792,31 @@ func TestPR(t *testing.T) {
 		t.Errorf("pulls = %+v, %v", pulls, err)
 	}
 	newSession(t, true).refused("Only the agent of a task", "pr", "https://github.com/o/r/pull/7")
+}
+
+// worktreeGit has one linked worktree.
+type worktreeGit struct{ path string }
+
+func (g worktreeGit) Run(_ context.Context, _, _ string, args ...string) (string, string, int, error) {
+	if slices.Contains(args, "worktree") {
+		return "worktree /p\nHEAD a\n\nworktree " + g.path + "\nHEAD a\n\n", "", 0, nil
+	}
+	return "a HEAD@{5} \n", "", 0, nil
+}
+
+func TestWorktree(t *testing.T) {
+	s := newSession(t, false)
+	dir := t.TempDir()
+	s.env.Git = worktreeGit{dir}
+	s.refused("is not the folder of a worktree", "worktree", t.TempDir())
+	if out := s.ok("worktree", dir+"/"); !strings.Contains(out, "Saved") {
+		t.Errorf("answer = %q", out)
+	}
+	s.ok("finish", "ok", "--good", "--no-branch")
+	err := errors.Join(s.store.Confirm(t.Context(), 1, s.task().FinishedAt), s.store.EndRun(t.Context(), s.env.RunID, "", store.LogRead{Path: "/log"}))
+	list, listErr := s.store.UnneededWorktrees(t.Context())
+	if err != nil || listErr != nil || len(list) != 1 || list[0].Path != dir || list[0].MadeAt != 5 {
+		t.Errorf("worktrees = %+v, %v, %v", list, err, listErr)
+	}
+	newSession(t, true).refused("Only the agent of a task", "worktree", dir)
 }

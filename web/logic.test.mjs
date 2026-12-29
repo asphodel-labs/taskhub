@@ -23,6 +23,7 @@ test('what is left after a task is finished', () => {
   for (const [change, labels, line] of [
     [{}, [], 'Completed. Write'],
     [{ branch: branch('unmerged', 1) }, ['Not merged'], 'Completed. 1 commit of the branch topic is not in the main branch. Write'],
+    [{ worktrees: [{ path: 'wt/a', reason: 'it has changes that are not committed' }] }, ['Worktree kept'], 'Completed. The worktree wt/a was kept: it has changes that are not committed. Write'],
     [{ branch: branch('unmerged', 3), run: { session: true } }, ['Not merged', 'Session open'], 'Completed. 3 commits of the branch topic are not'],
     [{ branch: branch('merged') }, ['Merged, not pushed'], 'Completed. The work is in the local main branch, but not on origin. Write'],
     [{ state: 'running', run: { session: true } }, [], ''],

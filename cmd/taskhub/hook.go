@@ -6,6 +6,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/asphodel-labs/taskhub/internal/execx"
 	"github.com/asphodel-labs/taskhub/internal/hook"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
@@ -31,6 +32,6 @@ func runHook(inv invocation) int {
 	return hook.Run(context.Background(), inv.args[0], hook.Env{
 		Hub: inv.hub, DataDir: dir, Binary: binary,
 		RunID: os.Getenv("TASKHUB_RUN"), PaneID: os.Getenv("AGTERM_PANE_ID"),
-		Stdin: os.Stdin, Stdout: inv.stdout, Stderr: inv.stderr, Poll: 300 * time.Millisecond,
+		Stdin: os.Stdin, Stdout: inv.stdout, Stderr: inv.stderr, Poll: 300 * time.Millisecond, Git: execx.Exec{},
 	})
 }

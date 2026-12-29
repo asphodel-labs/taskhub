@@ -94,7 +94,7 @@ func TestPull(t *testing.T) {
 	c := Client{Runner: g}
 	env := map[string]string{TokenEnv: "secret"}
 	got, err := c.Pull(t.Context(), env, address)
-	want := store.PullStatus{Title: "Fix it", State: "OPEN", Draft: true, Mergeable: "CONFLICTING", Review: "CHANGES_REQUESTED", Checks: "FAILURE", Unresolved: 1, Comments: 2}
+	want := store.PullStatus{Title: "Fix it", State: "OPEN", Draft: true, Mergeable: "CONFLICTING", Review: "CHANGES_REQUESTED", Checks: "FAILURE", Unresolved: 1, Comments: 2, Commit: "abc"}
 	if err != nil || got != want {
 		t.Errorf("status = %+v, %v", got, err)
 	}

@@ -64,7 +64,8 @@ type taskJSON struct {
 	Questions   []questionJSON   `json:"questions"`
 	Offers      []offerJSON      `json:"offers"`
 	Pulls       []pullJSON       `json:"pulls"`
-	Branch      *branchJSON      `json:"branch"` // null if nothing is left to merge or push
+	Branch      *branchJSON      `json:"branch"`    // null if nothing is left to merge or push
+	Worktrees   []worktreeJSON   `json:"worktrees"` // that the hub did not remove after the task was confirmed
 }
 
 // runJSON is the last run of a task. A click on Stop, Start again or Close names it.
@@ -236,7 +237,7 @@ func (s *Server) taskJSON(c store.TaskCard) (taskJSON, error) {
 		Autopilot: c.Autopilot, Result: c.Result, ResultKind: c.ResultKind, ToCheck: c.ToCheck, Draft: c.Draft, DraftFor: c.DraftQuestion,
 		CreatedAt: c.CreatedAt, FinishedAt: c.FinishedAt, ClosedAt: c.ClosedAt, WaitedMS: c.Waited, LeftWaited: c.LeftWaited, WaitingText: c.Texts,
 		Run:       runJSON{ID: c.Run.ID, State: c.Run.State, Turn: c.Run.Turn, TurnNo: c.Run.TurnNo, Session: c.Session},
-		Questions: []questionJSON{}, Offers: []offerJSON{}, Pulls: s.pullsJSON(c.Pulls), Branch: branchOf(c.Branch)}
+		Questions: []questionJSON{}, Offers: []offerJSON{}, Pulls: s.pullsJSON(c.Pulls), Branch: branchOf(c.Branch), Worktrees: worktreesOf(c)}
 	var err error
 	if t.ResultHTML, err = toHTML(c.Result, s.folder(c.ProjectPath)); err != nil {
 		return t, err

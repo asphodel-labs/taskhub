@@ -26,8 +26,9 @@ func branchOf(b *store.Branch) *branchJSON {
 	return &branchJSON{Name: b.Name, Place: b.Place, Missing: b.Missing}
 }
 
-// followBranches checks the branches of finished tasks until the context ends, while a page is open.
+// followBranches checks the branches of finished tasks, and removes their worktrees, until the context ends, while a page is open.
 func (s *Server) followBranches(ctx context.Context) {
+	var worktreesAt time.Time // when they were checked last
 	tick := time.NewTicker(branchesEvery)
 	defer tick.Stop()
 	for {
@@ -41,6 +42,13 @@ func (s *Server) followBranches(ctx context.Context) {
 		}
 		if err := s.checkBranches(ctx); err != nil && ctx.Err() == nil {
 			s.Report(fmt.Errorf("check branches: %w", err))
+		}
+		if time.Since(worktreesAt) < worktreesEvery {
+			continue
+		}
+		worktreesAt = time.Now()
+		if err := s.removeWorktrees(ctx); err != nil && ctx.Err() == nil {
+			s.Report(fmt.Errorf("remove worktrees: %w", err))
 		}
 	}
 }

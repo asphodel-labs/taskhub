@@ -64,15 +64,16 @@ var commands = map[string]command{
 	"status": {help: "usage: taskhub status\n\n" + statusHelp, noHub: func(map[string]bool) bool { return true }, run: runStatus},
 
 	// task agent
-	"stage":   {run: runReport("stage")},
-	"plan":    {run: runReport("plan")},
-	"need":    {run: runReport("need")},
-	"review":  {run: runReport("review")},
-	"finish":  {run: runReport("finish")},
-	"moved":   {run: runReport("moved")},
-	"reply":   {run: runReport("reply")},
-	"pr":      {run: runReport("pr")},
-	"history": {run: runReport("history")}, // also the router's
+	"stage":    {run: runReport("stage")},
+	"plan":     {run: runReport("plan")},
+	"need":     {run: runReport("need")},
+	"review":   {run: runReport("review")},
+	"finish":   {run: runReport("finish")},
+	"moved":    {run: runReport("moved")},
+	"reply":    {run: runReport("reply")},
+	"pr":       {run: runReport("pr")},
+	"worktree": {run: runReport("worktree")},
+	"history":  {run: runReport("history")}, // also the router's
 
 	// router
 	"tasks":    {run: runRoute("tasks")},

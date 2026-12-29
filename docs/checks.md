@@ -618,6 +618,10 @@ Run on 2026-12-29 with `serve --demo` in the WebKit of Playwright 1.50.1 (build 
 
 Read on 2026-12-29 in agterm's source (`ios/App/Pages/PhoneForward.swift`), not checked on a phone after the change: the app forwards a page on `127.0.0.1` through ssh to a free port of the phone. It keeps the host and changes the port, so `Host` and `Origin` hold a port that the hub does not know. The hub refused that with "this address does not belong to the hub". It now accepts each port of `127.0.0.1`.
 
+**Links to pull requests.** Read on 2026-12-29 in agterm's source (`ios/App/Pages/PhoneWeb.swift`), not checked on a phone: the app asks "Open in browser?" for a link with `target=_blank`, and then opens the browser of the phone. So the name of a pull request opens on the device. The button Browser, which always opened on the Mac, was removed.
+
+**Copy link.** Run on 2026-12-29 with `serve --demo` in the WebKit of Playwright 1.50.1, directly and through a TCP forward from another port: the button copied the address. When the test made the clipboard refuse, a dialog showed the address, selected.
+
 ### Faults found and fixed
 
 - `session restart` closes the page over its pane (agterm reference, and observed). So the first `up` ended without a page, and each new start of the router removed it. The engine now opens the page after each start; checked with `/exit` in the router's pane.

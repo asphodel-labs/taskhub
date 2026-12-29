@@ -116,18 +116,14 @@ func TestOpenRevdiff(t *testing.T) {
 	h.post(http.StatusConflict, "/api/inbox/1/revdiff", "")
 }
 
-// reviewGH is gh and open. GitHub refuses a review if refuse is set.
+// reviewGH is gh. GitHub refuses a review if refuse is set.
 type reviewGH struct {
 	refuse string
-	opened []string
 	sent   []string
 }
 
-func (g *reviewGH) Run(ctx context.Context, stdin, name string, args ...string) (string, string, int, error) {
+func (g *reviewGH) Run(ctx context.Context, stdin, _ string, args ...string) (string, string, int, error) {
 	switch {
-	case name == "open":
-		g.opened = append(g.opened, args...)
-		return "", "", 0, nil
 	case args[0] == "auth":
 		return "secret", "", 0, nil
 	case execx.Env(ctx)[github.TokenEnv] != "secret":
@@ -151,17 +147,13 @@ func (g *reviewGH) Run(ctx context.Context, stdin, name string, args ...string) 
 	return `{"html_url":"u"}`, "", 0, nil
 }
 
-func TestApproveAndBrowser(t *testing.T) {
+func TestApprove(t *testing.T) {
 	h, _ := newInboxHub(t)
 	gh := &reviewGH{}
 	h.server.GitHub = github.Client{Runner: gh, User: "me"}
 	h.must(h.store.SaveInbox(t.Context(), []store.InboxItem{
 		{URL: "https://github.com/o/r/pull/7", Kind: store.InboxPull, Reason: store.InboxReview, ProjectPath: "/p"},
 		{URL: "https://github.com/o/r/issues/8", Kind: store.InboxIssue, Reason: store.InboxAssigned, ProjectPath: "/p"}}, ""))
-	h.post(http.StatusNoContent, "/api/inbox/1/browser", "")
-	if !slices.Equal(gh.opened, []string{"https://github.com/o/r/pull/7"}) {
-		t.Errorf("opened = %q", gh.opened)
-	}
 	if got := h.do("GET", "/api/inbox/1/pull", ""); got.code != http.StatusOK || !strings.Contains(got.body, `"commit":"abc","user":"me"`) || !strings.Contains(got.body, `"title":"Faster"`) {
 		t.Errorf("pull = %d %s", got.code, got.body)
 	}
@@ -178,13 +170,10 @@ func TestApproveAndBrowser(t *testing.T) {
 	if want := `api --hostname github.com --method POST repos/o/r/pulls/7/reviews --input - {"commit_id":"abc","event":"APPROVE"}`; !slices.Equal(gh.sent, []string{want}) {
 		t.Errorf("sent = %q, want %q", gh.sent, want)
 	}
-	for _, path := range []string{"/browser", "/approve"} {
-		h.post(http.StatusBadRequest, "/api/inbox/2"+path, `{"commit":"abc"}`)
-		h.post(http.StatusNotFound, "/api/inbox/9"+path, `{"commit":"abc"}`)
-	}
+	h.post(http.StatusBadRequest, "/api/inbox/2/approve", `{"commit":"abc"}`)
+	h.post(http.StatusNotFound, "/api/inbox/9/approve", `{"commit":"abc"}`)
 	h.server.GitHub.Runner = nil // as in the demo
 	h.post(http.StatusConflict, "/api/inbox/1/approve", `{"commit":"abc"}`)
-	h.post(http.StatusConflict, "/api/inbox/1/browser", "")
 }
 
 func TestDraft(t *testing.T) {

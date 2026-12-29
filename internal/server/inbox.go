@@ -183,29 +183,6 @@ func (s *Server) inboxAddress(r *http.Request) (string, error) {
 	return item.URL, err
 }
 
-// openBrowser opens a pull request in the browser of this Mac. For a link agterm would ask the user each time.
-func (s *Server) openBrowser(r *http.Request, find func(*http.Request) (string, error)) (any, error) {
-	found, err := find(r)
-	if err != nil {
-		return nil, err
-	}
-	address := github.PullURL(found)
-	if address == "" || s.GitHub.Runner == nil {
-		return nil, status(http.StatusConflict, "this address cannot be opened")
-	}
-	ctx, cancel := agtermContext(r)
-	defer cancel()
-	_, stderr, code, err := s.GitHub.Runner.Run(ctx, "", "open", address)
-	if err == nil && code != 0 {
-		err = fmt.Errorf("open: %s", strings.TrimSpace(stderr))
-	}
-	if err != nil {
-		s.Report(err)
-		return nil, status(http.StatusBadGateway, "the browser could not be opened")
-	}
-	return nil, nil
-}
-
 // inboxPull reads how a pull request is now, for the question before the user approves or merges it.
 func (s *Server) inboxPull(r *http.Request) (any, error) {
 	item, err := s.pullItem(r)

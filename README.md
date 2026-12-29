@@ -221,7 +221,7 @@ With the worktree goes its local branch, if its changes are in the main branch o
 - The hub notices `gh pr create` in a task's session. If an agent creates one in another way, it reports the address.
 - You see the checks, conflicts, the review and the comments. The hub asks GitHub every 2 minutes while the page is open, and when you click Refresh.
 - **Resolve conflicts**, **Address comments** and **Fix checks** send a prepared text to the agent of the task, also if the task is finished. The click allows the agent to push normal commits to the branch of that pull request. It must still ask before it force-pushes, merges or writes on GitHub.
-- **Browser** opens the pull request on the Mac without a question of agterm. **Mark ready** and **Make draft** change that on GitHub, after a question.
+- The name of a pull request, such as `shop#12`, is a link to it. agterm asks, and then opens it in the browser of the device that shows the page. **Copy link** copies its address. **Mark ready** and **Make draft** change that on GitHub, after a question.
 - The number of open review comments counts the first 100 threads. One without a task shows no comments.
 
 **Inbox.** The tab Inbox lists open pull requests, issues and discussions on github.com that wait for you: your review is requested, also through a team, the item is assigned to you, or somebody mentions you.
@@ -237,7 +237,7 @@ With the worktree goes its local branch, if its changes are in the main branch o
 - **Merge…** reads how the pull request is now and asks. You choose a merge method that the repository allows; your last one there comes first. Then GitHub merges exactly the commit that you saw, from the account of `github_user`. If it cannot be merged, the page says why. Checks that fail but are not required do not stop it.
 - While checks run that the merge waits for, **Merge…** offers auto-merge, if the repository allows it. GitHub then merges without another question as soon as the rules are met, which can include later commits. To take it back, use the page of the pull request on GitHub.
 - If the base branch has a merge queue, **Merge…** adds the pull request to the queue, at exactly the commit that you saw. The queue has its own merge method, so you choose none. While checks run that it waits for, auto-merge adds it to the queue later. For a pull request that is in the queue, **Merge…** asks whether to take it out.
-- **Browser** opens the pull request on the Mac without a question of agterm.
+- The name of an item is a link to it, and **Copy link** copies the address of a pull request, as in the tab PRs.
 - **Other PRs** lists the other open pull requests among the 500 of the same repositories that changed last. They do not count in the number on the tab.
 - **Mark ready** and **Make draft** change that on GitHub, after a question. **Hide drafts** leaves drafts out of the list.
 - **Hide** removes an item until something changes in it on GitHub. An item that no longer waits disappears by itself.

@@ -436,7 +436,7 @@ function back() {
   ($('tasks').querySelector(`[data-key="${from}"] .link`) ?? $('side-title')).focus({ preventScroll: true });
 }
 
-/** Asks before something that cannot be undone. choices is an element with more to choose, or null. */
+/** Asks before something that cannot be undone. choices is an element with more to choose, or null. Without no there is only one button. */
 function confirm(question, text, yes, no, choices = null) {
   const dialog = $('dialog');
   return new Promise((resolve) => {
@@ -446,11 +446,18 @@ function confirm(question, text, yes, no, choices = null) {
       return node;
     };
     dialog.setAttribute('aria-labelledby', 'dialog-title');
-    dialog.replaceChildren(h('h2', { id: 'dialog-title' }, question), h('p', {}, text), ...(choices ? [choices] : []), h('div', { class: 'line send' }, choice(no, ''), choice(yes, 'yes', true)));
+    dialog.replaceChildren(h('h2', { id: 'dialog-title' }, question), h('p', {}, text), ...(choices ? [choices] : []), h('div', { class: 'line send' }, ...(no ? [choice(no, '')] : []), choice(yes, 'yes', true)));
     dialog.returnValue = '';
     dialog.onclose = () => resolve(dialog.returnValue === 'yes');
     dialog.showModal();
   });
+}
+
+/** Shows a link that could not be copied, selected, so that the user can copy it. */
+function showLink(url) {
+  const field = h('input', { type: 'text', readonly: true, value: url, 'aria-label': 'Link' });
+  confirm('Copy the link', 'It could not be copied. Copy it from here.', 'Close', null, field);
+  field.select();
 }
 
 // --- what the user does ---
@@ -512,9 +519,10 @@ const actions = {
   'pull-draft': async ({ url, draft }) => {
     await setDraft(logic.pullPath(state.pulls.find((one) => one.url === url)), url, draft === 'true');
   },
-  'pull-browser': ({ url }) => post(`${logic.pullPath(state.pulls.find((one) => one.url === url))}/browser`),
+  'copy-link': ({ url }) => { // returns nothing to wait for: a slow hub must not stop the next copy
+    navigator.clipboard.writeText(url).then(() => say('The link is copied.'), () => showLink(url));
+  },
   'inbox-hide': ({ id }) => post(`/api/inbox/${id}/hide`),
-  'inbox-browser': ({ id }) => post(`/api/inbox/${id}/browser`),
   'inbox-approve': async ({ id }) => {
     const pull = await (await call('GET', `/api/inbox/${id}/pull`)).json();
     const { note, question, text } = logic.approval(pull);

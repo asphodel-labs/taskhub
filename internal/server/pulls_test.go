@@ -93,13 +93,9 @@ func TestOwnPulls(t *testing.T) {
 		t.Errorf("own = %+v", p)
 	}
 	for _, path := range []string{"/api/pulls/1", "/api/inbox/1"} { // the numbers are the same, the pull requests are not
-		h.post(http.StatusNoContent, path+"/browser", "")
 		h.post(http.StatusNoContent, path+"/draft", `{"draft":false}`)
 	}
 	h.post(http.StatusNoContent, "/api/pulls/1/draft", `{"draft":true}`)
-	if want := []string{"https://github.com/o/r/pull/7", "https://github.com/o/r/pull/8"}; !slices.Equal(gh.opened, want) {
-		t.Errorf("opened = %q, want %q", gh.opened, want)
-	}
 	const ready = "pr ready https://github.com/o/r/pull/"
 	if want := []string{ready + "7", ready + "8", ready + "7 --undo"}; !slices.Equal(gh.sent, want) {
 		t.Errorf("sent = %q, want %q", gh.sent, want)
@@ -109,7 +105,6 @@ func TestOwnPulls(t *testing.T) {
 	}
 	h.post(http.StatusBadRequest, "/api/pulls/1/draft", `{}`)
 	h.post(http.StatusNotFound, "/api/pulls/9/draft", `{"draft":true}`)
-	h.post(http.StatusNotFound, "/api/pulls/9/browser", "")
 }
 
 func TestFixPull(t *testing.T) {

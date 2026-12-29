@@ -51,12 +51,7 @@ func (s *Server) removeWorktree(ctx context.Context, w store.Worktree) error {
 	if err != nil {
 		return err
 	}
-	var now git.Worktree
-	for _, one := range all {
-		if one.Path == w.Path {
-			now = one
-		}
-	}
+	now := worktreeAt(all, w.Path)
 	if now.Path == "" {
 		return s.Store.ForgetWorktree(ctx, w.Path)
 	}
@@ -90,6 +85,9 @@ func (s *Server) removeWorktree(ctx context.Context, w store.Worktree) error {
 	if still, err := s.Store.IsUnneeded(ctx, w.Path); err != nil || !still {
 		return err
 	}
+	if all, err = git.Worktrees(ctx, s.Git, w.ProjectPath); err != nil || worktreeAt(all, w.Path) != now {
+		return err // the next check looks at it again
+	}
 	refusal, err := git.RemoveWorktree(ctx, s.Git, w.ProjectPath, w.Path)
 	if err != nil {
 		return err
@@ -102,6 +100,15 @@ func (s *Server) removeWorktree(ctx context.Context, w store.Worktree) error {
 		err = errors.Join(err, git.DeleteBranch(ctx, s.Git, w.ProjectPath, now.Branch, now.Commit, untouched))
 	}
 	return err
+}
+
+func worktreeAt(all []git.Worktree, path string) (found git.Worktree) {
+	for _, one := range all {
+		if one.Path == path {
+			found = one
+		}
+	}
+	return found
 }
 
 // isMerged says whether the main branch has the work up to a commit, or a merged pull request of the task.

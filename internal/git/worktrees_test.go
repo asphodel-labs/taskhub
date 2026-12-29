@@ -81,11 +81,25 @@ func TestDeleteBranch(t *testing.T) {
 		untouched bool
 		deleted   bool
 	}{{"x", false, true}, {"x", true, true}, {"shared", false, true}, {"shared", true, false}, {"main", false, false}} {
-		g := &answers{out: map[string]string{"for-each-ref": refs, "update-ref -d": ""}}
+		g := &answers{out: map[string]string{"for-each-ref": refs, "branch -D": "", "rev-parse": "c\n"}}
 		err := DeleteBranch(t.Context(), g, "/p", tt.name, "c", tt.untouched)
-		if got := slices.Contains(g.calls, "-C /p update-ref -d refs/heads/"+tt.name+" c"); err != nil || got != tt.deleted {
+		if got := slices.Contains(g.calls, "-C /p branch -D -- "+tt.name); err != nil || got != tt.deleted {
 			t.Errorf("%s, untouched %v: deleted = %v, %v", tt.name, tt.untouched, got, err)
 		}
+	}
+}
+
+func TestDeleteBranchKeepsNewCommits(t *testing.T) {
+	g := &answers{out: map[string]string{"for-each-ref": "refs/heads/main \nrefs/heads/x \n", "rev-parse": "later\n"}}
+	if err := DeleteBranch(t.Context(), g, "/p", "x", "c", false); err != nil || len(g.calls) != 2 {
+		t.Errorf("calls = %q, %v", g.calls, err)
+	}
+}
+
+func TestInMainWithoutMergeDrivers(t *testing.T) {
+	g := &answers{out: map[string]string{"for-each-ref": "refs/heads/main \n", "rev-list": "1\n", "get-regexp": "merge.ours.driver\n", "merge.ours.driver=false merge-tree": "t1\n", "^{tree}": "t1\n"}}
+	if got, err := InMain(t.Context(), g, "/p", "c"); err != nil || !got {
+		t.Errorf("%v, %v after %q", got, err, g.calls)
 	}
 }
 

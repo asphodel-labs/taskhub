@@ -173,7 +173,7 @@ The agent names its branch with the result, and is told to ask you before that w
 - No other worktree is inside it.
 - It has no changes that are not committed, and no new files. Files that git ignores, such as `bin/` or `.env`, are deleted with it.
 
-With the worktree goes its local branch, if its changes are in the main branch or in that pull request. The hub never deletes the main branch, or anything on `origin`. It does not touch worktrees that no task has made or named, and those from before this version. To find a squash merge without a pull request of the task, it needs git 2.41 or later.
+With the worktree goes its local branch, if its changes are in the main branch or in that pull request. The hub never deletes the main branch, or anything on `origin`. It does not touch worktrees that no task has made or named, and those from before this version. To find a squash merge without a pull request of the task, it needs git 2.38 or later.
 
 **Use a skill.** Type `/` in the box of a task. The list shows the skills that its agent has: yours, those of your plugins and those of the project. Keep typing to search, ↑ and ↓ move, Enter or Tab takes the name, and Esc closes the list. Add what the skill needs, and send it.
 

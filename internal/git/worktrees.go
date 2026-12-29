@@ -80,9 +80,6 @@ func History(ctx context.Context, r execx.Runner, path string) (origin Origin, u
 	return origin, untouched && origin.Commit != "", nil
 }
 
-// noAttributes makes a merge ignore the .gitattributes of the repository: a merge driver there can drop changes.
-const noAttributes = "--attr-source=4b825dc642cb6eb9a060e54bf8d69288fbee4904" // the empty tree
-
 // InMain says whether the main branch has the changes of a commit. The commits themselves can be missing there, after a
 // squash merge: then a merge would change nothing.
 func InMain(ctx context.Context, r execx.Runner, dir, commit string) (bool, error) {
@@ -94,12 +91,22 @@ func InMain(ctx context.Context, r execx.Runner, dir, commit string) (bool, erro
 	if place, _, err := locate(ctx, r, dir, commit, mains); err != nil || place != Unmerged {
 		return err == nil, err
 	}
+	// a merge driver of the user can drop changes, so each one fails here, which counts as a conflict
+	drivers, _, _, err := r.Run(ctx, "", "git", "-C", dir, "config", "--name-only", "--get-regexp", `^merge\..*\.driver$`)
+	if err != nil {
+		return false, err
+	}
+	args := []string{"-C", dir}
+	for name := range strings.Lines(drivers) {
+		args = append(args, "-c", strings.TrimSpace(name)+"=false")
+	}
+	args = append(args, "merge-tree", "--write-tree", "--no-messages")
 	for _, main := range mains {
-		merged, _, code, err := r.Run(ctx, "", "git", "-C", dir, noAttributes, "merge-tree", "--write-tree", "--no-messages", main, commit)
+		merged, _, code, err := r.Run(ctx, "", "git", append(slices.Clone(args), main, commit)...)
 		if err != nil {
 			return false, err
 		}
-		if code != 0 { // it has conflicts, or git is older than 2.41
+		if code != 0 { // it has conflicts, or git is older than 2.38
 			continue
 		}
 		tree, err := run(ctx, r, dir, "rev-parse", main+"^{tree}")
@@ -155,6 +162,9 @@ func DeleteBranch(ctx context.Context, r execx.Runner, dir, name, commit string,
 	if untouched && slices.ContainsFunc(strings.Split(refs, "\n"), func(line string) bool { return strings.TrimSpace(line) == remote+name }) {
 		return nil
 	}
-	_, err = run(ctx, r, dir, "update-ref", "-d", local+name, commit)
+	if tip, err := run(ctx, r, dir, "rev-parse", local+name); err != nil || strings.TrimSpace(tip) != commit {
+		return err
+	}
+	_, err = run(ctx, r, dir, "branch", "-D", "--", name) // git refuses it if another worktree has the branch
 	return err
 }

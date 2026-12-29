@@ -33,6 +33,8 @@ func (g *worktreeGit) Run(_ context.Context, _, _ string, args ...string) (strin
 		return list, "", 0, nil
 	case strings.Contains(call, "walk-reflogs"):
 		return g.log, "", 0, nil
+	case strings.Contains(call, "rev-parse refs/heads/topic"):
+		return "b\n", "", 0, nil
 	case strings.Contains(call, "for-each-ref"):
 		return "refs/heads/main \nrefs/heads/topic \n", "", 0, nil
 	case strings.Contains(call, "rev-list"):
@@ -47,7 +49,7 @@ func (g *worktreeGit) Run(_ context.Context, _, _ string, args ...string) (strin
 	case strings.Contains(call, "worktree remove") && !g.refuses:
 		g.gone = true
 		return "", "", 0, nil
-	case strings.Contains(call, "update-ref -d refs/heads/topic b"):
+	case strings.Contains(call, "branch -D -- topic"):
 		g.branch = true
 		return "", "", 0, nil
 	}

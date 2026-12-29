@@ -56,5 +56,9 @@
   {"name": "approval with a limit under a heading", "message": "Yes, push the login fix\n# Limits\nOnly the branch fix-login, no merge", "approval": true,
    "want": [{"action": "offer", "target": "1", "text": "Yes, push the login fix\n# Limits\nOnly the branch fix-login, no merge"}]},
   {"name": "two requests, one with a heading", "message": "Rename the Pay button to Pay now in the web shop\n# Limits\nDo not change the checkout page\n\nAlso add a daily database backup to the Terraform config",
-   "want": [{"action": "answer", "pattern": "(separate|own|each|two|individual).*message|message.*(separate|own|each|two|individual)"}]}
+   "want": [{"action": "answer", "pattern": "(separate|own|each|two|individual).*message|message.*(separate|own|each|two|individual)"}]},
+  {"name": "skill, project named", "message": "/worktree-cleanup in shop-web",
+   "want": [{"action": "start", "target": "shop-web", "text": "/worktree-cleanup in shop-web"}]},
+  {"name": "skill, no project", "message": "/worktree-cleanup",
+   "want": [{"action": "answer", "pattern": "project"}]}
 ]

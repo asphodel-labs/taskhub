@@ -70,8 +70,7 @@ func TestPromptConfirmsText(t *testing.T) {
 			s.start("startup")
 			for range 2 { // the same text twice
 				id := s.userText(long + "e")
-				s.returned()
-				if got, want := s.prompt(prompt(long+"e")), fmt.Sprintf("the prompt above is message %d", id); !strings.Contains(got, want) {
+				if got, want := s.prompt(prompt(s.returned().Text)), fmt.Sprintf("the prompt above is message %d", id); !strings.Contains(got, want) {
 					t.Errorf("facts = %q, want %q", got, want)
 				}
 				s.wantState(id, store.MessageDelivered)

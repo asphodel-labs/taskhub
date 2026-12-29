@@ -381,6 +381,7 @@ Agents started in **auto mode** on this machine, where the classifier decides mo
 - In the run with 20 cases the 5 approval cases for a task with a session had the expected `offer`. In the approval case for a new task the agent got only the work, and an `answer` said that the agent will ask before it pushes. At the end 18 cases had `handled = yes`, and the two with `ask` had a pending request.
 - **Not checked:** what the router does when the reply to an `ask` comes, and the order of the commands. The check compares the actions and the final state, and allows an extra `answer` or `say`. It fails if a `start`, `forward` or `offer` for a message comes after its `ask`.
 - In each of the first three runs one command was refused at first: an `answer` whose text in single quotes had several lines, in the first two runs also double quotes. The model repeated it in one line, and that passed. The texts were not kept. Several lines and double quotes pass, a later line with `#` does not: see "Acceptance". In the last run too one `answer` with a list of several lines was refused, and a second one passed.
+- **Found later:** Claude Code asks for a command with several lines if the path of `taskhub` has quotes without need: see "Quotes around the path" under "Acceptance". Whether this caused the refusals here is not known, because the texts were not kept.
 
 ## CPU time of one pass
 
@@ -471,6 +472,46 @@ One more hub in a new window, with a test build that also let a script in the pa
 
 - **Not checked live:** a restart or an overlay command that fails. Tests with the fake `agtermctl` cover both.
 
+### Quotes around the path: a fault, fixed
+
+The folder of `taskhub` in the checks above had a space, so its path needed quotes. A path without a space had them too, and there Claude Code 2.1.358 asked for every report with several lines. Found on 2026-12-29 in manual mode, when an agent finished a task with a result of three lines.
+
+A probe with a script in place of `taskhub`, `claude --print --model sonnet --permission-mode dontAsk` and a settings file with only the rules (two runs, 0.10 USD by Claude's own count):
+
+| Rule and command | One line | Several lines |
+|---|---|---|
+| Path with a space, both with quotes | Passed | Passed |
+| Path without a space, both with quotes | Passed | **Refused** |
+| Path without a space, both without quotes | Passed | Passed |
+| Path without a space, rule without quotes, command with quotes | Passed | Passed |
+
+- With a rule without quotes, these were still refused, each with a text of several lines: `&& touch`, `; touch`, a newline and `touch`, `"$(touch x)"`, `>` to a file outside the project, another `--hub`, and `launch`.
+- `prompts.Command` now writes quotes only if the path has a character other than `A-Z a-z 0-9 _ . / -`. Checked in the hub with manual mode: `stage` with two lines and `review` with a question of three lines, `é`, `"`, `;` and `|` ran without a question.
+- **Not checked:** a path with another special character than a space, such as `é` or `+`, and the router's commands in a hub with the new form.
+
+### Review of a document: pass
+
+Run on 2026-12-29 with Claude Code 2.1.358 and agterm 0.49.1, in one hub with a minimized window of its own. The test build differed from the product in the folder for config and data, in that the window stayed minimized, and in a script in the page that clicked, typed and sent key events. Answers and offers were requests to the hub's API, except where the table says "page". The requests for work were in plain words and did not name a command; only the test of `&& touch` gave the commands to run. The agents had the user's own skills, webrev and revdiff among them.
+
+| Check | Observed |
+|---|---|
+| "Write a short plan first and let me see it before you start", Sonnet in manual mode | Wrote the plan to its scratchpad and used `review` with three answers, one of them recommended. No permission question for `review`, and nothing opened in the session |
+| "Make a short plan, and let me read it before you start with the work", plain `claude` (Opus 5.6, auto mode) | The same |
+| `review` followed by `&& touch` | Asked. After No there was no file |
+| Page inside agterm: open the task and the document, write a note on a line and one on the whole file, close, reload the page, open again, "Send notes" | Both notes were there after the reload. The agent got them without an answer before them, changed the plan and asked for a second review |
+| 20 notes with "Approve": several lines, blank lines, a list, quotes, backticks, `$HOME`, `<b>`, umlauts, an emoji | 2,747 characters. The text in the database is contained unchanged in the prompt in Claude's log, between `<pasted_content>` tags |
+| What the agent did with them | All 20 were dealt with: read in its changes, its result and the plan file. For example, it left out the step that a note did not want, and answered the two questions in its result |
+| Two saved notes, then in Chat "The plan is approved. When it is finished you may commit it, but do not push." | The router made an offer. After the click the agent got the words and both notes, followed both, committed and did not push |
+
+- Each request for a plan ran once with each command, so this does not say how often an agent chooses another way.
+- The page was read with `session overlay page`. The keys Enter with Cmd, Down and Esc were events that the script made.
+- The first launch in a new project waited at Claude's trust question, as in "One task from start to end".
+- **Not checked:** real key presses and mouse clicks, how the document looks in agterm (the window was minimized, so there is no picture), scrolling, a diff, and a hub in which autopilot is on.
+
+### Database of version 1: pass
+
+On 2026-12-29 a copy of a real database of version 1 was opened with the new program. It became version 3. Its 3 tasks, 89 messages, 7 questions and 19 deliveries were there before and after, all 3 conversations could be read, and `integrity_check` was `ok`.
+
 ### Faults found and fixed
 
 - `session restart` closes the page over its pane (agterm reference, and observed). So the first `up` ended without a page, and each new start of the router removed it. The engine now opens the page after each start; checked with `/exit` in the router's pane.
@@ -491,7 +532,7 @@ One more hub in a new window, with a test build that also let a script in the pa
 | 8 Notes about other tasks | `TestSeparation` |
 | 9 Router reads only its root | `TestRouterOptions`, `TestRouterSettings`; live in "Reads outside the root" |
 
-Coverage of `internal/` without `internal/demo`, by all tests (`-coverpkg`): 90.0% of the statements.
+Coverage of `internal/` without `internal/demo`, by all tests, also with the documents: 90.0% of the statements (`go test -coverpkg=… -coverprofile=… ./...`, then `go tool cover -func`).
 
 ## Fixtures
 

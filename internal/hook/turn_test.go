@@ -166,7 +166,7 @@ func (s session) next() session {
 	return s
 }
 
-const earlierSession = "taskhub: an earlier session has worked on this task (#1). `'/opt/taskhub' --hub work history` shows its conversation."
+const earlierSession = "taskhub: an earlier session has worked on this task (#1). `/opt/taskhub --hub work history` shows its conversation."
 
 // The first prompt of a later session names the earlier one, and asks for nothing: a program can have sent it.
 func TestFirstPromptOfContinuedTask(t *testing.T) {

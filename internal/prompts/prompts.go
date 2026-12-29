@@ -4,6 +4,7 @@ package prompts
 import (
 	_ "embed"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf16"
@@ -18,6 +19,8 @@ const (
 	// maxActionText is how many characters of a router action's text are repeated.
 	maxActionText = 200
 )
+
+var plainPath = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
 
 //go:embed agent.md
 var agent string
@@ -36,9 +39,13 @@ func CheckBinary(path string) error {
 
 // Command returns the start of every shell command that calls taskhub for a hub. An agent must write
 // it in exactly this form, because its permission rules compare the text of the command. The path
-// must have passed CheckBinary; the name of a hub needs no quotes.
+// must have passed CheckBinary; the name of a hub needs no quotes. The path has quotes only if the shell needs them:
+// with others, Claude Code 2.1.358 asks for permission if an argument has several lines. See docs/checks.md.
 func Command(binary, hub string) string {
-	return "'" + binary + "' --hub " + hub
+	if !plainPath.MatchString(binary) {
+		binary = "'" + binary + "'"
+	}
+	return binary + " --hub " + hub
 }
 
 // Agent returns the system prompt of a task's agent. command is the result of Command.

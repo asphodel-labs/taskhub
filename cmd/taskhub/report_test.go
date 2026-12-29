@@ -54,7 +54,7 @@ func TestReportCommand(t *testing.T) {
 		t.Errorf("history: code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
 	}
 	if code, stdout, stderr := report("stage", "coding", "x"); code != 1 || stdout != "" ||
-		!strings.Contains(stderr, `taskhub: stage: "coding" is not a stage`) || !strings.Contains(stderr, "' --hub work stage STAGE") {
+		!strings.Contains(stderr, `taskhub: stage: "coding" is not a stage`) || !strings.Contains(stderr, " --hub work stage STAGE") {
 		t.Errorf("stage: code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
 	}
 }

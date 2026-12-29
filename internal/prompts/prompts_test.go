@@ -198,6 +198,21 @@ func TestFactsFitManyImages(t *testing.T) {
 	}
 }
 
+// Claude Code asks for a command with several lines if its path has quotes without need (docs/checks.md).
+func TestCommand(t *testing.T) {
+	for path, want := range map[string]string{
+		"/home/a-b/.local/bin/taskhub": "/home/a-b/.local/bin/taskhub --hub work",
+		"/opt/bin dir/taskhub":         "'/opt/bin dir/taskhub' --hub work",
+		"/opt/a;b/taskhub":             "'/opt/a;b/taskhub' --hub work",
+		"/opt/a(b)/taskhub":            "'/opt/a(b)/taskhub' --hub work",
+		"/opt/é/taskhub":               "'/opt/é/taskhub' --hub work",
+	} {
+		if got := Command(path, "work"); got != want {
+			t.Errorf("Command(%q) = %s, want %s", path, got, want)
+		}
+	}
+}
+
 func TestCheckBinary(t *testing.T) {
 	if err := CheckBinary(binary); err != nil {
 		t.Errorf("a path with a space: %v", err)

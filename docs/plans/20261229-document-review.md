@@ -254,11 +254,12 @@ This contradicts task 3.
 
 ### Task 8: Verify acceptance criteria
 
-- [ ] verify all points of the Overview and the page rules in "Technical Details"
-- [ ] run `make test`, `go test -race ./...` and `make lint`
-- [ ] verify that test coverage in `internal/` is at least 80%, without `internal/demo`
-- [ ] check with the real agterm and Claude Code in a throwaway project and a test config: the command runs without a permission question; a review of a plan with 20 notes arrives complete; an agent that is asked for a plan uses `review` and not webrev or revdiff; record the results in `docs/checks.md`
-- [ ] open a copy of a real database of an older version with the new program, and check that tasks and conversations are there
+- [x] verify all points of the Overview and the page rules in "Technical Details"
+- [x] run `make test`, `go test -race ./...` and `make lint`
+- [x] verify that test coverage in `internal/` is at least 80%, without `internal/demo` (90.0% by all tests with `-coverpkg`)
+- [x] check with the real agterm and Claude Code in a throwaway project and a test config: the command runs without a permission question; a review of a plan with 20 notes arrives complete; an agent that is asked for a plan uses `review` and not webrev or revdiff; record the results in `docs/checks.md`
+- [x] open a copy of a real database of an older version with the new program, and check that tasks and conversations are there (version 1 became 3; 3 tasks, 89 messages, 7 questions and 19 deliveries before and after; `integrity_check` ok)
+- [x] ➕ write the path of `taskhub` without quotes if it needs none (`internal/prompts/prompts.go`): with them Claude Code asked for each report with several lines, `review` too
 
 ### Task 9: [Final] Update documentation
 

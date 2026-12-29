@@ -406,6 +406,24 @@ func TestIdenticalRequestWhileToolRuns(t *testing.T) {
 	})
 }
 
+// A No in the hub can come after a Yes in the terminal, while the tool runs. The end of that tool
+// says nothing about an identical request that was opened since.
+func TestIdenticalRequestAfterLateNo(t *testing.T) {
+	s := newSession(t)
+	s.busy()
+	first := s.request(1, s.input("permission_request.json"))
+	s.answer(1, "No")
+	s.end(first)
+	time.Sleep(2 * time.Millisecond) // opened in a later millisecond than the answer
+	second := s.request(2, s.input("permission_request.json"))
+	s.quiet("tool", s.input("post_tool_use.json"))
+	s.wantStillWaiting(second)
+	s.wantQuestion(2, store.QuestionOpen)
+	s.quiet("stop", s.input("stop.json"))
+	s.wantQuietEnd(second)
+	s.wantQuestion(2, store.QuestionClosed)
+}
+
 func TestTwoSubagentsAsk(t *testing.T) {
 	ask := func(s session, id int64, agent string) <-chan result {
 		return s.request(id, s.input("permission_request_subagent.json", "agent_id", agent))

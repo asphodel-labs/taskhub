@@ -97,51 +97,57 @@ type Request struct {
 // OpenQuestion stores a question of the caller's run to the user, and adds it to the conversation. A
 // need or a silence replaces the task's older one, and offers made before it expire.
 func (s *Store) OpenQuestion(ctx context.Context, c Caller, q Question) (id int64, err error) {
-	options, err := json.Marshal(append([]string{}, q.Options...))
-	if err != nil {
-		return 0, fmt.Errorf("encode options: %w", err)
-	}
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		run, err := taskRun(ctx, tx, c)
 		if err != nil {
 			return err
 		}
-		if q.Source == SourceNeed { // see report
-			if _, err := reopenClosed(ctx, tx, run.TaskID); err != nil {
-				return err
-			}
-		}
-		if q.Source != SourcePermission {
-			if err := closeUserQuestion(ctx, tx, run.TaskID); err != nil {
-				return err
-			}
-			if err := expireOffers(ctx, tx, run.TaskID); err != nil {
-				return err
-			}
-		}
-		err = tx.QueryRowContext(ctx, `INSERT INTO questions
-			(task_id, run_id, source, text, options, recommended, opened_at, hook_pid, hook_started, agent_id, prompt_id, tool, input)
-			VALUES (?, ?, ?, ?, ?, ?, ?, nullif(?, 0), nullif(?, 0), ?, ?, ?, ?) RETURNING id`,
-			run.TaskID, run.ID, q.Source, q.Text, string(options), q.Recommended, nowMS(),
-			q.Hook.PID, q.Hook.StartedAt, q.AgentID, q.PromptID, q.Tool, q.Input).Scan(&id)
-		if err != nil {
-			return fmt.Errorf("save question: %w", err)
-		}
-		entry, err := addMessage(ctx, tx, Message{TaskID: run.TaskID, Recipient: ToUser, Author: AuthorAgent, Kind: KindQuestion,
-			Body: q.Text, QuestionID: id, State: MessageShown})
-		if err != nil {
-			return err
-		}
-		for i, image := range q.Images {
-			if _, err := change(ctx, tx, "save image",
-				`INSERT INTO attachments (message_id, position, name, mime, path, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-				entry, i, image.Name, image.MIME, image.Path, nowMS()); err != nil {
-				return err
-			}
-		}
-		return nil
+		id, err = addQuestion(ctx, tx, run, AuthorAgent, q)
+		return err
 	})
 	return id, err
+}
+
+// addQuestion is OpenQuestion inside a transaction. author wrote the text.
+func addQuestion(ctx context.Context, tx *sql.Tx, run Run, author Author, q Question) (id int64, err error) {
+	options, err := json.Marshal(append([]string{}, q.Options...))
+	if err != nil {
+		return 0, fmt.Errorf("encode options: %w", err)
+	}
+	if q.Source == SourceNeed { // see report
+		if _, err := reopenClosed(ctx, tx, run.TaskID); err != nil {
+			return 0, err
+		}
+	}
+	if q.Source != SourcePermission {
+		if err := closeUserQuestion(ctx, tx, run.TaskID); err != nil {
+			return 0, err
+		}
+		if err := expireOffers(ctx, tx, run.TaskID); err != nil {
+			return 0, err
+		}
+	}
+	err = tx.QueryRowContext(ctx, `INSERT INTO questions
+		(task_id, run_id, source, text, options, recommended, opened_at, hook_pid, hook_started, agent_id, prompt_id, tool, input)
+		VALUES (?, ?, ?, ?, ?, ?, ?, nullif(?, 0), nullif(?, 0), ?, ?, ?, ?) RETURNING id`,
+		run.TaskID, run.ID, q.Source, q.Text, string(options), q.Recommended, nowMS(),
+		q.Hook.PID, q.Hook.StartedAt, q.AgentID, q.PromptID, q.Tool, q.Input).Scan(&id)
+	if err != nil {
+		return 0, fmt.Errorf("save question: %w", err)
+	}
+	entry, err := addMessage(ctx, tx, Message{TaskID: run.TaskID, Recipient: ToUser, Author: author, Kind: KindQuestion,
+		Body: q.Text, QuestionID: id, State: MessageShown})
+	if err != nil {
+		return 0, err
+	}
+	for i, image := range q.Images {
+		if _, err := change(ctx, tx, "save image",
+			`INSERT INTO attachments (message_id, position, name, mime, path, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+			entry, i, image.Name, image.MIME, image.Path, nowMS()); err != nil {
+			return 0, err
+		}
+	}
+	return id, nil
 }
 
 // closeUserQuestion closes the need or silence of a task that is still open.
@@ -233,9 +239,10 @@ func (s *Store) CloseQuestion(ctx context.Context, questionID int64) error {
 
 // ToolRan handles the end of a tool call: a permission request for it that is still open was
 // allowed in the terminal. If the request was refused in the hub, that came too late, and the
-// conversation says so. An allowed request can still run when an identical one opens, so it stays a
-// possible match until a call is counted for it. If nothing tells which of several requests ran,
-// nothing changes: they close when their hook or their agent ends.
+// conversation says so. An answered request can still run when an identical one opens, also after a
+// No, which can follow a Yes in the terminal. So it stays a possible match, an allowed one until a
+// call is counted for it. If nothing tells which of several requests ran, nothing changes: they
+// close when their hook or their agent ends.
 func (s *Store) ToolRan(ctx context.Context, c Caller, r Request) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		run, err := callerRun(ctx, tx, c)
@@ -244,13 +251,11 @@ func (s *Store) ToolRan(ctx context.Context, c Caller, r Request) error {
 		}
 		var count, open, refused int
 		var id int64
-		// a request that was refused before the next identical one is over
-		err = tx.QueryRowContext(ctx, `WITH same AS (SELECT * FROM questions WHERE run_id = ? AND source = 'permission'
-				AND agent_id = ? AND prompt_id = ? AND tool = ? AND input = ?)
-			SELECT count(*), count(*) FILTER (WHERE state = 'open'), count(*) FILTER (WHERE answer = ?6), coalesce(min(id), 0)
-			FROM same WHERE state <> 'closed' AND ran = 0 AND NOT (answer = ?6
-				AND EXISTS (SELECT 1 FROM same AS later WHERE later.id > same.id AND later.opened_at > same.resolved_at))`,
-			run.ID, r.AgentID, r.PromptID, r.Tool, r.Input, AnswerNo).Scan(&count, &open, &refused, &id)
+		err = tx.QueryRowContext(ctx, `SELECT count(*), count(*) FILTER (WHERE state = 'open'),
+				count(*) FILTER (WHERE answer = ?), coalesce(min(id), 0)
+			FROM questions WHERE run_id = ? AND source = 'permission'
+				AND agent_id = ? AND prompt_id = ? AND tool = ? AND input = ? AND state <> 'closed' AND ran = 0`,
+			AnswerNo, run.ID, r.AgentID, r.PromptID, r.Tool, r.Input).Scan(&count, &open, &refused, &id)
 		if err != nil {
 			return fmt.Errorf("find the permission request: %w", err)
 		}
@@ -335,30 +340,27 @@ func (s *Store) Reply(ctx context.Context, c Caller, questionID int64, text stri
 	})
 }
 
-// AddOffer puts a text that the user can approve with one click under a task with an active run.
+// addOffer puts a text that the user can approve with one click under a task with an active run.
 // messageID is the user's message that the text comes from. If a need or a silence of the task is
 // open, the offer is an answer to it.
-func (s *Store) AddOffer(ctx context.Context, taskID, messageID int64, text string) (id int64, err error) {
-	err = s.write(ctx, func(tx *sql.Tx) error {
-		run, err := liveRunOf(ctx, tx, taskID)
-		if err != nil {
-			return err
-		}
-		if run.State != RunActive {
-			return fmt.Errorf("task %d: %w", taskID, ErrRunNotActive)
-		}
-		question, err := newestQuestion(ctx, tx, taskID)
-		if err != nil {
-			return err
-		}
-		err = tx.QueryRowContext(ctx, `INSERT INTO offers (task_id, run_id, question_id, message_id, text)
-			VALUES (?, ?, nullif(?, 0), ?, ?) RETURNING id`, taskID, run.ID, question, messageID, text).Scan(&id)
-		if err != nil {
-			return fmt.Errorf("save offer: %w", err)
-		}
-		return nil
-	})
-	return id, err
+func addOffer(ctx context.Context, tx *sql.Tx, taskID, messageID int64, text string) (id int64, err error) {
+	run, err := liveRunOf(ctx, tx, taskID)
+	if err != nil {
+		return 0, err
+	}
+	if run.State != RunActive {
+		return 0, fmt.Errorf("task %d: %w", taskID, ErrNoSession)
+	}
+	question, err := newestQuestion(ctx, tx, taskID)
+	if err != nil {
+		return 0, err
+	}
+	err = tx.QueryRowContext(ctx, `INSERT INTO offers (task_id, run_id, question_id, message_id, text)
+		VALUES (?, ?, nullif(?, 0), ?, ?) RETURNING id`, taskID, run.ID, question, messageID, text).Scan(&id)
+	if err != nil {
+		return 0, fmt.Errorf("save offer: %w", err)
+	}
+	return id, nil
 }
 
 // SendOffer handles the user's click on an offer: its text waits for the agent as the user's own.

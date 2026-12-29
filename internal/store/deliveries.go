@@ -260,7 +260,7 @@ func (s *Store) claim(ctx context.Context, way Way, compose Compose, check func(
 				return nil
 			}
 		}
-		if m.Resend && m.Author == AuthorUser && m.Recipient == ToTask {
+		if m.Author == AuthorUser && m.Recipient == ToTask { // the task can have been closed while the text waited
 			if _, err := reopenClosed(ctx, tx, m.TaskID); err != nil {
 				return err
 			}

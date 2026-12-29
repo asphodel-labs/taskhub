@@ -253,6 +253,22 @@ func TestRefusedRebindKeepsRuns(t *testing.T) {
 	}
 }
 
+func TestRebindRefusedWhileTextWaits(t *testing.T) {
+	s := newStore(t)
+	c := activeRun(t, s, newTask(t, s))
+	msg := queue(t, s, 1, "and the tests?")
+	if err := s.Finish(t.Context(), c, "r", ResultGood); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Rebind(t.Context(), "/other", "w2"); !errors.Is(err, ErrOpenTasks) {
+		t.Fatalf("Rebind = %v, want ErrOpenTasks", err)
+	}
+	if got := task(t, s, 1); got.State != TaskDone || got.Result != "r" {
+		t.Errorf("task = %+v, want done with its result", got)
+	}
+	wantState(t, s, msg, MessageQueued)
+}
+
 // The end of the run would reopen the finished task, because its text waits to be sent again.
 func TestRebindRefusedWhileResendWaits(t *testing.T) {
 	s := newStore(t)

@@ -2,6 +2,9 @@ package store
 
 import (
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -342,6 +345,78 @@ func TestEndRunKeepsFinishedTask(t *testing.T) {
 	}
 }
 
+// The user writes just before or after the agent closes the task, and the session is gone before
+// the text can be sent. The text must reach the next session.
+func TestEndRunWithWaitingText(t *testing.T) {
+	for name, closeTask := range map[string]func(*testing.T, *Store, Caller) error{
+		"finish": func(t *testing.T, s *Store, c Caller) error { return s.Finish(t.Context(), c, "r", ResultGood) },
+		"moved":  func(t *testing.T, s *Store, c Caller) error { return s.Move(t.Context(), c, "r") },
+	} {
+		for _, textFirst := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, text first %v", name, textFirst), func(t *testing.T) {
+				s := newStore(t)
+				ctx := t.Context()
+				c := activeRun(t, s, newTask(t, s))
+				startTurn(t, s, c, "work")
+				var msg int64
+				if textFirst {
+					msg = queue(t, s, 1, "and the tests?")
+				}
+				if err := closeTask(t, s, c); err != nil {
+					t.Fatal(err)
+				}
+				want := TaskNew
+				if !textFirst {
+					msg, want = queue(t, s, 1, "and the tests?"), TaskLost // the text has reopened the task
+				}
+				endRunNow(t, s, c.RunID)
+				if got := task(t, s, 1).State; got != want {
+					t.Fatalf("task = %s, want %s", got, want)
+				}
+				if want == TaskLost { // Start again
+					if err := s.SetTaskState(ctx, 1, TaskNew); err != nil {
+						t.Fatal(err)
+					}
+				}
+				_, messages, err := s.History(ctx, 1)
+				if err != nil || len(messages) != 1 || !strings.HasSuffix(messages[0].Body, "r") {
+					t.Errorf("history = %+v, %v, want the end of the earlier work", messages, err)
+				}
+				if d, err := s.ClaimLaunch(ctx, startingRun(t, s, 1).RunID); err != nil || d.MessageID != msg {
+					t.Errorf("first message of the next run = %+v, %v, want message %d", d, err, msg)
+				}
+			})
+		}
+	}
+}
+
+// While the session lives, a waiting text leaves the result alone until the agent gets it.
+func TestWaitingTextReopensFinishedTask(t *testing.T) {
+	for _, way := range []Way{WayPaste, WayTool} {
+		t.Run(string(way), func(t *testing.T) {
+			s := newStore(t)
+			c := activeRun(t, s, newTask(t, s))
+			startTurn(t, s, c, "work")
+			queue(t, s, 1, "and the tests?")
+			if err := s.Finish(t.Context(), c, "r", ResultGood); err != nil {
+				t.Fatal(err)
+			}
+			if got := task(t, s, 1); got.State != TaskDone || got.Result != "r" {
+				t.Errorf("task before the claim = %+v, want done with its result", got)
+			}
+			if way == WayPaste {
+				endTurn(t, s, c)
+			}
+			if err := claimBy(t, s, c, way); err != nil {
+				t.Fatal(err)
+			}
+			if got := task(t, s, 1).State; got != TaskRunning {
+				t.Errorf("task after the claim = %s, want running", got)
+			}
+		})
+	}
+}
+
 func TestEndRouterRun(t *testing.T) {
 	s := newStore(t)
 	ctx := t.Context()
@@ -452,6 +527,41 @@ func TestAskKeepsRouterMessageOpen(t *testing.T) {
 	wantHandled(t, s, msg, "")
 	endTurn(t, s, router)
 	wantHandled(t, s, msg, "no")
+}
+
+// The router would act on a reply that it reads in the history, and get it again through the hook.
+func TestHistoryHidesReplyUntilProof(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	_, router, agent := asked(t, s)
+	shown := func(when string, want bool) {
+		t.Helper()
+		_, messages, err := s.History(ctx, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.ContainsFunc(messages, func(m Message) bool { return m.Body == "half" }); got != want {
+			t.Errorf("%s: history has the reply = %v, want %v", when, got, want)
+		}
+	}
+	if _, err := s.ClaimWake(ctx, agent, withReceipt); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Reply(ctx, agent, 1, "half"); err != nil {
+		t.Fatal(err)
+	}
+	shown("queued", false)
+	d, err := s.ClaimWake(ctx, router, withReceipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown("sending", false)
+	markUncertain(t, s, d.ID)
+	shown("uncertain", false)
+	if err := s.RecordLog(ctx, router.RunID, LogRead{HookTexts: []string{d.Text}}); err != nil {
+		t.Fatal(err)
+	}
+	shown("delivered", true)
 }
 
 func TestAskWithoutReply(t *testing.T) {

@@ -72,7 +72,7 @@ func (h Hub) Resolve(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolve path: %w", err)
 	}
-	in, err := inside(h.rootInfo, resolved)
+	in, err := Contains(h.rootInfo, resolved)
 	if err != nil {
 		return "", err
 	}

@@ -294,7 +294,7 @@ func checkSeparate(a, b Hub) error {
 		return fmt.Errorf("both use port %d", a.Port)
 	}
 	for _, pair := range [][2]Hub{{a, b}, {b, a}} {
-		in, err := inside(pair[0].rootInfo, pair[1].Root)
+		in, err := Contains(pair[0].rootInfo, pair[1].Root)
 		if err != nil {
 			return err
 		}
@@ -305,10 +305,10 @@ func checkSeparate(a, b Hub) error {
 	return nil
 }
 
-// inside reports whether path is dir or is below it. The path must be absolute, with
+// Contains reports whether path is dir or is below it. The path must be absolute, with
 // symlinks resolved. It compares files, not text: on macOS one directory can be
 // written in upper or lower case.
-func inside(dir os.FileInfo, path string) (bool, error) {
+func Contains(dir os.FileInfo, path string) (bool, error) {
 	for {
 		info, err := os.Stat(path)
 		if err != nil {

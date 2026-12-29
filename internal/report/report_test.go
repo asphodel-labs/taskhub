@@ -32,7 +32,7 @@ type session struct {
 // newSession starts a run of a new task, or of the router.
 func newSession(t *testing.T, router bool) session {
 	t.Helper()
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "work") // the folders next to it belong to other hubs
 	db, err := store.Open(t.Context(), dir, "work")
 	if err != nil {
 		t.Fatal(err)
@@ -280,6 +280,35 @@ func TestNeedImageTypes(t *testing.T) {
 	}
 }
 
+func TestNeedRefusesImageOfOtherHub(t *testing.T) {
+	s := newSession(t, false)
+	hubs := filepath.Dir(s.env.DataDir)
+	elsewhere, project := t.TempDir(), t.TempDir()
+	for _, dir := range []string{filepath.Join(hubs, "personal", imageDir), filepath.Join(elsewhere, imageDir), filepath.Join(s.env.DataDir, imageDir)} {
+		if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, "a.png"), []byte(png), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	foreign := filepath.Join(hubs, "personal", imageDir, "a.png")
+	if err := errors.Join(
+		os.Symlink(foreign, filepath.Join(project, "file.png")),
+		os.Symlink(filepath.Join(hubs, "personal"), filepath.Join(project, "folder")),
+		os.Symlink(elsewhere, filepath.Join(hubs, "linked")), // a hub whose data folder is on another disk
+		os.Symlink("/nope", filepath.Join(hubs, "broken")),
+	); err != nil {
+		t.Fatal(err)
+	}
+	before := s.revision()
+	for _, path := range []string{foreign, filepath.Join(project, "file.png"), filepath.Join(project, "folder", imageDir, "a.png"),
+		filepath.Join(elsewhere, imageDir, "a.png")} {
+		s.refused("belongs to another hub", "need", "q", "--image", path)
+	}
+	if s.revision() != before || s.copies() != 1 {
+		t.Errorf("a refused command left a change or %d images, want 1", s.copies())
+	}
+	s.ok("need", "q", "--image", filepath.Join(s.env.DataDir, imageDir, "a.png")) // its own hub's
+}
+
 func TestEndClosesNeed(t *testing.T) {
 	for _, end := range [][]string{{"finish", "r", "--good"}, {"moved", "x"}} {
 		s := newSession(t, false)
@@ -307,7 +336,7 @@ func TestHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.store.MarkUncertain(t.Context(), d.ID); err != nil {
+	if err := errors.Join(s.store.MarkUncertain(t.Context(), d.ID), s.store.Arrived(t.Context(), d.MessageID, d.ID)); err != nil {
 		t.Fatal(err)
 	}
 	s.ok("plan", "1", "look", "fix")
@@ -324,7 +353,7 @@ State: running, planning: phrase
 Step 1 (done): look
 Step 2 (to do): fix
 
-[T] the user, the agent may not have received this:
+[T] the user:
   fix
   this
   image: /data/a.png
@@ -342,6 +371,74 @@ Step 2 (to do): fix
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 	s.refused("takes no argument", "history", "1")
+}
+
+// An agent that reads an approval in the history would act on it before, or without, the checks for
+// sending it.
+func TestHistoryHidesUnprovenTexts(t *testing.T) {
+	s := newSession(t, false)
+	ctx := t.Context()
+	image, err := s.store.AddAttachment(ctx, "a.png", "image/png", "/data/a.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hidden := func(when string) {
+		t.Helper()
+		if got := s.ok("history"); strings.Contains(got, "push it") || strings.Contains(got, "/data/a.png") {
+			t.Errorf("%s: history shows the text:\n%s", when, got)
+		}
+	}
+	paste := func() store.Delivery {
+		t.Helper()
+		hidden("waiting")
+		d, err := s.store.ClaimPaste(ctx, s.env.RunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hidden("before the paste")
+		if err := s.store.AdvancePaste(ctx, d.ID, store.PhasePasted); err != nil {
+			t.Fatal(err)
+		}
+		hidden("before Return")
+		return d
+	}
+
+	if _, err := s.store.SendText(ctx, 1, "push it", []int64{image}); err != nil {
+		t.Fatal(err)
+	}
+	d := paste()
+	if err := s.store.MarkUncertain(ctx, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	hidden("without proof")
+	if err := s.store.Arrived(ctx, d.MessageID, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.ok("history"); !strings.Contains(got, "push it") || !strings.Contains(got, "/data/a.png") {
+		t.Errorf("history without the text that arrived:\n%s", got)
+	}
+
+	for _, end := range [][]string{{"need", "Which branch?"}, {"finish", "r", "--good"}} {
+		s := newSession(t, false)
+		s.ok("need", "May I?", "Yes, push it")
+		if err := s.store.Answer(ctx, 1, store.AuthorUser, "Yes, push it"); err != nil {
+			t.Fatal(err)
+		}
+		d, err := s.store.ClaimPaste(ctx, s.env.RunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.store.AdvancePaste(ctx, d.ID, store.PhasePasted); err != nil {
+			t.Fatal(err)
+		}
+		s.ok(end...)
+		if err := s.store.AdvancePaste(ctx, d.ID, store.PhaseReturnPending); !errors.Is(err, store.ErrStale) {
+			t.Fatalf("Return after %s: %v, want ErrStale", end[0], err)
+		}
+		if got := s.ok("history"); strings.Contains(got, "push it") {
+			t.Errorf("history after %s shows the refused approval:\n%s", end[0], got)
+		}
+	}
 }
 
 func TestRouterSession(t *testing.T) {
@@ -380,7 +477,7 @@ func TestReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.ok("reply", "5", hardText)
-	s.wantEntries("question: q", "text: "+hardText)
+	s.wantEntries("question: q") // the reply has not reached the router yet
 	if m, err := s.store.Message(t.Context(), 2); err != nil || m.Recipient != store.ToRouter || m.State != store.MessageQueued || m.QuestionID != 5 {
 		t.Errorf("message = %+v, %v, want a text for the router", m, err)
 	}

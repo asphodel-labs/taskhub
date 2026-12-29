@@ -45,6 +45,7 @@ CREATE TABLE runs (
     turn_ended_at   INTEGER,
     last_words      TEXT    NOT NULL DEFAULT '',
     background      INTEGER NOT NULL DEFAULT 0,         -- background tasks still running when the turn ended
+    settled_turn    INTEGER NOT NULL DEFAULT 0,         -- the turn_no whose silent end the router has judged
     waiter_pid      INTEGER,
     waiter_started  INTEGER,                            -- microseconds, tells the waiter from a later process with its pid
     log_path        TEXT    NOT NULL DEFAULT '',

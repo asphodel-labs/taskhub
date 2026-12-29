@@ -51,7 +51,7 @@ func (s *Store) SetStage(ctx context.Context, c Caller, stage, phrase string, le
 		if _, err := change(ctx, tx, "save stage", `UPDATE tasks SET stage = ?, phrase = ? WHERE id = ?`, stage, phrase, t.ID); err != nil {
 			return err
 		}
-		return addEntry(ctx, tx, t.ID, KindStage, stage+": "+phrase)
+		return addEntry(ctx, tx, t.ID, AuthorAgent, KindStage, stage+": "+phrase)
 	})
 }
 
@@ -75,7 +75,7 @@ func (s *Store) SetPlan(ctx context.Context, c Caller, steps []string, done int)
 				before = slices.Delete(before, i, i+1) // two steps can have the same text
 				continue
 			}
-			if err := addEntry(ctx, tx, t.ID, KindStep, step); err != nil {
+			if err := addEntry(ctx, tx, t.ID, AuthorAgent, KindStep, step); err != nil {
 				return err
 			}
 		}
@@ -90,15 +90,20 @@ func (s *Store) Finish(ctx context.Context, c Caller, result string, kind Result
 		if left := t.Steps[t.StepsDone:]; len(left) > 0 {
 			return fmt.Errorf("%w: %s", ErrStepsLeft, strings.Join(left, "; "))
 		}
-		if err := setTaskState(ctx, tx, t.ID, TaskDone); err != nil {
-			return err
-		}
-		if _, err := change(ctx, tx, "save result", `UPDATE tasks SET result = ?, result_kind = ?, unread = ? WHERE id = ?`,
-			result, kind, kind == ResultAnswer, t.ID); err != nil {
-			return err
-		}
-		return addEntry(ctx, tx, t.ID, KindResult, result)
+		return saveResult(ctx, tx, t.ID, AuthorAgent, result, kind)
 	})
+}
+
+// saveResult closes a task with a result that author wrote.
+func saveResult(ctx context.Context, tx *sql.Tx, taskID int64, author Author, result string, kind ResultKind) error {
+	if err := setTaskState(ctx, tx, taskID, TaskDone); err != nil {
+		return err
+	}
+	if _, err := change(ctx, tx, "save result", `UPDATE tasks SET result = ?, result_kind = ?, unread = ? WHERE id = ?`,
+		result, kind, kind == ResultAnswer, taskID); err != nil {
+		return err
+	}
+	return addEntry(ctx, tx, taskID, author, KindResult, result)
 }
 
 // Move closes a task without a result, because another session has taken over its work. It returns
@@ -112,19 +117,20 @@ func (s *Store) Move(ctx context.Context, c Caller, who string) error {
 		if err := setTaskState(ctx, tx, run.TaskID, TaskMoved); err != nil {
 			return err
 		}
-		return addEntry(ctx, tx, run.TaskID, KindNote, "Another session has taken over this work: "+who)
+		return addEntry(ctx, tx, run.TaskID, AuthorAgent, KindNote, "Another session has taken over this work: "+who)
 	})
 }
 
-// History returns a task with its conversation, the oldest entry first. Texts for the agent that
-// were not sent, and prompts whose author is not known yet, are left out.
+// History returns a task with its conversation for an agent, the oldest entry first. It has only what
+// was shown to the user or is proven to have arrived. An agent that read another text here would act on
+// an approval that may no longer be sent, or on a reply that it gets again through a hook.
 func (s *Store) History(ctx context.Context, taskID int64) (t Task, messages []Message, err error) {
 	_, err = s.Read(ctx, func(tx *sql.Tx) error {
 		if t, err = getTask(ctx, tx, taskID); err != nil {
 			return err
 		}
 		ids, err := queryInts(ctx, tx, `SELECT id FROM messages WHERE task_id = ?
-			AND (recipient <> 'task' OR state NOT IN ('queued', 'unsent', 'checking')) ORDER BY id`, taskID)
+			AND state IN ('shown', 'delivered') ORDER BY id`, taskID)
 		if err != nil {
 			return err
 		}
@@ -171,9 +177,9 @@ func taskRun(ctx context.Context, q querier, c Caller) (Run, error) {
 	return run, err
 }
 
-// addEntry adds something that the agent reported to the task's conversation.
-func addEntry(ctx context.Context, tx *sql.Tx, taskID int64, kind Kind, body string) error {
-	_, err := addMessage(ctx, tx, Message{TaskID: taskID, Recipient: ToUser, Author: AuthorAgent, Kind: kind, Body: body, State: MessageShown})
+// addEntry adds something that the agent or the router reported to the task's conversation.
+func addEntry(ctx context.Context, tx *sql.Tx, taskID int64, author Author, kind Kind, body string) error {
+	_, err := addMessage(ctx, tx, Message{TaskID: taskID, Recipient: ToUser, Author: author, Kind: kind, Body: body, State: MessageShown})
 	return err
 }
 

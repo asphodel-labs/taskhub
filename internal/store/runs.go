@@ -55,11 +55,15 @@ type Run struct {
 	TurnEndedAt    int64
 	LastWords      string
 	Background     int     // background tasks still running when the turn ended
+	SettledTurn    int64   // the TurnNo whose silent end the router has judged
 	Waiter         Process // waits for texts for this run
 	LogPath        string
 	LogOffset      int64
 	StartedAt      int64
 }
+
+// Stop names the end of the run's last turn for the router, in a form that a model can copy.
+func (r Run) Stop() string { return fmt.Sprintf("%.6s-%d", r.ID, r.TurnNo) }
 
 // Caller is what a hook or an agent's command knows about itself.
 type Caller struct {
@@ -341,18 +345,20 @@ func endRun(ctx context.Context, tx *sql.Tx, runID, reason string, log LogRead) 
 	if task.State == TaskOpening || task.State == TaskRunning {
 		return setTaskState(ctx, tx, task.ID, TaskLost)
 	}
-	// Resend left a closed task to the claim, which this run can no longer make
-	var again int
-	err = tx.QueryRowContext(ctx, `SELECT count(*) FROM messages
-		WHERE recipient = 'task' AND task_id = ? AND author = 'user' AND state = 'uncertain' AND resend = 1`, task.ID).Scan(&again)
+	// a closed task was left to the claim, which this run can no longer make
+	var queued, resent bool
+	err = tx.QueryRowContext(ctx, `SELECT
+		EXISTS (SELECT 1 FROM messages WHERE recipient = 'task' AND task_id = ?1 AND author = 'user' AND state = 'queued'),
+		EXISTS (SELECT 1 FROM messages WHERE recipient = 'task' AND task_id = ?1 AND author = 'user' AND state = 'uncertain' AND resend = 1)`,
+		task.ID).Scan(&queued, &resent)
 	if err != nil {
-		return fmt.Errorf("count messages to resend: %w", err)
+		return fmt.Errorf("find waiting texts: %w", err)
 	}
-	if again == 0 {
+	if !queued && !resent {
 		return nil
 	}
-	if _, err := reopenClosed(ctx, tx, task.ID); err != nil {
-		return err
+	if _, err := reopenClosed(ctx, tx, task.ID); err != nil || queued {
+		return err // a queued text gives the new session work, so the user can still say that the other one arrived
 	}
 	_, err = change(ctx, tx, "mark messages to resend", `UPDATE messages SET reopened = 1
 		WHERE recipient = 'task' AND task_id = ? AND author = 'user' AND state = 'uncertain' AND resend = 1`, task.ID)
@@ -462,10 +468,10 @@ func liveRunOf(ctx context.Context, q querier, taskID int64) (Run, error) {
 func getRun(ctx context.Context, q querier, id string) (Run, error) {
 	var r Run
 	err := q.QueryRowContext(ctx, `SELECT id, coalesce(task_id, 0), state, session_id, pane_id, coalesce(pid, 0),
-		conversation_id, turn, turn_no, coalesce(turn_ended_at, 0), last_words, background, coalesce(waiter_pid, 0),
+		conversation_id, turn, turn_no, coalesce(turn_ended_at, 0), last_words, background, settled_turn, coalesce(waiter_pid, 0),
 		coalesce(waiter_started, 0), log_path, log_offset, started_at FROM runs WHERE id = ?`, id).
 		Scan(&r.ID, &r.TaskID, &r.State, &r.SessionID, &r.PaneID, &r.PID,
-			&r.ConversationID, &r.Turn, &r.TurnNo, &r.TurnEndedAt, &r.LastWords, &r.Background, &r.Waiter.PID, &r.Waiter.StartedAt,
+			&r.ConversationID, &r.Turn, &r.TurnNo, &r.TurnEndedAt, &r.LastWords, &r.Background, &r.SettledTurn, &r.Waiter.PID, &r.Waiter.StartedAt,
 			&r.LogPath, &r.LogOffset, &r.StartedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Run{}, fmt.Errorf("run %q: %w", id, ErrNotFound)

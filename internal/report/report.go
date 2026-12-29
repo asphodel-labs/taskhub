@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/asphodel-labs/taskhub/internal/config"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
@@ -37,51 +38,56 @@ type Env struct {
 	Stdout         io.Writer
 }
 
-// call is one command.
-type call struct {
+// Call is one use of a command.
+type Call struct {
 	Env
-	store  *store.Store
-	caller store.Caller
-	args   arguments
+	Store  *store.Store
+	Caller store.Caller
+	Args   Arguments
 }
 
-type command struct {
-	usage string
-	flags map[string]bool // whether the flag takes a value
-	run   func(call, context.Context) (string, error)
+// Command is a command of an agent. Run returns the text that the agent reads.
+type Command struct {
+	Usage string
+	Flags map[string]bool // whether the flag takes a value
+	Run   func(Call, context.Context) (string, error)
 }
 
-var commands = map[string]command{
-	"stage":   {"stage STAGE 'phrase' [--left MINUTES]", map[string]bool{"left": true}, call.stage},
-	"plan":    {"plan DONE 'step' 'step' ...", nil, call.plan},
-	"need":    {"need 'question' ['answer' ...] [--image FILE]", map[string]bool{"image": true}, call.need},
-	"finish":  {"finish 'result' --good|--bad|--answer", map[string]bool{"good": false, "bad": false, "answer": false}, call.finish},
-	"moved":   {"moved 'who'", nil, call.moved},
-	"reply":   {"reply NUMBER 'text'", nil, call.reply},
-	"history": {"history [TASK]", nil, call.history},
+var commands = map[string]Command{
+	"stage":   {"stage STAGE 'phrase' [--left MINUTES]", map[string]bool{"left": true}, Call.stage},
+	"plan":    {"plan DONE 'step' 'step' ...", nil, Call.plan},
+	"need":    {"need 'question' ['answer' ...] [--image FILE]", map[string]bool{"image": true}, Call.need},
+	"finish":  {"finish 'result' --good|--bad|--answer", map[string]bool{"good": false, "bad": false, "answer": false}, Call.finish},
+	"moved":   {"moved 'who'", nil, Call.moved},
+	"reply":   {"reply NUMBER 'text'", nil, Call.reply},
+	"history": {"history [TASK]", nil, Call.history},
 }
 
-// Run handles one command and prints what the agent must know. An error says what to do next,
+// Run handles one command of a task's agent.
+func Run(ctx context.Context, name string, args []string, env Env) error {
+	return Execute(ctx, commands[name], args, env)
+}
+
+// Execute runs a command and prints what the agent must know. An error says what to do next,
 // because an agent reads it.
-func Run(ctx context.Context, name string, args []string, env Env) (err error) {
-	cmd := commands[name]
-	c := call{Env: env, caller: store.Caller{RunID: env.RunID, PaneID: env.PaneID, ConversationID: env.ConversationID}}
+func Execute(ctx context.Context, cmd Command, args []string, env Env) (err error) {
+	c := Call{Env: env, Caller: store.Caller{RunID: env.RunID, PaneID: env.PaneID, ConversationID: env.ConversationID}}
 	defer func() {
 		if usage := usageError(""); errors.As(err, &usage) {
-			err = fmt.Errorf("%w\nusage: %s %s", err, env.Command, cmd.usage)
+			err = fmt.Errorf("%w\nusage: %s %s", err, env.Command, cmd.Usage)
 		}
 	}()
 	if env.RunID == "" {
 		return errors.New("TASKHUB_RUN is not set: this command works only in a session that taskhub has started")
 	}
-	if c.args, err = parse(args, cmd.flags); err != nil {
+	if c.Args, err = parse(args, cmd.Flags); err != nil {
 		return err
 	}
-	if c.store, err = store.OpenExisting(ctx, env.DataDir, env.Hub); err != nil {
+	if c.Store, err = store.OpenExisting(ctx, env.DataDir, env.Hub); err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, c.store.Close()) }()
-	text, err := cmd.run(c, ctx)
+	defer func() { err = errors.Join(err, c.Store.Close()) }()
+	text, err := cmd.Run(c, ctx)
 	if err != nil {
 		return c.explain(err)
 	}
@@ -92,7 +98,7 @@ func Run(ctx context.Context, name string, args []string, env Env) (err error) {
 }
 
 // explain adds what the agent should do to an error that is about its session.
-func (c call) explain(err error) error {
+func (c Call) explain(err error) error {
 	switch {
 	case errors.Is(err, store.ErrRunNotActive):
 		return fmt.Errorf("hub %q: %w. Nothing was saved. This session was ended or replaced in taskhub, or belongs to another hub: "+
@@ -101,51 +107,53 @@ func (c call) explain(err error) error {
 		return fmt.Errorf("%w. Nothing was saved. The command works only in the terminal and the conversation that taskhub has started for the task", err)
 	case errors.Is(err, store.ErrNotTask):
 		return fmt.Errorf("%w. Only the agent of a task can use this command", err)
+	case errors.Is(err, store.ErrNotRouter):
+		return fmt.Errorf("%w. Only the router can use this command", err)
 	}
 	return err
 }
 
-func (c call) stage(ctx context.Context) (string, error) {
-	if err := c.args.count(2, 2); err != nil {
+func (c Call) stage(ctx context.Context) (string, error) {
+	if err := c.Args.Count(2, 2); err != nil {
 		return "", err
 	}
-	stage := c.args.texts[0]
+	stage := c.Args.Texts[0]
 	if !slices.Contains(store.Stages, stage) {
-		return "", badUsage("%q is not a stage: use %s", stage, strings.Join(store.Stages, ", "))
+		return "", BadUsage("%q is not a stage: use %s", stage, strings.Join(store.Stages, ", "))
 	}
 	var left *int64
-	if values := c.args.flags["left"]; len(values) > 0 {
+	if values := c.Args.Flags["left"]; len(values) > 0 {
 		value := values[len(values)-1]
 		minutes, err := strconv.ParseInt(value, 10, 32)
 		if err != nil || minutes < 0 {
-			return "", badUsage("--left %q is not a whole number of minutes, such as 15", value)
+			return "", BadUsage("--left %q is not a whole number of minutes, such as 15", value)
 		}
 		left = &minutes
 	}
-	return "Saved.", c.store.SetStage(ctx, c.caller, stage, c.args.texts[1], left)
+	return "Saved.", c.Store.SetStage(ctx, c.Caller, stage, c.Args.Texts[1], left)
 }
 
-func (c call) plan(ctx context.Context) (string, error) {
-	if err := c.args.count(1, -1); err != nil {
+func (c Call) plan(ctx context.Context) (string, error) {
+	if err := c.Args.Count(1, -1); err != nil {
 		return "", err
 	}
-	steps := c.args.texts[1:]
-	done, err := strconv.Atoi(c.args.texts[0])
+	steps := c.Args.Texts[1:]
+	done, err := strconv.Atoi(c.Args.Texts[0])
 	if err != nil {
-		return "", badUsage("%q is not the number of finished steps: write it before the steps, 0 if none is finished", c.args.texts[0])
+		return "", BadUsage("%q is not the number of finished steps: write it before the steps, 0 if none is finished", c.Args.Texts[0])
 	}
 	if done < 0 || done > len(steps) {
-		return "", badUsage("%d finished steps, but the plan has %d: give all steps, the finished ones first", done, len(steps))
+		return "", BadUsage("%d finished steps, but the plan has %d: give all steps, the finished ones first", done, len(steps))
 	}
-	return fmt.Sprintf("Saved: %d of %d steps are done.", done, len(steps)), c.store.SetPlan(ctx, c.caller, steps, done)
+	return fmt.Sprintf("Saved: %d of %d steps are done.", done, len(steps)), c.Store.SetPlan(ctx, c.Caller, steps, done)
 }
 
-func (c call) need(ctx context.Context) (_ string, err error) {
-	if err := c.args.count(1, -1); err != nil {
+func (c Call) need(ctx context.Context) (_ string, err error) {
+	if err := c.Args.Count(1, -1); err != nil {
 		return "", err
 	}
-	q := store.Question{Source: store.SourceNeed, Text: c.args.texts[0]}
-	for i, option := range c.args.texts[1:] {
+	q := store.Question{Source: store.SourceNeed, Text: c.Args.Texts[0]}
+	for i, option := range c.Args.Texts[1:] {
 		option = strings.TrimSpace(option)
 		answer, recommended := strings.CutSuffix(option, store.RecommendedMark)
 		if recommended {
@@ -171,57 +179,57 @@ func (c call) need(ctx context.Context) (_ string, err error) {
 			}
 		}
 	}()
-	for _, path := range c.args.flags["image"] {
+	for _, path := range c.Args.Flags["image"] {
 		image, err := copyImage(c.DataDir, path)
 		if err != nil {
 			return "", fmt.Errorf("--image %s: %w", path, err)
 		}
 		q.Images = append(q.Images, image)
 	}
-	if _, err := c.store.OpenQuestion(ctx, c.caller, q); err != nil {
+	if _, err := c.Store.OpenQuestion(ctx, c.Caller, q); err != nil {
 		return "", err
 	}
 	return "The user sees the question. End your turn now, without a guess: the answer comes as a new prompt or through a hook.", nil
 }
 
-func (c call) finish(ctx context.Context) (string, error) {
-	if err := c.args.count(1, 1); err != nil {
+func (c Call) finish(ctx context.Context) (string, error) {
+	if err := c.Args.Count(1, 1); err != nil {
 		return "", err
 	}
-	if len(c.args.flags) != 1 {
-		return "", badUsage("give exactly one of --good, --bad and --answer")
+	if len(c.Args.Flags) != 1 {
+		return "", BadUsage("give exactly one of --good, --bad and --answer")
 	}
 	var kind store.ResultKind
-	for name := range c.args.flags {
+	for name := range c.Args.Flags {
 		kind = store.ResultKind(name)
 	}
-	err := c.store.Finish(ctx, c.caller, c.args.texts[0], kind)
+	err := c.Store.Finish(ctx, c.Caller, c.Args.Texts[0], kind)
 	if errors.Is(err, store.ErrStepsLeft) {
 		return "", fmt.Errorf("not finished, %w\nIf they are done, or not needed any more, run `%s plan` with the steps as they are now. Then run finish again", err, c.Command)
 	}
 	return "The task is finished, and the user sees the result.", err
 }
 
-func (c call) moved(ctx context.Context) (string, error) {
-	if err := c.args.count(1, 1); err != nil {
+func (c Call) moved(ctx context.Context) (string, error) {
+	if err := c.Args.Count(1, 1); err != nil {
 		return "", err
 	}
-	err := c.store.Move(ctx, c.caller, c.args.texts[0])
+	err := c.Store.Move(ctx, c.Caller, c.Args.Texts[0])
 	if errors.Is(err, store.ErrTaskState) {
 		return "", errors.New("the task is already closed, so nothing was changed and nothing is left to do")
 	}
 	return "The task is closed: another session has taken over.", err
 }
 
-func (c call) reply(ctx context.Context) (string, error) {
-	if err := c.args.count(2, 2); err != nil {
+func (c Call) reply(ctx context.Context) (string, error) {
+	if err := c.Args.Count(2, 2); err != nil {
 		return "", err
 	}
-	number, err := strconv.ParseInt(c.args.texts[0], 10, 64)
+	number, err := strconv.ParseInt(c.Args.Texts[0], 10, 64)
 	if err != nil {
-		return "", badUsage("%q is not the number of a question", c.args.texts[0])
+		return "", BadUsage("%q is not the number of a question", c.Args.Texts[0])
 	}
-	err = c.store.Reply(ctx, c.caller, number, c.args.texts[1])
+	err = c.Store.Reply(ctx, c.Caller, number, c.Args.Texts[1])
 	if errors.Is(err, store.ErrQuestionClosed) {
 		return "", fmt.Errorf("%w for this session: it is not a question of the router, or it has an answer already. "+
 			"Nothing was sent. Check the number, otherwise go on with your work", err)
@@ -230,32 +238,33 @@ func (c call) reply(ctx context.Context) (string, error) {
 }
 
 // history prints the caller's own task, or for the router the one that it names.
-func (c call) history(ctx context.Context) (string, error) {
-	run, err := c.store.CheckCaller(ctx, c.caller)
+func (c Call) history(ctx context.Context) (string, error) {
+	run, err := c.Store.CheckCaller(ctx, c.Caller)
 	if err != nil {
 		return "", err
 	}
 	id := run.TaskID
 	if id != 0 {
-		if len(c.args.texts) > 0 {
+		if len(c.Args.Texts) > 0 {
 			return "", fmt.Errorf("history takes no argument here: it shows your own task. Run `%s history`", c.Command)
 		}
 	} else {
-		if err := c.args.count(1, 1); err != nil {
+		if err := c.Args.Count(1, 1); err != nil {
 			return "", err
 		}
-		if id, err = strconv.ParseInt(c.args.texts[0], 10, 64); err != nil {
-			return "", badUsage("%q is not the number of a task", c.args.texts[0])
+		if id, err = strconv.ParseInt(c.Args.Texts[0], 10, 64); err != nil {
+			return "", BadUsage("%q is not the number of a task", c.Args.Texts[0])
 		}
 	}
-	task, messages, err := c.store.History(ctx, id)
+	task, messages, err := c.Store.History(ctx, id)
 	if err != nil {
 		return "", err
 	}
 	return historyText(task, messages), nil
 }
 
-func historyText(t store.Task, messages []store.Message) string {
+// TaskText describes a task without its conversation.
+func TaskText(t store.Task) string {
 	var b strings.Builder
 	// a strings.Builder never fails
 	_, _ = fmt.Fprintf(&b, "Task #%d: %s\nProject: %s\nState: %s", t.ID, t.Title, t.ProjectPath, t.State)
@@ -269,13 +278,16 @@ func historyText(t store.Task, messages []store.Message) string {
 		}
 		_, _ = fmt.Fprintf(&b, "\nStep %d (%s): %s", i+1, mark, step)
 	}
+	return b.String()
+}
+
+func historyText(t store.Task, messages []store.Message) string {
+	var b strings.Builder
+	b.WriteString(TaskText(t))
 	for _, m := range messages {
 		_, _ = fmt.Fprintf(&b, "\n\n[%s] %s", time.UnixMilli(m.CreatedAt).Format("2006-01-02 15:04"), authors[m.Author])
 		if m.Kind != store.KindText {
 			_, _ = fmt.Fprintf(&b, ", %s", m.Kind)
-		}
-		if m.State == store.MessageUncertain {
-			b.WriteString(", the agent may not have received this")
 		}
 		// indented, so that no text can look like another entry
 		b.WriteString(":\n  " + strings.ReplaceAll(m.Body, "\n", "\n  "))
@@ -295,8 +307,23 @@ var authors = map[store.Author]string{
 }
 
 // copyImage copies an image into the hub's data folder: the agent can delete its file at any time.
+// It refuses a file of another hub, also behind a symlink.
 func copyImage(dataDir, path string) (store.Attachment, error) {
-	info, err := os.Stat(path)
+	source, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return store.Attachment{}, err
+	}
+	if source, err = filepath.Abs(source); err != nil {
+		return store.Attachment{}, err
+	}
+	foreign, err := inOtherHub(dataDir, source)
+	if err != nil {
+		return store.Attachment{}, err
+	}
+	if foreign {
+		return store.Attachment{}, errors.New("this file belongs to another hub")
+	}
+	info, err := os.Stat(source)
 	if err != nil {
 		return store.Attachment{}, err
 	}
@@ -306,7 +333,7 @@ func copyImage(dataDir, path string) (store.Attachment, error) {
 	if info.Size() > maxImageSize {
 		return store.Attachment{}, fmt.Errorf("the file is larger than %d MB", maxImageSize>>20)
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(source)
 	if err != nil {
 		return store.Attachment{}, err
 	}
@@ -324,4 +351,34 @@ func copyImage(dataDir, path string) (store.Attachment, error) {
 		return store.Attachment{}, errors.Join(err, os.Remove(target))
 	}
 	return store.Attachment{Name: filepath.Base(path), MIME: mime, Path: target}, nil
+}
+
+// inOtherHub says whether a path without symlinks is in the data folder of another hub. These folders
+// are next to each other, see store.Dir.
+func inOtherHub(dataDir, path string) (bool, error) {
+	own, err := os.Stat(dataDir)
+	if err != nil {
+		return false, err
+	}
+	all := filepath.Dir(dataDir)
+	entries, err := os.ReadDir(all)
+	if err != nil {
+		return false, err
+	}
+	for _, entry := range entries {
+		info, err := os.Stat(filepath.Join(all, entry.Name()))
+		if errors.Is(err, os.ErrNotExist) { // a link that leads nowhere
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		if os.SameFile(info, own) {
+			continue
+		}
+		if in, err := config.Contains(info, path); in || err != nil {
+			return in, err
+		}
+	}
+	return false, nil
 }

@@ -625,6 +625,35 @@ func TestArrivedAfterReopening(t *testing.T) {
 	}
 }
 
+// A new text reopens the task, so the result does not depend on the text that is sent again.
+func TestArrivedWhenOtherTextReopened(t *testing.T) {
+	s := newStore(t)
+	c, a := finishedUncertain(t, s)
+	startTurn(t, s, c, "more work")
+	b := queue(t, s, 1, "b")
+	if err := s.Finish(t.Context(), c, "r", ResultGood); err != nil {
+		t.Fatal(err)
+	}
+	resend(t, s, a)
+	endRunNow(t, s, c.RunID)
+	if got := task(t, s, 1).State; got != TaskNew {
+		t.Fatalf("task = %s, want new", got)
+	}
+	if err := s.Arrived(t.Context(), a.MessageID, a.ID); err != nil {
+		t.Fatalf("It arrived: %v", err)
+	}
+	next := startingRun(t, s, 1)
+	if d, err := s.ClaimLaunch(t.Context(), next.RunID); err != nil || d.MessageID != b {
+		t.Errorf("first message of the next run = %+v, %v, want message %d", d, err, b)
+	}
+	bind(t, s, next)
+	startTurn(t, s, next, "b")
+	endTurn(t, s, next)
+	if d, err := s.ClaimPaste(t.Context(), next.RunID); !errors.Is(err, ErrNoMessage) {
+		t.Errorf("second message = %+v, %v, want none", d, err)
+	}
+}
+
 // A lost task was not reopened, so the user can still settle the text.
 func TestArrivedInLostTask(t *testing.T) {
 	s := newStore(t)

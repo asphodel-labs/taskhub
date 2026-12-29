@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"reflect"
 	"testing"
@@ -57,11 +58,21 @@ func answered(t *testing.T, s *Store, c Caller, text string) int64 {
 // offered puts an offer under task 1.
 func offered(t *testing.T, s *Store) int64 {
 	t.Helper()
-	id, err := s.AddOffer(t.Context(), 1, queue(t, s, 0, "push it"), "push it")
+	id, err := addTestOffer(t, s)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return id
+}
+
+func addTestOffer(t *testing.T, s *Store) (id int64, err error) {
+	t.Helper()
+	source := queue(t, s, 0, "push it")
+	err = s.write(t.Context(), func(tx *sql.Tx) error {
+		id, err = addOffer(t.Context(), tx, 1, source, "push it")
+		return err
+	})
+	return id, err
 }
 
 func offerSent(t *testing.T, s *Store) int64 {
@@ -208,8 +219,8 @@ func TestOffer(t *testing.T) {
 	ctx := t.Context()
 	id := newTask(t, s)
 	c := startingRun(t, s, id)
-	if _, err := s.AddOffer(ctx, id, queue(t, s, 0, "a"), "a"); !errors.Is(err, ErrRunNotActive) {
-		t.Errorf("offer before the start: %v, want ErrRunNotActive", err)
+	if _, err := addTestOffer(t, s); !errors.Is(err, ErrNoSession) {
+		t.Errorf("offer before the start: %v, want ErrNoSession", err)
 	}
 	bind(t, s, c)
 	offer := offered(t, s)

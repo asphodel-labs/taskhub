@@ -35,17 +35,9 @@ func runLaunch(inv invocation) int {
 }
 
 func launchTask(ctx context.Context, hubName string, taskID int64, runID string) (err error) {
-	path, err := config.DefaultPath()
+	hub, err := loadHub(hubName)
 	if err != nil {
 		return err
-	}
-	cfg, err := config.Load(path)
-	if err != nil {
-		return err
-	}
-	hub, ok := cfg.Hubs[hubName]
-	if !ok {
-		return fmt.Errorf("config %s has no hub %q", path, hubName)
 	}
 	binary, err := os.Executable()
 	if err != nil {
@@ -64,4 +56,21 @@ func launchTask(ctx context.Context, hubName string, taskID int64, runID string)
 		Hub: hub, Store: db, DataDir: dir, Binary: binary,
 		PaneID: os.Getenv("AGTERM_PANE_ID"), Environ: os.Environ(), Exec: launch.Exec,
 	}.Task(ctx, taskID, runID)
+}
+
+// loadHub reads the config of a hub.
+func loadHub(name string) (config.Hub, error) {
+	path, err := config.DefaultPath()
+	if err != nil {
+		return config.Hub{}, err
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		return config.Hub{}, err
+	}
+	hub, ok := cfg.Hubs[name]
+	if !ok {
+		return config.Hub{}, fmt.Errorf("config %s has no hub %q", path, name)
+	}
+	return hub, nil
 }

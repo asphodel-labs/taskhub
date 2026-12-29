@@ -51,16 +51,17 @@ var commands = map[string]command{
 	"history": {run: runReport("history")}, // also the router's
 
 	// router
-	"tasks":    {},
-	"projects": {},
-	"show":     {},
-	"start":    {},
-	"forward":  {},
-	"offer":    {},
-	"answer":   {},
-	"say":      {},
-	"ask":      {},
-	"settle":   {},
+	"tasks":    {run: runRoute("tasks")},
+	"projects": {run: runRoute("projects")},
+	"show":     {run: runRoute("show")},
+	"start":    {run: runRoute("start")},
+	"forward":  {run: runRoute("forward")},
+	"offer":    {run: runRoute("offer")},
+	"answer":   {run: runRoute("answer")},
+	"say":      {run: runRoute("say")},
+	"ask":      {run: runRoute("ask")},
+	"done":     {run: runRoute("done")},
+	"settle":   {run: runRoute("settle")},
 
 	// internal
 	"hook":   {run: runHook},

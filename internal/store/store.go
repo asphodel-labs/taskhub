@@ -123,7 +123,7 @@ func (s *Store) Root(ctx context.Context) (string, error) {
 
 // Rebind replaces the saved root and window, and ends every run that is still alive: it works in
 // the old ones. It returns ErrOpenTasks and changes nothing if a task is open, or if the end of its
-// run would reopen it for a text that waits to be sent again. The caller must hold the server's
+// run would reopen it for a text of the user that waits. The caller must hold the server's
 // lock, so that no server works with the old values.
 func (s *Store) Rebind(ctx context.Context, root, windowID string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {

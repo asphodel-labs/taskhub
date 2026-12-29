@@ -790,3 +790,52 @@ test('name, order and search of pull requests', () => {
     assert.equal(logic.matchesPull(pull(), search), found, search);
   }
 });
+
+const time = (hour, min = 0, day = 14) => new Date(2030, 0, day, hour, min).getTime();
+const span = (id, stage, from, to, project = 'web/shop') => ({ task: id, title: `Task ${id}`, project, stage, from, to });
+const dayOf = (spans, change = {}) => logic.lastDay({ from: time(0), ended_at: time(17), done: 3, failed: 0, spans, code: [], ...change }, now);
+
+test('the last day is shown only when nothing is open', () => {
+  assert.equal(logic.isQuiet(state([])), true);
+  assert.equal(logic.isQuiet(state([task({ state: 'done' }), task({ state: 'moved' })])), true);
+  assert.equal(logic.isQuiet(state([task({ state: 'done' }), task()])), false);
+  assert.equal(logic.isQuiet(state([task({ state: 'done', needs_you: true })])), false);
+  assert.equal(logic.isQuiet(state([task({ state: 'lost' })])), false);
+});
+
+test('numbers of the last day', () => {
+  const { line, day, numbers } = dayOf([
+    span(1, 'planning', time(9), time(10)), span(1, 'implementing', time(10), time(11)), span(1, 'implementing', time(12), time(12, 30)),
+    span(2, 'analyzing', time(10, 30), time(12)), span(3, 'analyzing', time(12), time(13)), // 2 ends when 3 begins
+  ], { failed: 1 });
+  assert.equal(line, 'the last task ended 19h 0m ago');
+  assert.equal(day, 'Yesterday');
+  assert.deepEqual(numbers, [['3', 'done yesterday, 1 failed'], ['5h 0m', 'of work'], ['2h 30m', 'the longest task'], ['2', 'at once at most']]);
+  assert.equal(dayOf([], { from: time(0, 0, 15) }).day, 'Today');
+  assert.equal(dayOf([], { from: time(0, 0, 11) }).numbers[0][1], 'done on Friday, January 11');
+});
+
+test('lanes and hours of the last day', () => {
+  const { hours, projects } = dayOf([
+    span(1, 'planning', time(9, 30), time(10)), span(1, 'implementing', time(10), time(10, 30)), span(1, 'implementing', time(11), time(12)),
+    span(2, '', time(10, 30), time(10, 45)), span(3, '', time(12), time(13)), span(4, '', time(9), time(10), 'api'),
+  ]);
+  assert.deepEqual(hours.map(({ label, place }) => [label, place]), [['09:00', 0], ['10:00', 25], ['11:00', 50], ['12:00', 75], ['13:00', 100]]);
+  assert.deepEqual(projects.map(({ project, lanes }) => [project, lanes.map((lane) => lane.map(({ id, place, size }) => [id, place, size]))]), [
+    ['api', [[[4, 0, 25]]]],
+    ['web/shop', [[[1, 12.5, 25], [1, 50, 25], [3, 75, 25]], [[2, 37.5, 6.25]]]], // 2 runs while 1 waits
+  ]);
+  assert.equal(projects[1].lanes[0][0].label, '#1 Task 1, 09:30–10:30, 2h 0m of work');
+  const whole = dayOf([span(1, '', time(1), time(24))]).hours.map(({ label }) => label);
+  assert.deepEqual(whole, ['00:00', '04:00', '08:00', '12:00', '16:00', '20:00', '24:00']);
+  assert.deepEqual(dayOf([]).hours, []);
+});
+
+test('stages and code of the last day', () => {
+  const { stages, code } = dayOf([span(1, '', time(9), time(9, 1)), span(1, 'reviewing', time(9, 1), time(10)), span(2, 'planning', time(9), time(10))],
+    { code: [{ project: 'a', commits: 1, added: 10, removed: 0 }, { project: 'b', commits: 0, added: 0, removed: 0, failed: true }, { project: 'c', commits: 12, added: 1500, removed: 500 }] });
+  assert.deepEqual(stages.map(({ key, label, percent }) => [key, label, percent]), [['starting', 'Starting', '<1 %'], ['planning', 'Planning', '50 %'], ['reviewing', 'In review', '49 %']]);
+  assert.deepEqual(code.map(({ project, commits, lines, added, removed }) => [project, commits, lines, added, removed]),
+    [['c', '12 commits', '+1,500 −500', 75, 25], ['a', '1 commit', '+10 −0', 0.5, 0], ['b', '0 commits', '+0 −0', 0, 0]]);
+  assert.equal(code[2].failed, true);
+});

@@ -18,6 +18,7 @@ let tab = 'tasks';
 let filter = '';
 let older = false; // Done shows also what was finished more than a day ago
 let taskID = 0; // of the open task, 0 if there is none
+let lastDay = null; // the last answer of /api/quiet: {..., etag}, only while nothing is open
 let shown = null; // the last answer of /api/tasks/{id} for it: {now, task, messages, etag}
 let arriving = false; // the open task has not been drawn yet
 let closed = false; // another server has this address now
@@ -27,6 +28,8 @@ const held = new Set(); // questions that the user took over from autopilot
 const running = new Set(); // clicks that the hub works on
 
 const now = () => Date.now() + skew;
+/** Says whether the right side shows the last day, or would if it had it. */
+const quiet = () => tab === 'tasks' && !taskID && state !== null && logic.isQuiet(state);
 const openTask = () => shown?.task ?? state?.tasks.find(({ id }) => id === taskID);
 
 // --- requests ---
@@ -95,9 +98,11 @@ async function poll() {
   const mine = ++newest;
   try {
     const all = older && tab === 'done';
-    const [res, taskRes] = await Promise.all([get(all ? '/api/state?all=1' : '/api/state', etag), taskID ? get(`/api/tasks/${taskID}`, shown?.etag) : null]);
+    const [res, taskRes, dayRes] = await Promise.all([get(all ? '/api/state?all=1' : '/api/state', etag), taskID ? get(`/api/tasks/${taskID}`, shown?.etag) : null,
+      quiet() ? get('/api/quiet', lastDay?.etag) : null]);
     const next = res.status === 304 ? null : await res.json();
     const task = !taskRes || taskRes.status === 304 ? null : await taskRes.json();
+    const day = !dayRes || dayRes.status === 304 ? null : await dayRes.json();
     if (mine !== newest || closed) {
       return;
     }
@@ -110,8 +115,17 @@ async function poll() {
     if (task) {
       shown = { ...task, etag: taskRes.headers.get('ETag') ?? '' };
     }
-    if (next || task) {
+    if (day) {
+      lastDay = { ...day, etag: dayRes.headers.get('ETag') ?? '' };
+    } else if (!logic.isQuiet(state)) {
+      lastDay = null; // the next one is another one
+    }
+    if (next || task || day) {
       draw();
+    }
+    if (quiet() && !lastDay) {
+      poll(); // at once, so that the journal is not seen first
+      return;
     }
   } catch (error) {
     if (mine !== newest || closed) {
@@ -247,6 +261,17 @@ function drawSide(onlyTimes = false) {
     drawInto($('side'), view.outcome(result));
     return;
   }
+  const isDay = quiet() && lastDay !== null && lastDay.ended_at > 0;
+  if (isDay !== showsDay) {
+    showsDay = isDay;
+    $('side').scrollTop = 0;
+  }
+  if (isDay) {
+    const day = logic.lastDay(lastDay, time);
+    patchChildren($('side-head'), head('All quiet', day.line));
+    drawInto($('side'), view.lastDay(day));
+    return;
+  }
   const chat = tab === 'chat';
   patchChildren($('side-head'), chat ? head('Chat', 'What you wrote to the hub, and its answers') : head('Last 24 hours', logic.summary(state, time)));
   const heldUp = logic.heldUp(state.chat);
@@ -280,6 +305,11 @@ async function markRead() {
 
 // --- where the user is ---
 
+let showsDay = false; // the right side was last drawn with the last day
+
+/** Says whether the right side is read from its start and not from its end. */
+const startsAtTop = () => !taskID && (tab === 'done' || showsDay);
+
 /** Leaves the right side as it is drawn for the first time: its end is in view. */
 function toEnd() {
   $('side').scrollTop = $('side').scrollHeight;
@@ -302,7 +332,7 @@ function go(name, id = 0) {
     arriving = id !== 0;
   }
   draw();
-  if (moves && tab === 'done' && !id) {
+  if (moves && startsAtTop()) {
     $('side').scrollTop = 0;
   } else if (moves) {
     toEnd();
@@ -1146,7 +1176,7 @@ $('side').addEventListener('scroll', ({ target }) => {
   following = atEnd(target);
 });
 new ResizeObserver(() => {
-  if (following && !closed && (tab !== 'done' || taskID) && mayFollow($('side'))) {
+  if (following && !closed && !startsAtTop() && mayFollow($('side'))) {
     toEnd();
   }
 }).observe($('side'));

@@ -122,6 +122,33 @@ export function outcome({ projects }) {
       h('p', {}, bad ? h('span', { class: 'label result bad' }, 'Failed') : null, ' ', text)))))));
 }
 
+// --- nothing is open ---
+
+/** Makes the page of the last day. A bar has its place in data attributes, which drawInto turns into styles. */
+export function lastDay({ day, numbers, hours, projects, stages, code }) {
+  const part = (key, title, note, ...children) => h('section', { class: `quiet ${key}`, 'data-key': key },
+    h('div', { class: 'line' }, h('h3', {}, title), note ? h('span', { class: 'note' }, note) : null), ...children);
+  const parts = [h('dl', { class: 'numbers', 'data-key': 'numbers' }, ...numbers.map(([value, label]) => h('div', {}, h('dt', {}, label), h('dd', {}, value))))];
+  if (projects.length > 0) {
+    const bar = ({ id, place, size, label }) => h('button', { type: 'button', 'data-do': 'show', 'data-task': id, 'data-place': place, 'data-size': size, 'aria-label': label, title: label });
+    const row = ({ project, lanes }) => h('div', { class: 'lane-row', 'data-key': `p${project}` }, projectName('span', project, { title: project }),
+      h('div', { class: `c${logic.colorOf(project, colors)}` }, ...lanes.map((lane) => h('div', { class: 'lane' }, ...lane.map(bar)))));
+    parts.push(part('timeline', day, '', h('div', { class: 'lanes' },
+      h('div', { class: 'hours', 'aria-hidden': 'true' }, ...hours.map(({ label, place }) => h('span', { 'data-place': place }, label))), ...projects.map(row))),
+    part('stages', 'Where the time went', '',
+      h('div', { class: 'shares', 'aria-hidden': 'true' }, ...stages.map(({ key, share }) => h('span', { class: `s-${key}`, 'data-share': share }))),
+      h('ul', { class: 'legend' }, ...stages.map(({ key, label, percent }) => h('li', { class: `s-${key}` }, label, ' ', h('span', { class: 'count' }, percent))))));
+  }
+  if (code.length > 0) {
+    parts.push(part('code', 'What changed in the code', 'by everyone, on the main branch',
+      h('ul', {}, ...code.map(({ project, failed, commits, lines, added, removed }) => h('li', { 'data-key': `c${project}` }, projectName('span', project, { title: project }),
+        ...(failed ? [h('span', { class: 'note failed' }, 'Git gave no answer. The hub’s log has the reason.')]
+          : [h('span', {}, commits), h('div', { class: 'change', 'aria-hidden': 'true' }, added > 0 ? h('span', { class: 'added', 'data-share': added }) : null, removed > 0 ? h('span', { class: 'removed', 'data-share': removed }) : null),
+            h('span', { class: 'count' }, lines)]))))));
+  }
+  return parts;
+}
+
 // --- one task ---
 
 /** Makes the head of an open task. */

@@ -168,6 +168,12 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 - **Resolve conflicts**, **Address comments** and **Fix checks** send a prepared text to the agent of the task, also if the task is finished. The click allows the agent to push normal commits to the branch of that pull request. It must still ask before it force-pushes, merges or writes on GitHub.
 - The number of open review comments counts the first 100 threads.
 
+**When nothing is open**, the page shows the last day on which a task was finished: how many were done, the hours of work, what ran at the same time, the stages that took the time, and how much code changed.
+
+- Time in which a task waited for you, or was closed, is not work. Click a bar to open its task.
+- The code is what everyone committed on that day to the main branch of the projects that had work, without merge commits. taskhub reads the local branch and the one of `origin` as you fetched it last.
+- A task whose session was closed before a result counts as open.
+
 **Buttons of a task.** Open session shows its terminal, Stop interrupts the agent, Close session ends it, and Start again continues a task whose session was closed: the new agent gets your waiting text or, if there is none, a note of the hub to read the conversation of the task and go on. A finished task closes its session by itself if you never opened it and it has no second agent.
 
 **A second agent** does not report to the hub. Open the session to answer its questions.

@@ -70,26 +70,38 @@ func firstEstimates(ctx context.Context, tx *sql.Tx) (estimates []finishedEstima
 	return estimates, rows.Err()
 }
 
-// waiting returns for how many milliseconds between two times nobody worked on a task: at least one of its
-// questions to the user was open, or it was closed. An "ask" of the router is for the agent and does not count.
+// waiting returns for how many milliseconds between two times nobody worked on a task, see waits.
 func waiting(ctx context.Context, tx *sql.Tx, taskID, from, to int64) (ms int64, err error) {
+	list, err := waits(ctx, tx, taskID, from, to)
+	for _, w := range list {
+		ms += w.to - w.from
+	}
+	return ms, err
+}
+
+type period struct{ from, to int64 }
+
+// waits returns when nobody worked on a task between two times: at least one of its questions to the user was open,
+// or it was closed. An "ask" of the router is for the agent and does not count. The periods are in order and do not
+// overlap.
+func waits(ctx context.Context, tx *sql.Tx, taskID, from, to int64) (list []period, err error) {
 	rows, err := tx.QueryContext(ctx, `SELECT opened_at, coalesce(resolved_at, ?1) FROM questions
 		WHERE task_id = ?2 AND source <> 'router'
 		UNION ALL SELECT started_at, coalesce(ended_at, ?1) FROM pauses WHERE task_id = ?2 ORDER BY 1`, to, taskID)
 	if err != nil {
-		return 0, fmt.Errorf("read questions: %w", err)
+		return nil, fmt.Errorf("read questions: %w", err)
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	for rows.Next() {
 		var opened, resolved int64
 		if err := rows.Scan(&opened, &resolved); err != nil {
-			return 0, fmt.Errorf("read questions: %w", err)
+			return nil, fmt.Errorf("read questions: %w", err)
 		}
 		opened, resolved = max(opened, from), min(resolved, to)
 		if resolved > opened {
-			ms += resolved - opened
+			list = append(list, period{opened, resolved})
 			from = resolved // counted up to here
 		}
 	}
-	return ms, rows.Err()
+	return list, rows.Err()
 }

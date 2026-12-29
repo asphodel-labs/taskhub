@@ -209,6 +209,117 @@ export function summary(state, now) {
   return parts.filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}`).join(' · ') || 'Nothing has happened yet';
 }
 
+// --- nothing is open ---
+
+/** Says whether the page can show the last day instead of the journal. */
+export const isQuiet = (state) => state.tasks.every(isDone);
+
+/** Names a day in a sentence and as a title. */
+function dayName(at, now) {
+  const date = new Date(at).toDateString();
+  const before = new Date(now);
+  before.setDate(before.getDate() - 1);
+  if (date === new Date(now).toDateString()) {
+    return { inText: 'today', title: 'Today' };
+  }
+  if (date === before.toDateString()) {
+    return { inText: 'yesterday', title: 'Yesterday' };
+  }
+  const title = new Date(at).toLocaleDateString('en', { weekday: 'long', day: 'numeric', month: 'long' });
+  return { inText: `on ${title}`, title };
+}
+
+/** Prepares the last day for the page: its numbers, the work by project, the stages and the changes in the code. */
+export function lastDay({ from, ended_at: ended, done, failed, spans, code }, now) {
+  const day = dayName(from, now);
+  const tasks = new Map();
+  for (const span of spans) {
+    const task = tasks.get(span.task) ?? { id: span.task, title: span.title, project: span.project, ms: 0, parts: [] };
+    tasks.set(span.task, task);
+    task.ms += span.to - span.from;
+    const last = task.parts.at(-1);
+    if (last?.to === span.from) { // only the stage is another one
+      last.to = span.to;
+    } else {
+      task.parts.push({ from: span.from, to: span.to });
+    }
+  }
+  const list = [...tasks.values()];
+  const total = list.reduce((sum, { ms }) => sum + ms, 0);
+  return {
+    line: `the last task ended ${duration(now - ended)} ago`, day: day.title,
+    numbers: [[String(done), `done ${day.inText}${failed > 0 ? `, ${failed} failed` : ''}`], [duration(total), 'of work'],
+      [duration(Math.max(0, ...list.map(({ ms }) => ms))), 'the longest task'], [String(atOnce(list.flatMap(({ parts }) => parts))), 'at once at most']],
+    ...timeline(from, list), stages: shares(spans, total), code: codeBars(code),
+  };
+}
+
+/** Returns how many periods there are at the same time at most. */
+function atOnce(periods) {
+  let count = 0;
+  let most = 0;
+  for (const [, change] of periods.flatMap(({ from, to }) => [[from, 1], [to, -1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1])) {
+    count += change;
+    most = Math.max(most, count);
+  }
+  return most;
+}
+
+/** Places the work between two full hours. Tasks of a project that overlap get lanes of their own. Places are in
+ * percent of the width. */
+function timeline(midnight, tasks) {
+  if (tasks.length === 0) {
+    return { hours: [], projects: [] };
+  }
+  const at = (hour) => new Date(midnight).setHours(hour); // also right on a day with 23 or 25 hours
+  const parts = tasks.flatMap((task) => task.parts);
+  const first = new Date(Math.min(...parts.map(({ from }) => from))).getHours();
+  const end = Math.max(...parts.map(({ to }) => to));
+  let last = first + 1;
+  while (last < 24 && at(last) < end) {
+    last += 1;
+  }
+  const step = [1, 2, 3, 4].find((n) => Math.ceil(last / n) - Math.floor(first / n) <= 6);
+  const start = Math.floor(first / step) * step;
+  const stop = Math.ceil(last / step) * step;
+  const place = (time) => ((time - at(start)) / (at(stop) - at(start))) * 100;
+  const hours = [];
+  for (let hour = start; hour <= stop; hour += step) {
+    hours.push({ label: `${String(hour).padStart(2, '0')}:00`, place: place(at(hour)) });
+  }
+  const projects = groups(tasks).map(({ project, tasks: list }) => {
+    const lanes = [];
+    for (const task of [...list].sort((a, b) => a.parts[0].from - b.parts[0].from)) {
+      let lane = lanes.find((other) => other.at(-1).parts.at(-1).to <= task.parts[0].from);
+      if (!lane) {
+        lane = [];
+        lanes.push(lane);
+      }
+      lane.push(task);
+    }
+    return { project, lanes: lanes.map((lane) => lane.flatMap(({ id, title, ms, parts: own }) => own.map(({ from, to }) => ({
+      id, place: place(from), size: place(to) - place(from), label: `#${id} ${title}, ${clock(from)}–${clock(to)}, ${duration(ms)} of work` })))) };
+  });
+  return { hours, projects };
+}
+
+/** Returns the share of each stage in the work, in the order of the stages. */
+function shares(spans, total) {
+  return ['', ...Object.keys(stages)].map((stage) => {
+    const share = spans.filter((span) => (stages[span.stage] ? span.stage : '') === stage).reduce((sum, { from, to }) => sum + to - from, 0) / total * 100;
+    return { key: stage || 'starting', label: stage ? stages[stage] : labels.starting, share };
+  }).filter(({ share }) => share > 0).map((part) => ({ ...part, percent: part.share < 1 ? '<1 %' : `${Math.round(part.share)} %` }));
+}
+
+/** Sorts the projects by the size of their changes. The bars are in percent of the largest one. */
+function codeBars(code) {
+  const size = ({ added, removed }) => added + removed;
+  const largest = Math.max(1, ...code.map(size));
+  const lines = (n) => n.toLocaleString('en');
+  return [...code].sort((a, b) => size(b) - size(a) || a.project.localeCompare(b.project)).map((c) => ({ project: c.project, failed: c.failed,
+    commits: several(c.commits, 'commit'), lines: `+${lines(c.added)} −${lines(c.removed)}`, added: c.added / largest * 100, removed: c.removed / largest * 100 }));
+}
+
 // --- one task ---
 
 /** Returns the question that the user's own words answer, or null. A permission request has only its options. */

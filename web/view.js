@@ -325,7 +325,7 @@ function questionCard(question, task, entry, time, autopilot, { at, picked, send
     })),
     options.length === 0 ? null : h('div', { class: 'line send', 'data-key': 'send' },
       button(sending ? 'Sending…' : 'Send reply', 'reply', { question: id }, { class: 'reply', disabled: picked < 0 || sending }),
-      h('span', { class: 'help' }, '↑↓ move · Space picks · ↵ sends the picked answer')),
+      h('span', { class: 'help keys' }, '↑↓ move · Space picks · ↵ sends the picked answer')),
     question.held && autopilot && question.recommended !== null ? h('p', { class: 'help' }, 'You took over: autopilot does not answer this question.') : null);
 }
 
@@ -347,7 +347,7 @@ export const documentHead = ({ question, name, notes, sending, problem, merged }
     put ? button('Put the notes into the text box', 'put-notes', { question }, { class: 'main' }) : null,
     button('Back to the task', 'close-document', {}, { title: 'Back to the task (Esc)' })),
   h('div', { class: 'asked', 'data-key': 'asked' }, requestBody(text, html)),
-  h('p', { class: 'help', 'data-key': 'help' }, line || 'Click a paragraph or a line to write a note. ↑↓ move · ↵ writes a note · Esc goes back'),
+  h('p', { class: 'help', 'data-key': 'help' }, ...(line ? [line] : ['Click a paragraph or a line to write a note.', h('span', { class: 'keys' }, ' ↑↓ move · ↵ writes a note · Esc goes back')])),
   h('p', { class: 'problem', role: 'status', 'data-key': 'problem' }, problem || (merged ? mergedNotes : '')),
 ];
 
@@ -361,7 +361,7 @@ export const documentNote = (note, edit) => h('div', { class: 'review-note', 'da
 /** Makes the field for a note. */
 export const noteField = (lines) => h('div', { class: 'review-note field' },
   h('p', { class: 'label' }, logic.linesOf(lines)), h('textarea', { rows: '3', 'aria-label': `Note: ${logic.linesOf(lines)}` }),
-  h('div', { class: 'line' }, noteButton('Save', 'save', { class: 'main' }), noteButton('Cancel', 'cancel'), h('span', { class: 'help' }, '⌘↵ saves · Esc cancels')));
+  h('div', { class: 'line' }, noteButton('Save', 'save', { class: 'main' }), noteButton('Cancel', 'cancel'), h('span', { class: 'help keys' }, '⌘↵ saves · Esc cancels')));
 
 // --- Chat ---
 

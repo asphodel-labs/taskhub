@@ -240,6 +240,7 @@ function drawSide(onlyTimes = false) {
   const time = now();
   const head = (name, line) => [h('h2', { id: 'side-title', tabindex: '-1' }, name), h('p', { id: 'summary' }, line)];
   document.body.classList.toggle('has-task', taskID !== 0);
+  document.body.classList.toggle('has-chat', tab === 'chat' && taskID === 0);
   if (taskID) {
     const task = openTask();
     if (task) {

@@ -29,8 +29,8 @@ func (w oneWindow) Run(_ context.Context, _, _ string, args ...string) (string, 
 	return `{"ok":true,"result":{"windows":[{"id":"` + w.id + `","name":"work","open":true}]}}`, "", 0, nil
 }
 
-// serveHome makes a home folder with the config of the hub "work" and returns the hub's data folder.
-func serveHome(t *testing.T) string {
+// serveHome makes a home folder with the config of one hub, whose window is "work", and returns the hub's data folder.
+func serveHome(t *testing.T, name string) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -39,11 +39,11 @@ func serveHome(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	text := "[hubs.work]\ntitle = 'Work'\nroot = '~/work'\nwindow = 'work'\nport = 7801\n"
+	text := "[hubs." + name + "]\ntitle = 'Work'\nroot = '~/work'\nwindow = 'work'\nport = 7801\n"
 	if err := os.WriteFile(filepath.Join(home, ".config/taskhub/config.toml"), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	dir, err := store.Dir("work")
+	dir, err := store.Dir(name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func serveHome(t *testing.T) string {
 func freePort(int) (net.Listener, error) { return server.Listen(0) }
 
 func TestServe(t *testing.T) {
-	dir := serveHome(t)
+	dir := serveHome(t, "work")
 	ctx, cancel := context.WithCancel(t.Context())
 	addresses, done := make(chan string, 1), make(chan error, 1)
 	report := func(err error) { t.Errorf("reported %v", err) }
@@ -118,24 +118,9 @@ func TestServeDemo(t *testing.T) {
 	t.Setenv("TMPDIR", temp)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	stdout, w := io.Pipe()
-	done := make(chan error, 1)
-	go func() {
-		done <- serveDemo(ctx, w, func(err error) { t.Errorf("reported %v", err) })
-		_ = w.Close()
-	}()
-	line, err := bufio.NewReader(stdout).ReadString('\n')
-	if err != nil {
-		t.Fatalf("no address: %v, %v", err, <-done)
-	}
-	address, _, _ := strings.Cut(line[strings.Index(line, "http"):], " ")
-	res, err := (&http.Client{Timeout: 5 * time.Second}).Get(address)
-	if err != nil {
-		t.Fatal(err)
-	}
-	page, err := io.ReadAll(res.Body)
-	if err := errors.Join(err, res.Body.Close()); err != nil || !strings.Contains(string(page), `data-hub="demo"`) {
-		t.Errorf("page = %s, %v", page, err)
+	address, done := startDemo(ctx, t, freePort)
+	if name := hubOf(t, address); !strings.HasPrefix(name, "demo.") {
+		t.Errorf("the hub is %q", name)
 	}
 	cancel()
 	if err := <-done; err != nil {
@@ -144,6 +129,107 @@ func TestServeDemo(t *testing.T) {
 	for _, dir := range []string{home, temp} {
 		if left, err := os.ReadDir(dir); err != nil || len(left) != 0 {
 			t.Errorf("%s has %v, %v, want nothing", dir, left, err)
+		}
+	}
+}
+
+// startDemo returns the address of a demo that runs until the context ends.
+func startDemo(ctx context.Context, t *testing.T, listen func(int) (net.Listener, error)) (string, chan error) {
+	t.Helper()
+	stdout, w := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		done <- serveDemo(ctx, w, listen, func(err error) { t.Errorf("reported %v", err) })
+		_ = w.Close()
+	}()
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil {
+		t.Fatalf("no address: %v, %v", err, <-done)
+	}
+	address, _, _ := strings.Cut(line[strings.Index(line, "http"):], "/ ")
+	return address, done
+}
+
+// request sends a request in the name of a hub, and returns the status and the body of the answer.
+func request(t *testing.T, method, url, hub, body string) (int, string) {
+	t.Helper()
+	r, err := http.NewRequestWithContext(t.Context(), method, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("X-Taskhub-Hub", hub)
+	res, err := (&http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}).Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(res.Body)
+	if err := errors.Join(err, res.Body.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, string(data)
+}
+
+// hubOf returns the name with which the page at an address sends its requests.
+func hubOf(t *testing.T, address string) string {
+	t.Helper()
+	_, page := request(t, "GET", address+"/", "", "")
+	_, rest, _ := strings.Cut(page, `data-hub="`)
+	name, _, _ := strings.Cut(rest, `"`)
+	return name
+}
+
+// TestDemoAndHubOnOnePort: a page of the demo that is still open does not work with a hub named demo that has its
+// port now, and the other way round.
+func TestDemoAndHubOnOnePort(t *testing.T) {
+	serveHome(t, "demo")
+	var address string // of all servers
+	samePort := func(int) (net.Listener, error) {
+		if address == "" {
+			return freePort(0)
+		}
+		return net.Listen("tcp4", strings.TrimPrefix(address, "http://"))
+	}
+	startHub := func(ctx context.Context) (string, chan error) {
+		listening, done := make(chan string, 1), make(chan error, 1)
+		go func() {
+			done <- serve(ctx, "demo", oneWindow{"W"}, func(port int) (net.Listener, error) {
+				l, err := samePort(port)
+				if err == nil {
+					listening <- "http://" + l.Addr().String()
+				}
+				return l, err
+			}, func(err error) { t.Errorf("reported %v", err) })
+		}()
+		select {
+		case address := <-listening:
+			return address, done
+		case err := <-done:
+			t.Fatalf("serve = %v", err)
+			return "", nil
+		}
+	}
+	demo := func(ctx context.Context) (string, chan error) { return startDemo(ctx, t, samePort) }
+	old := ""
+	for i, start := range []func(context.Context) (string, chan error){demo, startHub, demo, demo} {
+		ctx, cancel := context.WithCancel(t.Context())
+		var done chan error
+		address, done = start(ctx)
+		name := hubOf(t, address)
+		if code, _ := request(t, "GET", address+"/api/state", name, ""); code != http.StatusOK {
+			t.Errorf("server %d: its own page gets %d", i, code)
+		}
+		if old != "" {
+			for _, r := range [][3]string{{"GET", "/api/state", ""}, {"POST", "/api/send", `{"key":"k","text":"hello"}`},
+				{"POST", "/api/autopilot", `{"on":true}`}, {"GET", "/attachments/" + old + "/1", ""}} {
+				if code, body := request(t, r[0], address+r[1], old, r[2]); code != http.StatusMisdirectedRequest {
+					t.Errorf("server %d, page of %q: %s = %d %s, want 421", i, old, r[1], code, body)
+				}
+			}
+		}
+		old = name
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("server %d = %v", i, err)
 		}
 	}
 }

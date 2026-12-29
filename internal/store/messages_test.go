@@ -78,7 +78,7 @@ func TestSendText(t *testing.T) {
 	s := newStore(t)
 	ctx := t.Context()
 	id := newTask(t, s)
-	mustExec(t, s, `UPDATE tasks SET state = 'done', draft = 'a'`)
+	mustExec(t, s, `UPDATE tasks SET state = 'done', draft = 'a', draft_question = 7`)
 
 	if _, err := s.SendText(ctx, "", id, "!ls", nil); !errors.Is(err, ErrShellCommand) {
 		t.Fatalf("shell command: %v, want ErrShellCommand", err)
@@ -87,12 +87,20 @@ func TestSendText(t *testing.T) {
 		t.Errorf("a refused text changed the task: %+v", got)
 	}
 
+	queue(t, s, id, "b")
+	if got := task(t, s, id); got.Draft != "a" || got.DraftQuestion != 7 {
+		t.Errorf("another text changed the draft: %+v", got)
+	}
+	mustExec(t, s, `UPDATE tasks SET state = 'done'`)
+	if err := s.SetDraft(ctx, id, "a\t\r\nb ", 7); err != nil {
+		t.Fatal(err)
+	}
 	msg := message(t, s, queue(t, s, id, "a\t\r\nb "))
 	msg.CreatedAt = 0
 	if want := (Message{ID: msg.ID, TaskID: id, Recipient: ToTask, Author: AuthorUser, Kind: KindText, Body: "a    \nb", State: MessageQueued}); !reflect.DeepEqual(msg, want) {
 		t.Errorf("message = %+v, want %+v", msg, want)
 	}
-	if got := task(t, s, id); got.State != TaskNew || got.Draft != "" {
+	if got := task(t, s, id); got.State != TaskNew || got.Draft != "" || got.DraftQuestion != 0 {
 		t.Errorf("task = %+v, want new without a draft", got)
 	}
 	if got := message(t, s, queue(t, s, 0, "hi")); got.Recipient != ToRouter || got.TaskID != 0 {

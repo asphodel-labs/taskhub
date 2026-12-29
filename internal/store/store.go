@@ -21,6 +21,7 @@ const schemaVersion = 1
 // Keys of the meta table. schema.sql adds "revision" and the hub-wide autopilot, "0" or "1".
 const (
 	metaAutopilot = "autopilot"
+	metaChatRead  = "chat_read"
 	metaHub       = "hub"
 	metaVersion   = "schema_version"
 	metaRoot      = "root"

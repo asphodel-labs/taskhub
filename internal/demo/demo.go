@@ -2,13 +2,19 @@
 package demo
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
 	"path/filepath"
 	"time"
 
+	"github.com/asphodel-labs/taskhub/internal/images"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
@@ -19,14 +25,15 @@ const (
 )
 
 // Fill adds the sample work to a new database. dir is its folder, root the root that it is bound to. Each step
-// goes through the store as in a real hub, and then the whole history moves into the past up to the next step.
+// goes through the store as in a real hub, but no file outside dir belongs to it, and then the whole history moves into the past up to the next step.
 func Fill(ctx context.Context, s *store.Store, dir, root string) (err error) {
 	db, err := sql.Open("sqlite", filepath.Join(dir, "hub.db")) // the store cannot change times
 	if err != nil {
 		return fmt.Errorf("open the sample data: %w", err)
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
-	f := &filler{ctx: ctx, store: s, db: db, root: root, ago: 6 * hour}
+	f := &filler{ctx: ctx, store: s, db: db, dir: dir, root: root, ago: 6 * hour,
+		agents: map[int64]store.Caller{}, asked: map[int64]int64{}}
 	if f.columns, err = timeColumns(ctx, db); err != nil {
 		return err
 	}
@@ -76,10 +83,12 @@ type filler struct {
 	store   *store.Store
 	db      *sql.DB
 	columns [][2]string // table and column of every time
+	dir     string      // of the database
 	root    string
 	ago     int // minutes from the last step to the end of the history
 	router  store.Caller
 	agents  map[int64]store.Caller
+	asked   map[int64]int64 // the last question of each task
 }
 
 func timeColumns(ctx context.Context, db *sql.DB) (columns [][2]string, err error) {
@@ -129,7 +138,7 @@ func (f *filler) run(taskID int64, prompt string) (c store.Caller, err error) {
 			return c, err
 		}
 	}
-	if err := f.store.BindRun(f.ctx, c, filepath.Join(f.root, "no-log")); err != nil {
+	if err := f.store.BindRun(f.ctx, c, filepath.Join(f.dir, "no-log")); err != nil {
 		return c, err
 	}
 	if prompt != "" {
@@ -138,20 +147,19 @@ func (f *filler) run(taskID int64, prompt string) (c store.Caller, err error) {
 	return c, err
 }
 
-// chat gives the router a text of the user, which do handles.
+// chat gives the router a text of the user, which do handles, and the router finishes it.
 func (f *filler) chat(text string, do func(messageID int64) error) error {
-	id, err := f.store.SendText(f.ctx, "", 0, text, nil)
+	return f.route(text, nil, func(id int64) error { return errors.Join(do(id), f.store.Done(f.ctx, f.router, id)) })
+}
+
+// route gives the router a text of the user with images, which do handles.
+func (f *filler) route(text string, images []int64, do func(messageID int64) error) error {
+	id, err := f.store.SendText(f.ctx, "", 0, text, images)
 	if err != nil {
 		return err
 	}
-	d, err := f.store.ClaimPaste(f.ctx, f.router.RunID)
-	if err != nil {
+	if _, err := f.paste(f.router); err != nil {
 		return err
-	}
-	for _, phase := range []store.Phase{store.PhasePasted, store.PhaseReturnPending} {
-		if err := f.store.AdvancePaste(f.ctx, d.ID, phase); err != nil {
-			return err
-		}
 	}
 	if _, err := f.store.StartTurn(f.ctx, f.router, text, "prompt"); err != nil {
 		return err
@@ -159,27 +167,91 @@ func (f *filler) chat(text string, do func(messageID int64) error) error {
 	if err := do(id); err != nil {
 		return err
 	}
-	if err := f.store.Done(f.ctx, f.router, id); err != nil {
+	return f.store.EndTurn(f.ctx, f.router, "", 0)
+}
+
+// paste gives the next text of the user to an idle agent, up to Return.
+func (f *filler) paste(c store.Caller) (store.Delivery, error) {
+	d, err := f.store.ClaimPaste(f.ctx, c.RunID)
+	if err != nil {
+		return d, err
+	}
+	for _, phase := range []store.Phase{store.PhasePasted, store.PhaseReturnPending} {
+		if err := f.store.AdvancePaste(f.ctx, d.ID, phase); err != nil {
+			return d, err
+		}
+	}
+	return d, nil
+}
+
+// create makes a task from a message of the user, and its agent begins.
+func (f *filler) create(messageID int64, project, title, text string, part *string, note string) error {
+	r, err := f.store.StartTask(f.ctx, f.router, messageID, title, filepath.Join(f.root, project), part, note)
+	if err != nil {
 		return err
 	}
-	return f.store.EndTurn(f.ctx, f.router, "", 0)
+	f.agents[r.Task], err = f.run(r.Task, text)
+	return err
+}
+
+// picture saves an image with a page before and after a change, and returns it.
+func (f *filler) picture(name string) (store.Attachment, error) {
+	var b bytes.Buffer
+	if err := png.Encode(&b, beforeAndAfter()); err != nil {
+		return store.Attachment{}, fmt.Errorf("draw %s: %w", name, err)
+	}
+	return images.Save(f.dir, name, b.Bytes())
+}
+
+// beforeAndAfter draws two small pages: a dark one with a bright box, and one where the box is dark too.
+func beforeAndAfter() image.Image {
+	const width, height = 560, 300
+	page, bright, dim, line := color.RGBA{34, 36, 42, 255}, color.RGBA{246, 246, 240, 255}, color.RGBA{52, 56, 66, 255}, color.RGBA{128, 134, 148, 255}
+	picture := image.NewRGBA(image.Rect(0, 0, width, height))
+	fill := func(x, y, w, h int, c color.Color) {
+		draw.Draw(picture, image.Rect(x, y, x+w, y+h), image.NewUniform(c), image.Point{}, draw.Src)
+	}
+	fill(0, 0, width, height, line)
+	for i, box := range []color.Color{bright, dim} {
+		left := 10 + i*275
+		fill(left, 10, 265, height-20, page)
+		fill(left+20, 32, 120, 10, line)
+		fill(left+20, 54, 215, 5, line)
+		fill(left+20, 68, 180, 5, line)
+		fill(left+20, 92, 225, 110, box)
+		for n, w := range []int{90, 150, 120, 60} {
+			fill(left+34, 108+n*22, w, 6, line)
+		}
+		fill(left+20, 222, 205, 5, line)
+		fill(left+20, 236, 140, 5, line)
+	}
+	return picture
 }
 
 // start makes a task from a text of the user, and its agent begins.
 func start(ago int, project, title, text string) step {
 	return step{ago, func(f *filler) error {
-		return f.chat(text, func(id int64) error {
-			r, err := f.store.StartTask(f.ctx, f.router, id, title, filepath.Join(f.root, project), nil, "")
-			if err != nil {
-				return err
-			}
-			if f.agents == nil {
-				f.agents = map[int64]store.Caller{}
-			}
-			f.agents[r.Task], err = f.run(r.Task, text)
-			return err
-		})
+		err := f.chat(text, func(id int64) error { return f.create(id, project, title, text, nil, "") })
+		return errors.Join(err, f.readNotes())
 	}}
+}
+
+// readNotes lets each agent that works read what the hub tells it about a new task: a real one gets that after its
+// next tool call.
+func (f *filler) readNotes() error {
+	for task, c := range f.agents {
+		d, err := f.store.ClaimTool(f.ctx, c, plainText)
+		if errors.Is(err, store.ErrTurn) || errors.Is(err, store.ErrRunNotActive) || errors.Is(err, store.ErrNoMessage) {
+			continue
+		}
+		if err == nil {
+			err = f.arrives(task, d.Text)
+		}
+		if err != nil {
+			return fmt.Errorf("task %d reads its note: %w", task, err)
+		}
+	}
+	return nil
 }
 
 func ask(ago int, question, answer string) step {
@@ -210,13 +282,205 @@ func plan(ago int, task int64, done int, steps ...string) step {
 
 func need(ago int, task int64, source store.Source, text string, recommended *int, options ...string) step {
 	return step{ago, func(f *filler) error {
-		if _, err := f.store.OpenQuestion(f.ctx, f.agents[task], store.Question{Source: source, Text: text, Options: options, Recommended: recommended}); err != nil {
+		return f.need(task, store.Question{Source: source, Text: text, Options: options, Recommended: recommended})
+	}}
+}
+
+func (f *filler) need(task int64, q store.Question) (err error) {
+	if f.asked[task], err = f.store.OpenQuestion(f.ctx, f.agents[task], q); err != nil || q.Source == store.SourcePermission {
+		return err // a permission request belongs to a turn that goes on
+	}
+	return f.store.EndTurn(f.ctx, f.agents[task], q.Text, 0)
+}
+
+// needWithPicture is need with a recommended first answer and an image.
+func needWithPicture(ago int, task int64, text string, options ...string) step {
+	return step{ago, func(f *filler) error {
+		picture, err := f.picture("before-and-after.png")
+		if err != nil {
 			return err
 		}
-		if source == store.SourcePermission { // it belongs to a turn that goes on
-			return nil
+		return f.need(task, store.Question{Source: store.SourceNeed, Text: text, Options: options, Recommended: &first, Images: []store.Attachment{picture}})
+	}}
+}
+
+// reply answers the last question of a task, and the agent goes on.
+func reply(ago int, task int64, text string) step {
+	return step{ago, func(f *filler) error {
+		if err := f.store.Answer(f.ctx, f.asked[task], store.AuthorUser, text); err != nil {
+			return err
 		}
-		return f.store.EndTurn(f.ctx, f.agents[task], text, 0)
+		d, err := f.paste(f.agents[task])
+		if err != nil {
+			return err
+		}
+		_, err = f.store.StartTurn(f.ctx, f.agents[task], d.Text, "prompt")
+		return err
+	}}
+}
+
+// tell adds something that the agent says while it works.
+func tell(ago int, task int64, text string) step {
+	return step{ago, func(f *filler) error {
+		_, err := f.store.AddMessage(f.ctx, store.Message{TaskID: task, Recipient: store.ToUser, Author: store.AuthorAgent, Kind: store.KindText,
+			Body: text, State: store.MessageShown})
+		return err
+	}}
+}
+
+// write gives a text of the user to an agent that works.
+func write(ago int, task int64, text string) step {
+	return step{ago, func(f *filler) error {
+		if err := f.hook(task, text); err != nil {
+			return err
+		}
+		return f.arrives(task, text)
+	}}
+}
+
+// writeUncertain is write without a proof that the agent got the text.
+func writeUncertain(ago int, task int64, text string) step {
+	return step{ago, func(f *filler) error {
+		if err := f.hook(task, text); err != nil {
+			return err
+		}
+		d, err := f.store.Unresolved(f.ctx, f.agents[task].RunID)
+		if err != nil {
+			return err
+		}
+		return f.store.MarkUncertain(f.ctx, d.ID)
+	}}
+}
+
+func plainText(m store.Message, _ string) (string, bool) { return m.Body, true }
+
+func (f *filler) hook(task int64, text string) error {
+	if _, err := f.store.SendText(f.ctx, "", task, text, nil); err != nil {
+		return err
+	}
+	_, err := f.store.ClaimTool(f.ctx, f.agents[task], plainText)
+	return err
+}
+
+// arrives is the proof in Claude's log that a hook has given it a text.
+func (f *filler) arrives(task int64, text string) error {
+	return f.store.RecordLog(f.ctx, f.agents[task].RunID, store.LogRead{HookTexts: []string{text}})
+}
+
+// waits sends a text of the user, to the router if task is 0, that cannot go now.
+func waits(ago int, task int64, text, reason string) step {
+	return step{ago, func(f *filler) error {
+		id, err := f.store.SendText(f.ctx, "", task, text, nil)
+		if err != nil {
+			return err
+		}
+		return f.store.SetWaitReason(f.ctx, id, reason)
+	}}
+}
+
+// autopilot answers the last question of a task, and the agent goes on.
+func autopilot(ago int, task int64) step {
+	return step{ago, func(f *filler) error {
+		q, err := f.store.Question(f.ctx, f.asked[task])
+		if err != nil {
+			return err
+		}
+		if err := f.store.Answer(f.ctx, q.ID, store.AuthorAutopilot, q.Options[*q.Recommended]); err != nil {
+			return err
+		}
+		d, err := f.store.ClaimWake(f.ctx, f.agents[task], plainText)
+		if err != nil {
+			return err
+		}
+		if err := f.arrives(task, d.Text); err != nil {
+			return err
+		}
+		_, err = f.store.StartTurn(f.ctx, f.agents[task], d.Text, "prompt")
+		return err
+	}}
+}
+
+// overtaken answers the last question of a task too late: the agent asks the next one, and the answer is not sent.
+func overtaken(ago int, task int64, answer, next string, options ...string) step {
+	return step{ago, func(f *filler) error {
+		if err := f.store.Answer(f.ctx, f.asked[task], store.AuthorUser, answer); err != nil {
+			return err
+		}
+		if err := f.need(task, store.Question{Source: store.SourceNeed, Text: next, Options: options, Recommended: &first}); err != nil {
+			return err
+		}
+		if _, err := f.store.ClaimPaste(f.ctx, f.agents[task].RunID); !errors.Is(err, store.ErrNoMessage) {
+			return fmt.Errorf("the late answer was not stopped: %w", err)
+		}
+		return nil
+	}}
+}
+
+// unproven answers the last question of a task, but nothing shows that the agent got the answer.
+func unproven(ago int, task int64, text string) step {
+	return step{ago, func(f *filler) error {
+		if err := f.store.Answer(f.ctx, f.asked[task], store.AuthorUser, text); err != nil {
+			return err
+		}
+		d, err := f.paste(f.agents[task])
+		if err != nil {
+			return err
+		}
+		return f.store.MarkUncertain(f.ctx, d.ID)
+	}}
+}
+
+// silent lets the agent of a task stop with last words that the user must judge.
+func silent(ago int, task int64, words string) step {
+	return step{ago, func(f *filler) error {
+		if _, err := f.store.StartTurn(f.ctx, f.agents[task], "go on", "prompt"); err != nil {
+			return err
+		}
+		return f.need(task, store.Question{Source: store.SourceSilence, Text: words})
+	}}
+}
+
+// failedStart gives a closed task a text, but no new session opens.
+func failedStart(ago int, task int64, text string) step {
+	return step{ago, func(f *filler) error {
+		if _, err := f.store.SendText(f.ctx, "", task, text, nil); err != nil {
+			return err
+		}
+		run, err := f.store.StartRun(f.ctx, task)
+		if err != nil {
+			return err
+		}
+		return f.store.EndStart(f.ctx, run, "The session could not be opened: agterm does not answer.")
+	}}
+}
+
+// question lets the router ask the agent of a task, which has not replied yet.
+func question(ago int, task int64, text, ask string) step {
+	return step{ago, func(f *filler) error {
+		return f.route(text, nil, func(id int64) error {
+			r, err := f.store.Ask(f.ctx, f.router, id, task, ask)
+			if err != nil {
+				return err
+			}
+			return f.store.SetWaitReason(f.ctx, r.Message, "The agent is not listening.")
+		})
+	}}
+}
+
+// unfinished lets the router start a task from the first part of a text with an image, and forget the rest.
+func unfinished(ago int, project, title, part, rest string) step {
+	return step{ago, func(f *filler) error {
+		picture, err := f.picture("code-example.png")
+		if err != nil {
+			return err
+		}
+		id, err := f.store.AddAttachment(f.ctx, picture.Name, picture.MIME, picture.Path)
+		if err != nil {
+			return err
+		}
+		return f.route(part+rest, []int64{id}, func(id int64) error {
+			return f.create(id, project, title, part, &part, "Task #7 changes the same pages.")
+		})
 	}}
 }
 

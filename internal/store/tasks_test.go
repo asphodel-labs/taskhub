@@ -110,13 +110,13 @@ func TestDraft(t *testing.T) {
 	s := newStore(t)
 	ctx := t.Context()
 	id := newTask(t, s)
-	if err := s.SetDraft(ctx, id, " half a "); err != nil {
+	if err := s.SetDraft(ctx, id, " half a ", 3); err != nil {
 		t.Fatal(err)
 	}
-	if got := task(t, s, id).Draft; got != " half a " {
-		t.Errorf("draft = %q", got)
+	if got := task(t, s, id); got.Draft != " half a " || got.DraftQuestion != 3 {
+		t.Errorf("draft = %q for question %d", got.Draft, got.DraftQuestion)
 	}
-	if err := s.SetDraft(ctx, 99, "x"); !errors.Is(err, ErrNotFound) {
+	if err := s.SetDraft(ctx, 99, "x", 0); !errors.Is(err, ErrNotFound) {
 		t.Errorf("draft of an unknown task: %v, want ErrNotFound", err)
 	}
 

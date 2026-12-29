@@ -6,6 +6,25 @@ import (
 
 var first = 0
 
+// longResult has everything that a text of an agent can have.
+const longResult = `| Size of the file | Before | Now |
+|---|---:|---:|
+| 1.9 GB | 41 s | 38 s |
+| 3 GB | failed | 62 s |
+| 40 GB | failed | 13 min |
+
+### What changed
+
+1. The size is kept in 64 bits, in the archive too.
+2. A backup that fails says **which file** it was.
+3. Old archives can still be read.
+
+` + "```go\ntype entry struct {\n\tname string\n\tsize int64 // was int32\n}\n```" + `
+
+> Archives written from now on cannot be read by version 1.
+
+Merged as [#59](https://example.com/backup/pull/59), see also https://example.com/backup/commit/4be1c09d2f77.`
+
 // steps are the sample work, the oldest first. Everything in it is made up. Tasks get their numbers in the
 // order of start.
 var steps = []step{
@@ -23,7 +42,7 @@ var steps = []step{
 	finish(158, 4, store.ResultGood, "`backup list` shows the size of each backup and the total below. Merged as #58."),
 	ask(155, "which projects have open work right now?", "Two:\n\n- **tools/backup**: #3, the nightly backup fails on large files\n- nothing in **web/shop** and **web/docs**, their tasks are finished"),
 	stage(150, 3, "implementing", "The file size is kept in 32 bits; changing it to 64", 25),
-	finish(131, 3, store.ResultGood, "Files of any size are backed up. The size was kept in 32 bits. The backup of last night ran again and is complete. Merged as #59."),
+	finish(131, 3, store.ResultGood, "Files of any size are backed up. The size was kept in 32 bits. The backup of last night ran again and is complete.\n\n"+longResult),
 
 	start(131, "web/shop", "Move the shop to the new payment service", "move payments to the new service, keep the old one as a fallback until next week"),
 	stage(129, 5, "planning", "Reading how both services report a failed payment", 150),
@@ -34,11 +53,16 @@ var steps = []step{
 	stage(105, 5, "implementing", "Adding the new service next to the old one", 100),
 	finish(96, 6, store.ResultBad, "Not worth it now: the pictures are 18% smaller, but the build takes 11 minutes longer. Nothing was changed."),
 	start(94, "web/docs", "Search does not find words with accents", "search on the docs page doesn't find words with accents, e.g. résumé"),
+	tell(93, 7, "The index keeps accents, and the search box removes them. So `résumé` is looked up as `resume` and nothing matches."),
 	stage(92, 7, "analyzing", "Trying the search with ten words from the docs", 50),
 	plan(88, 7, 0, "find out why accents break the search", "make both forms match", "rebuild the index", "review and full tests", "pull request"),
+	need(84, 7, store.SourceNeed, "Should a search for `resume` also find **résumé**?", &first, "Yes, both ways (Recommended)", "No, only the exact word"),
+	overtaken(83, 7, "No, only the exact word", "What about letters such as ß and ø?", "Treat ß as ss and ø as o (Recommended)", "Leave them as they are"),
+	reply(80, 7, "ß as ss, and leave ø alone. And yes to my earlier question: both ways, please"),
 	plan(75, 7, 2, "find out why accents break the search", "make both forms match", "rebuild the index", "review and full tests", "pull request"),
 	start(72, "tools/backup", "Restore a single file from a backup", "I want to restore one file without unpacking the whole backup"),
 	stage(70, 8, "planning", "Looking at how the archive is built", 90),
+	write(68, 8, "it should also work for a whole folder"),
 	plan(66, 8, 0, "read the list of files in a backup", "restore one file", "ask before a newer file is replaced", "help text and tests"),
 	stage(60, 7, "reviewing", "Both forms match now; the change is being reviewed", 14),
 	plan(58, 7, 3, "find out why accents break the search", "make both forms match", "rebuild the index", "review and full tests", "pull request"),
@@ -49,6 +73,8 @@ var steps = []step{
 	stage(42, 8, "implementing", "Reading the list of files works; restoring one file is next", 120),
 	plan(41, 8, 1, "read the list of files in a backup", "restore one file", "ask before a newer file is replaced", "help text and tests"),
 	step{40, func(f *filler) error { return f.store.SetAutopilot(f.ctx, 8, true) }},
+	need(39, 8, store.SourceNeed, "The file on disk is newer than the one in the backup. What should happen?", &first, "Ask before it is replaced (Recommended)", "Keep both files"),
+	autopilot(39, 8),
 	plan(38, 9, 1, "find the wrong date", "use the time of the warehouse", "show it to you", "pull request"),
 	start(34, "web/shop", "Upgrade the test browser", "update the browser that the tests use to the current version"),
 	stage(33, 10, "waiting", "The full test run in CI takes about half an hour; it merges when the run is green.", 45),
@@ -57,13 +83,23 @@ var steps = []step{
 	start(26, "tools/backup", "Clean up old log files", "delete backup logs older than a month"),
 	stage(25, 12, "implementing", "Writing the clean-up as a part of the nightly job", 25),
 	finish(17, 11, store.ResultAnswer, "Of 64 pages, 9 were not opened in the last 90 days. Six of them describe version 1, which is no longer supported:\n\n- setup for version 1\n- moving from version 1 (3 pages)\n- old command reference (2 pages)\n\nThe other three are about printing."),
+	start(22, "web/docs", "Shorten the install page", "the install page is too long, cut it to what a new user needs"),
+	stage(21, 13, "planning", "Reading what new users ask most", 20),
+	need(20, 13, store.SourceNeed, "The page has a part about building from source. Move it or delete it?", nil, "Move it to its own page", "Delete it"),
+	unproven(18, 13, "Move it to its own page"),
 	lose(14, 12),
+	failedStart(13, 12, "keep the logs of failed backups, whatever their age"),
 	plan(12, 9, 2, "find the wrong date", "use the time of the warehouse", "show it to you", "pull request"),
 	stage(11, 9, "reviewing", "The date is right in all test orders", 25),
-	need(9, 9, store.SourceNeed, "Orders after 18:00 now show the date of **the day after tomorrow**, because the warehouse packs until 18:00. Should the page also say why?", &first,
+	writeUncertain(10, 8, "show how long it takes for a big archive"),
+	waits(9, 8, "and mention it in the help text", ""),
+	needWithPicture(9, 9, "Orders after 18:00 now show the date of **the day after tomorrow**, because the warehouse packs until 18:00. Should the page also say why?\n\n- the picture shows the page before and after the change\n- the date is right for all 40 test orders",
 		"Yes, add a short line below the date (Recommended)", "No, only the right date", "Show a countdown to 18:00 instead"),
 	offer(6, 7, "yes, merge it when the tests are green"),
-	need(3, 5, store.SourcePermission, "Claude wants to run a command:\n\n`npm run test:payments -- --live-sandbox`\n\nRun the payment tests against the sandbox", nil,
-		"Yes", "Yes, and don't ask again in this session for `npm run test:payments *`", store.AnswerNo),
-	start(0, "web/docs", "Dark mode for the code examples", "code examples are too bright in dark mode"),
+	silent(5, 13, "I moved the part about building from source to its own page and cut the rest from 1400 to 520 words. Two links point to the old headings. I can keep the old headings as anchors, or change the links in the other pages."),
+	question(4, 10, "is it still worth waiting for the browser upgrade?", "Is the test run close to its end? The user asks whether to wait."),
+	need(3, 5, store.SourcePermission, "Claude wants to run:\nnpm run test:payments -- --live-sandbox --grep '*declined*'", nil,
+		"Yes", "Yes, and always allow Bash(npm run test:payments *) (this session)", "Yes, and always allow Bash(npm run test:payments *) (this repository)", store.AnswerNo),
+	unfinished(1, "web/docs", "Dark mode for the code examples", "code examples are too bright in dark mode, see the picture", ". And the footer has last year in it"),
+	waits(0, 0, "what did we finish today?", "The input line of the session is not empty, or a dialog is open there."),
 }

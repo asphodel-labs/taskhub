@@ -522,6 +522,22 @@ func wantDiscard(t *testing.T, s *Store, c Caller, d Delivery) {
 	wantState(t, s, next, MessageDelivered)
 }
 
+// discarded says what the page is told about a message of task 1.
+func discarded(t *testing.T, s *Store, id int64) bool {
+	t.Helper()
+	_, list, _, _, err := s.Conversation(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range list {
+		if e.ID == id {
+			return e.Discarded
+		}
+	}
+	t.Fatalf("message %d is not in the conversation", id)
+	return false
+}
+
 func TestUnknownPromptIsChecked(t *testing.T) {
 	for _, taskID := range []int64{1, 0} {
 		s := newStore(t)
@@ -574,6 +590,9 @@ func TestSilenceAnswerAndNextTurn(t *testing.T) {
 			if got := message(t, s, msg); got.State != MessageUnsent || got.Reason != reasonNewTurn {
 				t.Errorf("message = %+v, want unsent with the reason", got)
 			}
+			if discarded(t, s, msg) {
+				t.Error("a text that was never sent counts as discarded")
+			}
 		})
 		t.Run(name+" is behind Return", func(t *testing.T) {
 			s, c, msg := setup(t)
@@ -598,6 +617,9 @@ func TestSilenceAnswerAndNextTurn(t *testing.T) {
 			wantDiscard(t, s, c, d)
 			if got := message(t, s, msg).Reason; got != reasonDiscarded {
 				t.Errorf("reason = %q, want %q", got, reasonDiscarded)
+			}
+			if !discarded(t, s, msg) {
+				t.Error("the page is not told that the text may have been read")
 			}
 		})
 		t.Run(name+" waits after Resend", func(t *testing.T) {

@@ -1,9 +1,11 @@
+import { atEnd, drawInto, h, icon, mayFollow, patchChildren, setText } from '/dom.js';
 import * as logic from '/logic.js';
+import * as view from '/view.js';
 
 const pollEvery = 1000;
 const timeout = 8000;
 const maxImage = 20 << 20;
-const colors = 6; // of the projects, see style.css
+const maxKeepalive = 15_000; // characters; the browser allows 64 KB
 
 const { hub, title } = document.documentElement.dataset;
 const $ = (id) => document.getElementById(id);
@@ -11,60 +13,85 @@ const $ = (id) => document.getElementById(id);
 let state = null; // the last answer of /api/state
 let skew = 0; // the server's clock minus the one of this computer
 let etag = '';
-let view = 'tasks';
+let tab = 'tasks';
 let filter = '';
-let images = []; // in the box: {url, name, id}, id is 0 during the upload
-let sending = null; // the text that is on its way or has failed: {key, text, images}
+let older = false; // Done shows also what was finished more than a day ago
+let taskID = 0; // of the open task, 0 if there is none
+let shown = null; // the last answer of /api/tasks/{id} for it: {now, task, messages, etag}
+let arriving = false; // the open task has not been drawn yet
 let closed = false; // another server has this address now
 const bars = new Map(); // of each task: what logic.steady needs
+const picks = new Map(); // of each question: what the user has done in its options, {at, picked}
+const held = new Set(); // questions that the user took over from autopilot
+const running = new Set(); // clicks that the hub works on
 
 const now = () => Date.now() + skew;
+const openTask = () => shown?.task ?? state?.tasks.find(({ id }) => id === taskID);
 
 // --- requests ---
 
-/** Sends a request in the name of this page's hub. If another hub answers, the page shows nothing any more. */
-async function call(method, path, body, headers = {}) {
+/** Sends a request in the name of this page's hub. If another hub answers, the page shows nothing any more. The
+ * error has the status of the answer; without one nobody knows whether the hub got the request. */
+async function call(method, path, body, headers = {}, keepalive = false) {
   if (closed) {
     throw new Error('this page is closed');
   }
-  const res = await fetch(path, { method, body, headers: { 'X-Taskhub-Hub': hub, ...headers }, cache: 'no-store', signal: AbortSignal.timeout(timeout) });
+  const res = await fetch(path, { method, body, keepalive, headers: { 'X-Taskhub-Hub': hub, ...headers }, cache: 'no-store', signal: AbortSignal.timeout(timeout) });
   if (res.headers.get('X-Taskhub-Hub') !== hub) {
     close();
     throw new Error('another server has answered');
   }
   if (!res.ok && res.status !== 304) {
     const answer = await res.json().catch(() => ({}));
-    throw new Error(answer.error ?? `the hub answered ${res.status}`);
+    throw Object.assign(new Error(answer.error ?? `the hub answered ${res.status}`), { status: res.status, question: answer.question });
   }
   return res;
 }
 
-const post = (path, body) => call('POST', path, body === undefined ? undefined : JSON.stringify(body));
+const post = (path, body, keepalive) => call('POST', path, body === undefined ? undefined : JSON.stringify(body), {}, keepalive);
 
-/** Removes everything of this hub, except for a text that the user has not sent yet. */
+/** Removes everything of this hub, except for the texts that the user has not sent yet. Several answers can find out
+ * at once that another hub is here. */
 function close() {
+  if (closed) {
+    return;
+  }
   closed = true;
-  const text = $('text')?.value ?? '';
+  const notOpened = drafts.all().filter(({ task }) => !boxes.has(task)).map(({ task, text }) => ({ id: task, text, busy: false }));
+  const { unsent, unsure } = logic.leftover([...boxes.values(), ...notOpened], outbox.all());
+  sessionStorage.removeItem(draftsKey);
+  sessionStorage.removeItem(outboxKey);
   document.title = `${title}: reopen`;
   const parts = [h('h1', {}, `This is no longer the hub “${title}”`),
     h('p', {}, 'Another program answers at this address now. Nothing more is shown or sent from this page. Close it and open the hub again.')];
-  if (text.trim() !== '') {
-    const box = h('textarea', { readonly: '', rows: '6', 'aria-label': 'Your text' });
-    box.value = text;
-    parts.push(h('p', {}, 'Your text was not sent:'), box);
-  }
+  const show = (line, texts) => {
+    if (texts.length > 0) {
+      parts.push(h('p', {}, line));
+    }
+    for (const text of texts) {
+      const area = h('textarea', { readonly: '', rows: '6', 'aria-label': 'Your text' });
+      area.value = text;
+      parts.push(area);
+    }
+  };
+  show(unsent.length === 1 ? 'Your text was not sent:' : 'Your texts were not sent:', unsent);
+  show('This was on its way and may have arrived. Look in the hub before you send it again:', unsure);
   document.body.replaceChildren(h('main', { class: 'closed' }, ...parts));
 }
 
 let timer = 0;
-let newest = 0; // number of the last request for the state; an older answer is dropped
+let newest = 0; // number of the last round of requests; an older answer is dropped
+
+const get = (path, known) => call('GET', path, undefined, known ? { 'If-None-Match': known } : {});
 
 async function poll() {
   clearTimeout(timer);
   const mine = ++newest;
   try {
-    const res = await call('GET', '/api/state', undefined, etag ? { 'If-None-Match': etag } : {});
+    const all = older && tab === 'done';
+    const [res, taskRes] = await Promise.all([get(all ? '/api/state?all=1' : '/api/state', etag), taskID ? get(`/api/tasks/${taskID}`, shown?.etag) : null]);
     const next = res.status === 304 ? null : await res.json();
+    const task = !taskRes || taskRes.status === 304 ? null : await taskRes.json();
     if (mine !== newest || closed) {
       return;
     }
@@ -73,6 +100,11 @@ async function poll() {
       state = next;
       etag = res.headers.get('ETag') ?? '';
       skew = state.now - Date.now();
+    }
+    if (task) {
+      shown = { ...task, etag: taskRes.headers.get('ETag') ?? '' };
+    }
+    if (next || task) {
       draw();
     }
   } catch (error) {
@@ -88,155 +120,61 @@ async function poll() {
 
 // --- drawing ---
 
-/** Makes an element. Strings become text, never HTML. */
-function h(tag, attributes, ...children) {
-  const node = document.createElement(tag);
-  for (const [name, value] of Object.entries(attributes)) {
-    if (value !== null && value !== undefined && value !== false) {
-      node.setAttribute(name, value === true ? '' : value);
-    }
-  }
-  node.append(...children.filter((child) => child !== null && child !== ''));
-  return node;
-}
-
-function icon(name, label) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('class', `icon ${name}`);
-  if (label) {
-    svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label', label);
-  } else {
-    svg.setAttribute('aria-hidden', 'true');
-  }
-  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  use.setAttribute('href', `#i-${name}`);
-  svg.append(use);
-  return svg;
-}
-
-function setText(node, text) {
-  if (node.textContent !== text) {
-    node.textContent = text;
-  }
-}
-
-/** Changes an element into a new one of the same kind and keeps every part that stays, so that the focus,
- * the scroll position and the selection stay too. Parts with a data-key keep their order. */
-function patch(old, fresh) {
-  for (const { name } of [...old.attributes]) {
-    if (name !== 'style' && !fresh.hasAttribute(name)) {
-      old.removeAttribute(name);
-    }
-  }
-  for (const { name, value } of fresh.attributes) {
-    if (old.getAttribute(name) !== value) {
-      old.setAttribute(name, value);
-    }
-  }
-  patchChildren(old, [...fresh.childNodes]);
-}
-
-const keyOf = (node) => node.dataset?.key;
-
-function patchChildren(old, wanted) {
-  const keyed = new Map([...old.children].filter(keyOf).map((child) => [keyOf(child), child]));
-  let next = old.firstChild;
-  for (const want of wanted) {
-    const key = keyOf(want);
-    const have = key ? keyed.get(key) : next;
-    if (!have || have.parentNode !== old || have.nodeName !== want.nodeName || keyOf(have) !== key) {
-      old.insertBefore(want, next);
-      continue;
-    }
-    while (next !== have) {
-      const gone = next;
-      next = next.nextSibling;
-      gone.remove();
-    }
-    if (have.nodeType === Node.TEXT_NODE) {
-      if (have.data !== want.data) {
-        have.data = want.data;
-      }
-    } else {
-      patch(have, want);
-    }
-    next = have.nextSibling;
-  }
-  while (next) {
-    const gone = next;
-    next = next.nextSibling;
-    gone.remove();
-  }
-}
-
-const atEnd = (pane) => pane.scrollHeight - pane.clientHeight - pane.scrollTop < 8;
-
-/** Draws the content of a pane. The rows that the user sees stay where they are, or the end stays in view
- * if follow is set and it was in view. */
-function drawInto(pane, wanted, follow = false) {
-  const { anchorNode, anchorOffset, focusNode, focusOffset, isCollapsed } = getSelection();
-  const stay = follow && atEnd(pane);
-  const top = pane.getBoundingClientRect().top;
-  const row = [...pane.querySelectorAll('li[data-key]')].find((li) => li.getBoundingClientRect().bottom > top);
-  const before = row?.getBoundingClientRect().top;
-  patchChildren(pane, wanted);
-  if (stay) {
-    pane.scrollTop = pane.scrollHeight;
-  } else if (row?.isConnected) {
-    pane.scrollTop += row.getBoundingClientRect().top - before;
-  }
-  // a changed text loses the selection in it
-  const selection = getSelection();
-  if (!isCollapsed && pane.contains(anchorNode) && pane.contains(focusNode) &&
-    (selection.anchorNode !== anchorNode || selection.anchorOffset !== anchorOffset || selection.focusNode !== focusNode || selection.focusOffset !== focusOffset)) {
-    const end = (node, offset) => Math.min(offset, node.nodeType === Node.TEXT_NODE ? node.length : node.childNodes.length);
-    selection.setBaseAndExtent(anchorNode, end(anchorNode, anchorOffset), focusNode, end(focusNode, focusOffset));
-  }
-}
-
 function draw() {
   drawHeader();
   drawTasks();
   drawSide();
+  drawBox();
+  markRead();
 }
 
 function drawHeader() {
   const needs = state.counts.need_you;
   setText($('need'), needs === 1 ? '1 needs you' : `${needs} need you`);
   $('need').classList.toggle('quiet', needs === 0);
-  $('need').setAttribute('aria-pressed', filter === 'needs' && view === 'tasks');
+  $('need').setAttribute('aria-pressed', filter === 'needs' && tab === 'tasks');
   document.title = needs > 0 ? `(${needs}) ${title}` : title;
   $('autopilot').setAttribute('aria-pressed', state.autopilot);
   setText($('autopilot').querySelector('b'), state.autopilot ? 'on' : 'off');
-  const done = state.tasks.filter(logic.isDone).length;
-  for (const tab of $('tabs').children) {
-    const { tab: name } = tab.dataset;
-    tab.toggleAttribute('aria-current', false);
-    if (name === view) {
-      tab.setAttribute('aria-current', 'true');
+  const done = state.tasks.filter(logic.isDone);
+  const { fresh, stuck } = logic.chatCount(state);
+  const counts = { tasks: state.tasks.length - done.length, done: done.filter((task) => logic.isRecent(task, now())).length, chat: fresh + stuck };
+  for (const node of $('tabs').children) {
+    const name = node.dataset.tab;
+    if (name === tab) {
+      node.setAttribute('aria-current', 'true');
+    } else {
+      node.removeAttribute('aria-current');
     }
-    if (name !== 'chat') {
-      setText(tab.querySelector('.count'), String(name === 'done' ? done : state.tasks.length - done));
-    }
+    setText(node.querySelector('.count'), name === 'chat' && counts.chat === 0 ? '' : String(counts[name]));
   }
+  const chat = $('tabs').querySelector('[data-tab=chat]');
+  chat.classList.toggle('new', fresh > 0);
+  chat.classList.toggle('stuck', stuck > 0);
+  chat.title = [fresh > 0 && `${fresh} new`, stuck > 0 && `${stuck} ${stuck === 1 ? 'waits' : 'wait'} for your decision`].filter(Boolean).join(', ');
 }
 
 /** Draws the list on the left. Between two answers of the server only its times and bars change. */
 function drawTasks() {
   const time = now();
-  const list = state.tasks.filter((task) => logic.isDone(task) === (view === 'done'));
-  const buttons = view === 'done' ? [] : logic.filters(list, time, filter);
+  const done = tab === 'done';
+  const list = state.tasks.filter((task) => logic.isDone(task) === done && (!done || older || logic.isRecent(task, time)));
+  const buttons = done ? [] : logic.filters(list, time, filter);
   patchChildren($('filters'), buttons.map(({ key, label, count }) => h('button',
     { type: 'button', class: `filter ${key}`, 'data-key': key, 'data-do': 'filter', 'aria-pressed': String(key === filter) }, label, ' ', h('span', { class: 'count' }, String(count)))));
   const search = $('search').value;
-  const shown = list.filter((task) => (view === 'done' || !filter || logic.status(task, time).key === filter) && logic.matches(task, search, time));
-  const parts = logic.groups(shown).map(({ project, tasks }) => h('section', { 'data-key': project },
-    h('h2', { class: `project c${logic.colorOf(project, colors)}` }, project), h('ul', { class: 'rows' }, ...tasks.map((task) => row(task, time)))));
-  drawInto($('tasks'), parts.length > 0 ? parts : [h('p', { class: 'empty' }, nothing(list, search))]);
-  for (const bar of $('tasks').querySelectorAll('[role=progressbar]')) {
-    bar.style.setProperty('--share', `${bar.dataset.share}%`);
+  const found = list.filter((task) => (done || !filter || logic.status(task, time).key === filter) && logic.matches(task, search, time));
+  const common = (task) => ({ time, readAt: state.now, autopilot: state.autopilot, selected: task.id === taskID });
+  const parts = done ? [h('ul', { class: 'rows', 'data-key': 'done' }, ...logic.byEnd(found).map((task) => view.doneRow(task, common(task))))]
+    : logic.groups(found).map(({ project, tasks }) => h('section', { 'data-key': `p${project}` },
+      view.projectName('h2', project), h('ul', { class: 'rows' }, ...tasks.map((task) => view.row(task, { ...common(task), bar: task.state === 'done' ? null : bar(task, time) })))));
+  if (found.length === 0) {
+    parts.push(h('p', { class: 'empty', 'data-key': 'empty' }, nothing(list, search)));
   }
+  if (done) {
+    parts.push(h('button', { type: 'button', class: 'older', 'data-key': 'older', 'data-do': 'older', 'aria-pressed': String(older) }, icon('wait'), older ? 'Show only the last 24 hours' : 'Show older tasks'));
+  }
+  drawInto($('tasks'), parts);
 }
 
 function nothing(list, search) {
@@ -246,25 +184,10 @@ function nothing(list, search) {
   if (list.length > 0) {
     return 'No task is in this state now.';
   }
-  return view === 'done' ? 'No task was finished in the last 24 hours.' : 'No open tasks. Write below what should be done, and the hub finds the project.';
-}
-
-function row(task, time) {
-  const { key, mark, label, text } = logic.status(task, time);
-  const work = logic.worked(task, time, state.now);
-  const done = logic.isDone(task);
-  const autopilot = !done && (task.autopilot || state.autopilot);
-  return h('li', { class: `row ${key}`, 'data-key': String(task.id) },
-    icon(mark),
-    h('div', { class: 'what' },
-      h('div', { class: 'line' },
-        h('h3', { title: task.title }, task.title), h('span', { class: 'number' }, `#${task.id}`),
-        autopilot ? icon('autopilot', 'Autopilot is on') : null,
-        h('span', { class: 'time', title: `Started at ${logic.clock(task.created_at)}, ${logic.duration(work)} of work` },
-          done ? `took ${logic.duration(work)}` : logic.duration(time - task.created_at))),
-      h('div', { class: 'line' }, h('span', { class: 'chip' }, label), h('span', { class: 'text', title: text }, text)),
-      done || task.state === 'done' ? null : bar(task, time)),
-    task.run.session ? h('button', { type: 'button', class: 'open', 'data-do': 'open', 'data-task': String(task.id), 'aria-label': `Open the session of #${task.id}`, title: 'Open session' }, icon('session')) : h('span', { class: 'open' }));
+  if (tab !== 'done') {
+    return 'No open tasks. Write below what should be done, and the hub finds the project.';
+  }
+  return older ? 'No task was finished yet.' : 'No task was finished in the last 24 hours.';
 }
 
 function bar(task, time) {
@@ -273,155 +196,516 @@ function bar(task, time) {
   if (last.share === null) {
     return h('div', { class: 'bar none' });
   }
-  const percent = (last.share * 100).toFixed(2);
   return h('div', { class: 'bar', role: 'progressbar', 'aria-label': 'Work done', 'aria-valuemin': '0', 'aria-valuemax': '100',
-    'aria-valuenow': String(Math.round(last.share * 100)), 'data-share': percent }, h('span', {}));
+    'aria-valuenow': String(Math.round(last.share * 100)), 'data-share': (last.share * 100).toFixed(2) }, h('span', {}));
 }
 
-/** Draws the right side: the journal, or Chat. */
-function drawSide() {
-  const chat = view === 'chat';
-  setText($('side-title'), chat ? 'Chat' : 'Last 24 hours');
-  setText($('summary'), chat ? 'What you wrote to the hub, and its answers' : logic.summary(state, now()));
-  const lines = chat ? state.chat.map(chatLine) : logic.journal(state, now()).map(journalLine);
-  drawInto($('side'), [h('ol', { class: chat ? 'chat' : 'journal', 'data-key': chat ? 'chat' : 'journal' }, ...withDays(lines))], true);
-}
-
-/** Puts the day in front of the first entry of each day. */
-function withDays(lines) {
-  let day = '';
-  return lines.flatMap(({ at, line }) => {
-    const date = new Date(at).toDateString();
-    if (date === day) {
-      return [line];
+/** Draws the right side: a task, the journal, the summary of Done, or Chat. With onlyTimes nothing else has changed. */
+function drawSide(onlyTimes = false) {
+  const time = now();
+  const head = (name, line) => [h('h2', { id: 'side-title', tabindex: '-1' }, name), h('p', { id: 'summary' }, line)];
+  document.body.classList.toggle('has-task', taskID !== 0);
+  if (taskID) {
+    const task = openTask();
+    if (task) {
+      patchChildren($('side-head'), view.taskHead({ task, messages: shown?.messages ?? [], time, autopilot: state.autopilot }));
     }
-    day = date;
-    const name = day === new Date(now()).toDateString() ? 'Today' : new Date(at).toLocaleDateString('en', { weekday: 'long', day: 'numeric', month: 'long' });
-    return [h('li', { class: 'day', 'data-key': `d${day}` }, name), line];
-  });
-}
-
-const timeOf = (at) => h('time', { datetime: new Date(at).toISOString() }, logic.clock(at));
-
-function journalLine({ key, at, kind, label, bad, text, task }) {
-  const name = h('span', { class: 'title', title: task.title }, task.title);
-  const tag = h('span', { class: `label ${kind}${bad ? ' bad' : ''}` }, label);
-  const project = h('span', { class: `project c${logic.colorOf(task.project, colors)}` }, task.project);
-  const number = h('span', { class: 'number' }, `#${task.id}`);
-  return { at, line: h('li', { class: kind, 'data-key': key }, timeOf(at), kind === 'started'
-    ? h('div', { class: 'line' }, tag, name, number, project)
-    : h('div', {}, h('div', { class: 'line' }, name, number, project), h('p', {}, tag, ' ', text))) };
-}
-
-function chatLine(entry) {
-  const body = h('div', { class: 'body' });
-  if (entry.html) {
-    body.innerHTML = entry.html; // made by the server from markdown
-  } else {
-    body.textContent = entry.text;
+    if (onlyTimes && !task?.questions.some((question) => question.auto_at)) {
+      return;
+    }
+    drawInto($('side'), shown ? view.conversation({ ...shown, time, autopilot: state.autopilot, state: pickOf }) : [h('p', { class: 'empty', 'data-key': 'loading' }, 'Loading…')], true);
+    if (shown && arriving) {
+      arriving = false;
+      arrive();
+    }
+    return;
   }
-  const by = { user: 'You', router: 'Hub' }[entry.author] ?? 'Note';
-  return { at: entry.at, line: h('li', { class: entry.author, 'data-key': `m${entry.id}` }, timeOf(entry.at), h('div', {}, h('span', { class: 'label' }, by), body)) };
+  if (tab === 'done') {
+    const result = logic.outcome(state.tasks.filter((task) => logic.isDone(task) && (older || logic.isRecent(task, time))));
+    patchChildren($('side-head'), head(older ? 'What came out so far' : 'What came out in the last 24 hours', result.line || 'Nothing was finished'));
+    drawInto($('side'), view.outcome(result));
+    return;
+  }
+  const chat = tab === 'chat';
+  patchChildren($('side-head'), chat ? head('Chat', 'What you wrote to the hub, and its answers') : head('Last 24 hours', logic.summary(state, time)));
+  const heldUp = logic.heldUp(state.chat);
+  const lines = chat ? state.chat.map((entry) => view.chatLine(entry, heldUp.get(entry.id))) : logic.journal(state, time).map(view.journalLine);
+  drawInto($('side'), lines.length === 0 && chat ? [h('p', { class: 'empty', 'data-key': 'empty' }, 'Ask what is going on, or write what should be done.')]
+    : [h('ol', { class: chat ? 'chat' : 'journal', 'data-key': tab }, ...view.withDays(lines, time))], true);
+}
+
+const pickOf = ({ id, recommended }) => ({ at: recommended ?? 0, picked: -1, sending: running.has(`reply${id}`), ...picks.get(id) });
+
+const receipts = logic.receipts((name, upTo) => (name === 'chat' ? post('/api/chat/read', { message: upTo }) : post(`/api/tasks/${name}/read`, { finished_at: upTo })));
+
+/** Marks as read what the user sees now. If that fails, the next drawing or focus tries again. */
+async function markRead() {
+  if (!document.hasFocus() || closed) {
+    return;
+  }
+  const last = state.chat.findLast(({ recipient }) => recipient === 'user')?.id ?? 0;
+  const { id, unread, finished_at: finished } = shown?.task ?? {};
+  try {
+    const isChat = tab === 'chat' && !taskID && last > state.chat_read;
+    if (isChat ? await receipts.send('chat', last) : unread && await receipts.send(id, finished)) {
+      await poll();
+    }
+  } catch (error) {
+    if (error.status !== 409 && !closed) { // 409: there is a newer result, which the next answer shows
+      say(`This could not be marked as read: ${error.message}`, true);
+    }
+  }
+}
+
+// --- where the user is ---
+
+/** Leaves the right side as it is drawn for the first time: its end is in view. */
+function toEnd() {
+  $('side').scrollTop = $('side').scrollHeight;
+}
+
+/** Shows a view, or a task if id is not 0. */
+function go(name, id = 0) {
+  keepText();
+  const moves = name !== tab || id !== taskID;
+  if (name !== tab) {
+    tab = name;
+    etag = ''; // Done can ask for older tasks
+    $('tasks').scrollTop = 0;
+  }
+  if (id !== taskID) {
+    drafts.flush(taskID);
+    taskID = id;
+    shown = null;
+    arriving = id !== 0;
+  }
+  draw();
+  if (moves && tab === 'done' && !id) {
+    $('side').scrollTop = 0;
+  } else if (moves) {
+    toEnd();
+  }
+  return poll();
+}
+
+/** Is called when the conversation of a task is here. The user can answer at once with the keys, or read on. If there
+ * are several questions, the user chooses one first: the end shows another one than the first. */
+function arrive() {
+  toEnd();
+  const from = document.activeElement;
+  if (!from?.closest('input, textarea')) {
+    const target = logic.keyTarget(shown.task.questions, 0);
+    const option = target && $('side').querySelector(`[data-question="${target.id}"][role=radio][tabindex="0"]`);
+    if (option) {
+      option.focus(); // and comes into view
+    } else {
+      $('side-title').focus({ preventScroll: true });
+    }
+  }
+}
+
+function back() {
+  const from = taskID;
+  go(tab);
+  ($('tasks').querySelector(`[data-key="${from}"] .link`) ?? $('side-title')).focus({ preventScroll: true });
+}
+
+/** Asks before something that cannot be undone. */
+function confirm(question, text, yes) {
+  const dialog = $('dialog');
+  return new Promise((resolve) => {
+    const choice = (label, value, main) => {
+      const node = h('button', { type: 'button', class: main ? 'main' : null }, label);
+      node.addEventListener('click', () => dialog.close(value));
+      return node;
+    };
+    dialog.setAttribute('aria-labelledby', 'dialog-title');
+    dialog.replaceChildren(h('h2', { id: 'dialog-title' }, question), h('p', {}, text), h('div', { class: 'line send' }, choice('Keep it open', ''), choice(yes, 'yes', true)));
+    dialog.returnValue = '';
+    dialog.onclose = () => resolve(dialog.returnValue === 'yes');
+    dialog.showModal();
+  });
 }
 
 // --- what the user does ---
 
-let noteTimer = 0;
-
-/** Tells the user what has happened, below the box. */
-function say(text, failed = false) {
-  clearTimeout(noteTimer);
-  $('note').className = failed ? 'failed' : '';
-  setText($('note'), text);
-  if (!failed) {
-    noteTimer = setTimeout(() => setText($('note'), ''), 6000);
-  }
-}
+const seen = ({ run, turn, turnNo, state: was }) => ({ run, turn, turn_no: Number(turnNo), state: was });
 
 const actions = {
-  autopilot: async () => {
-    await post('/api/autopilot', { on: !state.autopilot });
+  autopilot: () => post('/api/autopilot', { on: !state.autopilot }),
+  'autopilot-task': ({ task, on }) => {
+    if (state.autopilot) {
+      say('Autopilot is on for all tasks. Switch it off at the top first.');
+      return null;
+    }
+    return post(`/api/tasks/${task}/autopilot`, { on: on === 'true' });
   },
-  open: async ({ task }) => {
-    await post(`/api/tasks/${task}/open`);
+  open: ({ task }) => post(`/api/tasks/${task}/open`),
+  stop: async ({ task, run, turnNo }) => {
+    await post(`/api/tasks/${task}/stop`, { run, turn_no: Number(turnNo) });
+    say('The main agent was interrupted. A second agent, if there is one, keeps running.');
   },
+  restart: ({ task, ...data }) => post(`/api/tasks/${task}/restart`, seen(data)),
+  close: async ({ task, ask, ...data }) => {
+    if (!ask || await confirm(`Close the session of #${task}?`, ask, 'Close the session')) {
+      await post(`/api/tasks/${task}/close`, seen(data));
+    }
+  },
+  resend: ({ id, delivery }) => post(`/api/messages/${id}/resend`, { delivery: Number(delivery) }),
+  again: ({ id, delivery }) => post(`/api/messages/${id}/resend`, { delivery: Number(delivery), unfinished: true }),
+  arrived: ({ id, delivery }) => post(`/api/messages/${id}/arrived`, { delivery: Number(delivery) }),
+  discard: ({ id, delivery }) => post(`/api/messages/${id}/discard`, { delivery: Number(delivery) }),
+  dismiss: ({ id, delivery }) => post(`/api/messages/${id}/dismiss`, { delivery: Number(delivery) }),
+  'offer-send': ({ offer }) => post(`/api/offers/${offer}/send`),
+  'offer-dismiss': ({ offer }) => post(`/api/offers/${offer}/dismiss`),
+  restore: ({ id }) => {
+    const entry = (taskID ? shown.messages : state.chat).find((message) => message.id === Number(id));
+    const target = current();
+    if (isFixed(target)) {
+      return;
+    }
+    // what the user has in the box stays
+    say('', true);
+    if (target.text.trim() === '') {
+      target.question = entry.question; // what it was an answer to
+      write(target, entry.text);
+    } else {
+      write(target, `${target.text}\n\n${entry.text}`);
+    }
+    area.focus();
+  },
+  picture: ({ url, name }) => {
+    const shut = h('button', { type: 'button' }, 'Close');
+    shut.addEventListener('click', () => $('dialog').close());
+    $('dialog').removeAttribute('aria-labelledby');
+    $('dialog').replaceChildren(h('img', { src: url, alt: name }), h('div', { class: 'line send' }, h('span', { class: 'help' }, name), shut));
+    $('dialog').onclose = null;
+    $('dialog').showModal();
+  },
+  hold: ({ question }) => takeOver(Number(question)),
+  pick: ({ question, index }) => pick(Number(question), Number(index)),
+  reply: ({ question }) => reply(Number(question)),
+  show: ({ task }) => {
+    if (Number(task) !== taskID) {
+      go(tab === 'chat' ? 'tasks' : tab, Number(task));
+    }
+  },
+  back,
   need: () => {
-    filter = filter === 'needs' && view === 'tasks' ? '' : 'needs';
-    show('tasks');
+    filter = filter === 'needs' && tab === 'tasks' ? '' : 'needs';
+    go('tasks', taskID);
   },
   filter: ({ key }) => {
     filter = filter === key ? '' : key;
-    show('tasks');
+    drawHeader();
+    drawTasks();
   },
-  tab: ({ tab }) => show(tab),
+  older: () => {
+    older = !older;
+    etag = '';
+    draw();
+    return poll();
+  },
+  tab: ({ tab: name }) => {
+    go(name);
+  },
 };
 
-function show(name) {
-  const other = name !== view;
-  view = name;
-  draw();
-  if (other) {
-    $('tasks').scrollTop = 0;
-    $('side').scrollTop = $('side').scrollHeight;
+/** Does what a click asks for. The same click counts again only when the hub has answered and the page shows it. */
+async function act(data) {
+  const key = data.do === 'reply' ? `reply${data.question}` : JSON.stringify([data.do, data.task, data.id, data.offer, data.question]);
+  if (running.has(key)) {
+    return;
+  }
+  const place = current();
+  try {
+    const wait = actions[data.do](data);
+    if (!wait) {
+      return;
+    }
+    running.add(key);
+    await wait;
+    await poll();
+  } catch (error) {
+    if (!closed) {
+      say(logic.refusal(error, false), true, place);
+      await poll();
+    }
+  } finally {
+    running.delete(key);
+    if (data.do === 'reply' && !closed) {
+      drawSide();
+    }
   }
 }
 
-document.addEventListener('click', async (event) => {
-  const button = event.target.closest('[data-do]');
-  if (!button || !state || closed) {
+document.addEventListener('click', (event) => {
+  const node = event.target.closest('[data-do], a, summary');
+  if (!node?.dataset.do || !state || closed || node.nodeName === 'LI' && !getSelection().isCollapsed) {
+    return; // the user selects text in a row
+  }
+  act({ ...node.dataset });
+});
+
+// --- the options of a question ---
+
+const questionOf = (id) => openTask()?.questions.find((question) => question.id === id);
+
+/** Keeps a question for the user, so that autopilot does not answer it now or later. */
+function takeOver(id) {
+  const question = questionOf(id);
+  if (!question || !logic.mustHold(question) || held.has(id)) {
+    return null;
+  }
+  held.add(id);
+  return post(`/api/questions/${id}/hold`).catch((error) => {
+    held.delete(id);
+    throw error;
+  });
+}
+
+/** Is takeOver for a key or a click that also does something else. */
+const touch = (id) => act({ do: 'hold', question: String(id) });
+
+/** Picks an option, and moves there: the next Enter sends it, so the user must see it. */
+function pick(id, index) {
+  picks.set(id, { picked: index });
+  focusOption(id, index);
+}
+
+function focusOption(id, index) {
+  picks.set(id, { ...picks.get(id), at: index });
+  drawSide();
+  const option = $('side').querySelector(`[data-question="${id}"][data-index="${index}"]`);
+  option?.focus({ preventScroll: true });
+  option?.scrollIntoView({ block: 'nearest' }); // also if it had the focus already
+}
+
+async function reply(id) {
+  const question = questionOf(id);
+  const index = picks.get(id)?.picked ?? -1;
+  if (!question || index < 0) {
     return;
   }
+  setTimeout(() => drawSide()); // the button says that it is on its way
   try {
-    const wait = actions[button.dataset.do](button.dataset);
-    if (wait) {
-      await wait;
-      await poll();
-    }
+    await post(`/api/questions/${id}/answer`, { text: question.options[index] });
+    picks.delete(id);
   } catch (error) {
-    say(`This did not work: ${error.message}`, true);
+    if (error.status === 409) {
+      throw Object.assign(new Error(error.question && error.question.id !== id ? 'this question is over, and the agent asks something else now' : 'this question is no longer open'), { status: 409 });
+    }
+    throw error;
+  }
+}
+
+$('side').addEventListener('pointerdown', (event) => {
+  const card = event.target.closest('.card[data-question]');
+  if (card && state) {
+    touch(Number(card.dataset.question));
+  }
+});
+
+document.addEventListener('keydown', (event) => {
+  if (closed || !state || !taskID || $('dialog').open || event.isComposing) {
+    return;
+  }
+  const node = event.target.closest('.card[data-question]');
+  if (node && !['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) {
+    touch(Number(node.dataset.question));
+  }
+  const byDigit = logic.keyPick(event, openTask()?.questions ?? [], Number(node?.dataset.question ?? 0));
+  if (byDigit) {
+    event.preventDefault();
+    touch(byDigit.id);
+    pick(byDigit.id, byDigit.index);
+    return;
+  }
+  if (event.ctrlKey || event.metaKey || event.altKey) {
+    return;
+  }
+  const radio = event.target.closest('[role=radio]');
+  if (radio) {
+    const question = questionOf(Number(radio.dataset.question));
+    const does = question && logic.optionKey(event, { at: Number(radio.dataset.index), picked: pickOf(question).picked, count: question.options.length });
+    if (!does) {
+      return;
+    }
+    event.preventDefault();
+    if (does.at !== undefined) {
+      focusOption(question.id, does.at);
+    } else if (does.pick !== undefined) {
+      pick(question.id, does.pick);
+    } else if (does.send) {
+      act({ do: 'reply', question: String(question.id) });
+    }
+  } else if (event.key === 'Escape' && !event.target.closest('input, textarea')) {
+    event.preventDefault();
+    back();
   }
 });
 
 $('search').addEventListener('input', () => state && drawTasks());
 
 document.addEventListener('keydown', (event) => {
-  if (closed || !event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
-    return;
+  if (closed || !state || $('dialog').open || !event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.target.closest('input, textarea')) {
+    return; // in a text field these keys move the cursor
   }
-  // in a text field these keys move the cursor
-  const target = { KeyF: 'search', KeyN: 'text' }[event.code];
-  if (target && !event.target.closest('input, textarea')) {
+  if (event.code === 'KeyF') {
     event.preventDefault();
-    $(target).focus();
+    $('search').focus();
+  } else if (event.code === 'KeyN') {
+    event.preventDefault();
+    if (taskID) {
+      go(tab);
+    }
+    area.focus();
   }
 });
 
-// --- the box for a new task ---
+// --- the box: one text for the router, and one for each task ---
 
-const box = $('text');
+const area = $('text');
+const draftsKey = `taskhub ${hub} drafts`;
+const outboxKey = `taskhub ${hub} outbox`;
+const outbox = logic.outbox(sessionStorage, outboxKey, (text) => post('/api/send', text));
+const boxes = new Map();
 
-function drawBox() {
-  box.style.height = 'auto';
-  box.style.height = `${box.scrollHeight}px`;
-  $('send').disabled = box.value.trim() === '' || box.readOnly || images.some((image) => image.id === 0);
-  patchChildren($('images'), images.map((image) => h('li', { 'data-key': image.url, class: image.id === 0 ? 'loading' : null },
-    h('img', { src: image.url, alt: image.name }),
-    h('button', { type: 'button', 'data-image': image.url, 'aria-label': `Remove ${image.name}`, title: 'Remove' }, icon('remove')))));
+const drafts = logic.drafts(sessionStorage, draftsKey, async ({ task, text, question }) => {
+  try {
+    await post(`/api/tasks/${task}/draft`, { text, question }, text.length < maxKeepalive);
+    return true;
+  } catch (error) {
+    if (!closed && boxes.has(task)) {
+      say(`Your text is only in this page, the hub did not save it: ${error.message}`, true, boxes.get(task));
+    }
+    return false;
+  }
+});
+
+/** Returns what is in the box now. The draft of a task comes from the hub once, if this page has no later one; after
+ * that this page is right. */
+function current() {
+  let box = boxes.get(taskID);
+  if (!box) {
+    box = { id: taskID, text: '', images: [], busy: false, loaded: taskID === 0, question: undefined, note: '', failed: false };
+    const draft = drafts.get(taskID);
+    if (draft) {
+      Object.assign(box, { text: draft.text, question: draft.question, loaded: true });
+    }
+    const sent = outbox.pending(taskID);
+    if (sent) { // the page was loaded again before the hub answered
+      const images = sent.images.map((id) => ({ id, url: `/attachments/${hub}/${id}`, name: 'image' }));
+      Object.assign(box, { text: sent.text, images, loaded: true, note: logic.unsure(''), failed: true });
+    }
+    boxes.set(taskID, box);
+  }
+  if (!box.loaded && shown) {
+    box.text = shown.task.draft;
+    box.question = shown.task.draft_question;
+    box.loaded = true;
+  }
+  return box;
 }
 
-function removeImage(url) {
-  images = images.filter((image) => image.url !== url);
+/** Says that the text in a box may have arrived: it can only be sent again as it is, or given up. */
+const isUnsure = (box) => !box.busy && outbox.pending(box.id) !== null;
+
+const isFixed = (box) => box.busy || !box.loaded || isUnsure(box);
+
+/** Finds out which question the text in the box is for. That is not known before the task is here. */
+function aim(box) {
+  box.question = logic.aim(box.text, box.question, shown || !taskID ? asked()?.id ?? 0 : undefined);
+}
+
+const keepDraft = (box) => drafts.keep(box.id, box.text, box.question ?? 0);
+
+/** Takes over what the user has typed. */
+function keepText() {
+  const box = boxes.get(taskID);
+  if (box?.loaded && area.value !== box.text) {
+    box.text = area.value;
+    aim(box);
+    keepDraft(box);
+  }
+}
+
+/** Puts a text into a box, for the user to go on with. */
+function write(box, text) {
+  box.text = text;
+  aim(box);
+  keepDraft(box);
+  drawBox();
+}
+
+/** Tells the user what has happened, below the box. */
+function say(text, failed = false, box = current()) {
+  clearTimeout(box.timer);
+  box.note = text;
+  box.failed = failed;
+  if (!failed) {
+    box.timer = setTimeout(() => say('', true, box), 6000);
+  }
+  drawNote();
+}
+
+function drawNote() {
+  const box = current();
+  $('note').className = box.failed ? 'failed' : '';
+  setText($('note'), box.note);
+}
+
+/** Returns the question that the text in the box answers, or null. A text that is sent again keeps its reader. */
+const asked = () => (shown && !isUnsure(current()) ? logic.openQuestion(shown.task) : null);
+
+function drawBox() {
+  if (closed) {
+    return;
+  }
+  const box = current();
+  const question = asked();
+  const unsure = isUnsure(box);
+  aim(box);
+  if (area.value !== box.text) {
+    area.value = box.text;
+  }
+  area.readOnly = isFixed(box);
+  $('box').classList.toggle('answer', question !== null);
+  const task = openTask();
+  let hint = tab === 'chat' ? 'Ask about your tasks, or write what should be done…' : `New task in ${title}: what should be done?`;
+  let label = tab === 'chat' ? 'Message to the hub' : `New task for ${title}`;
+  if (taskID) {
+    label = question ? 'Your answer in your own words' : `Text for task ${taskID}`;
+    hint = question ? (question.options.length > 0 ? 'Or write it in your words…' : 'Write your answer…')
+      : ['done', 'moved', 'lost'].includes(task?.state) ? 'Continue this task…' : 'Tell this task…';
+  }
+  area.placeholder = hint;
+  area.setAttribute('aria-label', label);
+  setText($('send').querySelector('span'), unsure ? 'Send again' : question ? 'Send reply' : 'Send');
+  $('new-task').hidden = taskID === 0 || unsure;
+  $('change').hidden = !unsure;
+  $('send').disabled = !state || box.text.trim() === '' || box.busy || !box.loaded || taskID !== 0 && !shown || box.images.some((image) => image.id === 0);
+  patchChildren($('images'), box.images.map((image) => h('li', { 'data-key': image.url, class: image.id === 0 ? 'loading' : null },
+    h('img', { src: image.url, alt: image.name }),
+    h('button', { type: 'button', 'data-image': image.url, 'aria-label': `Remove ${image.name}`, title: 'Remove' }, icon('remove')))));
+  area.style.height = 'auto';
+  area.style.height = `${area.scrollHeight}px`;
+  drawNote();
+}
+
+function removeImage(box, url) {
+  box.images = box.images.filter((image) => image.url !== url);
   URL.revokeObjectURL(url);
   drawBox();
 }
 
-async function addImage(file) {
+async function addImage(box, file) {
   if (file.size > maxImage) {
-    say('This image is larger than 20 MB.', true);
+    say('This image is larger than 20 MB.', true, box);
     return;
   }
   const image = { url: URL.createObjectURL(file), name: file.name || 'image', id: 0 };
-  images.push(image);
+  box.images.push(image);
   drawBox();
   try {
     const res = await call('POST', `/api/attachments?name=${encodeURIComponent(image.name)}`, file);
@@ -429,82 +713,177 @@ async function addImage(file) {
     drawBox();
   } catch (error) {
     if (!closed) {
-      removeImage(image.url);
-      say(`The image was not added: ${error.message}`, true);
+      removeImage(box, image.url);
+      say(`The image was not added: ${error.message}`, true, box);
     }
   }
 }
 
-box.addEventListener('paste', (event) => {
+area.addEventListener('paste', (event) => {
   const files = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'));
-  if (files.length > 0 && !box.readOnly) {
-    event.preventDefault();
-    files.forEach(addImage);
+  if (files.length === 0 || area.readOnly || !state) {
+    return;
   }
+  event.preventDefault();
+  if (asked()) {
+    say('An answer cannot have an image. Answer first, then send the image with a new text.', true);
+    return;
+  }
+  files.forEach((file) => addImage(current(), file));
 });
 
 $('images').addEventListener('click', (event) => {
   const button = event.target.closest('[data-image]');
-  if (button && !box.readOnly) {
-    removeImage(button.dataset.image);
-    box.focus();
+  if (button && !area.readOnly) {
+    removeImage(current(), button.dataset.image);
+    area.focus();
   }
 });
 
-box.addEventListener('input', drawBox);
-
-box.addEventListener('keydown', (event) => {
-  // 229 is a key that an input method still works with
-  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
-    event.preventDefault();
-    if (!$('send').disabled) {
-      $('new').requestSubmit();
+area.addEventListener('input', () => { // also before the first answer of the hub
+  keepText();
+  drawBox();
+  if (area.value === '') {
+    say('', true); // it was about the text that is gone
+  }
+  const question = asked();
+  if (question) {
+    touch(question.id);
+    if ((picks.get(question.id)?.picked ?? -1) >= 0) { // the last thing that the user did counts
+      picks.set(question.id, { ...picks.get(question.id), picked: -1 });
+      drawSide();
     }
   }
 });
 
-$('new').addEventListener('submit', async (event) => {
+area.addEventListener('keydown', (event) => {
+  // 229 is a key that an input method still works with
+  if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.isComposing && event.keyCode !== 229) {
+    event.preventDefault();
+    if (!$('send').disabled && !event.repeat) {
+      $('box').requestSubmit();
+    }
+  }
+});
+
+$('box').addEventListener('submit', async (event) => {
   event.preventDefault();
-  if (closed || box.readOnly) {
+  if (closed || !state || $('send').disabled) {
     return;
   }
-  const text = box.value;
-  const ids = images.map((image) => image.id);
-  // the same text after a failure keeps its key: the first request can have arrived
-  if (sending?.text !== text || sending.images.join() !== ids.join()) {
-    sending = { key: crypto.randomUUID(), text, images: ids };
+  const box = current();
+  const question = asked();
+  const warning = isUnsure(box) ? '' : logic.moved(box.question ?? 0, question?.id ?? 0);
+  if (warning) { // the user may not have seen the new question yet
+    box.question = question?.id ?? 0;
+    say(warning, true, box);
+    return;
   }
-  box.readOnly = true;
+  if (question && box.images.length > 0) {
+    say('An answer cannot have an image. Remove the image, or answer with one of the options first.', true, box);
+    return;
+  }
+  box.busy = true;
+  say('', true, box);
   drawBox();
+  // The hub forgets its draft when it gets the same text, and a draft that arrives after the text would bring it back.
+  // If nothing confirms the text, the draft shows after a reload whether it has arrived.
+  await drafts.flush(box.id);
   try {
-    await post('/api/send', sending);
-    sending = null;
-    images.forEach((image) => URL.revokeObjectURL(image.url));
-    images = [];
-    box.value = '';
-    say('Sent. The hub decides where it goes, see Chat.');
-    poll();
+    if (question) {
+      await post(`/api/questions/${question.id}/answer`, { text: box.text });
+    } else {
+      await send(box);
+    }
+    box.text = '';
+    drafts.forget(box.id);
+    if (box.id === 0) {
+      say('Sent. The hub decides where it goes, see Chat.', false, box);
+    } else {
+      say('', true, box); // the draft may have failed before
+    }
+    drawBox();
   } catch (error) {
     if (closed) {
       return;
     }
-    say(`Not sent: ${error.message}`, true);
+    const sent = outbox.pending(box.id);
+    const next = error.question?.source === 'permission' ? null : error.question; // no text answers that one
+    if (question && error.status === 409) {
+      say(next ? 'The question that you answered is over. The agent asks something else now: read it, change your text if needed, and send it again.'
+        : 'The question is no longer open. Your text is still here: send it again to give it to the agent as a new message.', true, box);
+      box.question = next?.id ?? 0;
+    } else if (question && !error.status) {
+      say(`No answer from the hub (${error.message}). Your text is still here. Look at the conversation first: the answer may have arrived.`, true, box);
+    } else {
+      say(sent ? logic.unsure(error.message) : logic.refusal(error, true), true, box);
+    }
+  } finally {
+    box.busy = false;
   }
-  box.readOnly = false;
-  drawBox();
+  if (!closed) {
+    drawBox();
+    await poll();
+    if (following && !closed) {
+      toEnd();
+    }
+  }
 });
 
-// The box for the new task grows and pushes the end of the journal out of view.
+/** Sends the text to the router or to the task. */
+async function send(box) {
+  await outbox.send(box.id, box.text, box.images.map((image) => image.id));
+  box.images.forEach((image) => URL.revokeObjectURL(image.url));
+  box.images = [];
+}
+
+$('change').addEventListener('click', () => {
+  const box = current();
+  outbox.forget(box.id);
+  keepDraft(box);
+  say(`Look ${box.id ? 'at the conversation' : 'in Chat'} first: if your text is there, a changed one goes as a second text.`, true, box);
+  drawBox();
+  area.focus();
+});
+
+$('new-task').addEventListener('click', () => {
+  if (state) {
+    go(tab);
+    area.focus();
+  }
+});
+
+// a page that goes away or into the background saves the drafts at once
+document.addEventListener('visibilitychange', () => document.hidden && drafts.leave());
+window.addEventListener('pagehide', () => drafts.leave());
+window.addEventListener('focus', () => state && markRead());
+
+// The box grows and pushes the end of the right side out of view.
 let following = true;
 $('side').addEventListener('scroll', ({ target }) => {
   following = atEnd(target);
 });
 new ResizeObserver(() => {
-  if (following && !closed) {
-    $('side').scrollTop = $('side').scrollHeight;
+  if (following && !closed && (tab !== 'done' || taskID) && mayFollow($('side'))) {
+    toEnd();
   }
 }).observe($('side'));
-new ResizeObserver(() => !closed && drawBox()).observe(box.parentElement);
+new ResizeObserver(() => drawBox()).observe($('box').parentElement);
 
+drawBox();
 poll();
-setInterval(() => state && !closed && drawTasks(), 1000);
+let minute = 0; // of the last whole drawing by the clock
+setInterval(() => {
+  if (state && !closed) {
+    const time = Math.floor(now() / 60_000);
+    if (time !== minute) { // entries get older than a day, and at midnight Today is another day
+      minute = time;
+      draw();
+      return;
+    }
+    drawTasks();
+    if (taskID) {
+      drawSide(true); // times, and the countdown of autopilot
+    }
+  }
+}, 1000);

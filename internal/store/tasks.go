@@ -52,8 +52,10 @@ type Task struct {
 	ResultKind  ResultKind
 	Unread      bool
 	Draft       string
-	CreatedAt   int64
-	FinishedAt  int64
+	// DraftQuestion is the question that was open when the user began the draft, 0 for none.
+	DraftQuestion int64
+	CreatedAt     int64
+	FinishedAt    int64
 }
 
 // Estimate is the time left that an agent reported, unchanged.
@@ -83,15 +85,22 @@ func (s *Store) SetTaskState(ctx context.Context, id int64, to TaskState) error 
 	return s.write(ctx, func(tx *sql.Tx) error { return setTaskState(ctx, tx, id, to) })
 }
 
-// SetDraft saves the text in a task's input box.
-func (s *Store) SetDraft(ctx context.Context, id int64, text string) error {
+// SetDraft saves the text in a task's input box, and the question that it was written for, 0 for none.
+func (s *Store) SetDraft(ctx context.Context, id int64, text string, question int64) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		n, err := change(ctx, tx, "save draft", `UPDATE tasks SET draft = ? WHERE id = ?`, text, id)
+		n, err := change(ctx, tx, "save draft", `UPDATE tasks SET draft = ?, draft_question = ? WHERE id = ?`, text, question, id)
 		if err == nil && n == 0 {
 			return fmt.Errorf("task %d: %w", id, ErrNotFound)
 		}
 		return err
 	})
+}
+
+// clearDraft forgets a task's draft if it is the text that the user has sent. Another one was written in another
+// window of the page, and stays.
+func clearDraft(ctx context.Context, tx *sql.Tx, id int64, sent string) error {
+	_, err := change(ctx, tx, "clear draft", `UPDATE tasks SET draft = '', draft_question = 0 WHERE id = ? AND draft = ?`, id, sent)
+	return err
 }
 
 // Estimates returns the reported estimates of a task, the oldest first.
@@ -124,10 +133,10 @@ func getTask(ctx context.Context, q querier, id int64) (Task, error) {
 	var t Task
 	var steps string
 	err := q.QueryRowContext(ctx, `SELECT id, title, project_path, state, stage, phrase, steps, steps_done,
-		left_min, coalesce(left_at, 0), autopilot, result, result_kind, unread, draft, created_at, coalesce(finished_at, 0)
+		left_min, coalesce(left_at, 0), autopilot, result, result_kind, unread, draft, draft_question, created_at, coalesce(finished_at, 0)
 		FROM tasks WHERE id = ?`, id).
 		Scan(&t.ID, &t.Title, &t.ProjectPath, &t.State, &t.Stage, &t.Phrase, &steps, &t.StepsDone,
-			&t.LeftMin, &t.LeftAt, &t.Autopilot, &t.Result, &t.ResultKind, &t.Unread, &t.Draft, &t.CreatedAt, &t.FinishedAt)
+			&t.LeftMin, &t.LeftAt, &t.Autopilot, &t.Result, &t.ResultKind, &t.Unread, &t.Draft, &t.DraftQuestion, &t.CreatedAt, &t.FinishedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
 	}

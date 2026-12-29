@@ -16,6 +16,8 @@
   <symbol id="i-session" viewBox="0 0 16 16"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2"/><path d="m4.6 6 2 2-2 2M8.4 10.2h3"/></symbol>
   <symbol id="i-send" viewBox="0 0 16 16"><path d="M8 13V3.4M3.8 7.4 8 3.2l4.2 4.2"/></symbol>
   <symbol id="i-remove" viewBox="0 0 16 16"><path d="m4.5 4.5 7 7m0-7-7 7"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 16 16"><rect x="3.6" y="3.6" width="8.8" height="8.8" rx="1.6"/></symbol>
+  <symbol id="i-restart" viewBox="0 0 16 16"><path d="M12.9 9.2A5.2 5.2 0 1 1 11.6 4.4L13.2 6M13.4 2.8V6h-3.2"/></symbol>
   <symbol id="i-work" viewBox="0 0 16 16"><circle class="solid" cx="8" cy="8" r="3.6"/></symbol>
   <symbol id="i-start" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.4"/></symbol>
   <symbol id="i-wait" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><path d="M8 4.8V8l2.2 1.6"/></symbol>
@@ -37,7 +39,7 @@
     <nav aria-label="Views" id="tabs">
       <button type="button" data-do="tab" data-tab="tasks" aria-current="true">Tasks <span class="count"></span></button>
       <button type="button" data-do="tab" data-tab="done">Done <span class="count"></span></button>
-      <button type="button" data-do="tab" data-tab="chat">Chat</button>
+      <button type="button" data-do="tab" data-tab="chat">Chat <span class="count"></span></button>
     </nav>
   </div>
 </header>
@@ -48,17 +50,20 @@
     <div id="tasks" class="scroll" tabindex="0" role="region" aria-label="Tasks by project"></div>
   </section>
   <section class="side">
-    <div class="side-head"><h2 id="side-title">Last 24 hours</h2><p id="summary"></p></div>
+    <div id="side-head"><h2 id="side-title" tabindex="-1">Last 24 hours</h2></div>
     <div id="side" class="scroll" tabindex="0" role="region" aria-labelledby="side-title"></div>
-    <form id="new" autocomplete="off">
+    <form id="box" autocomplete="off">
       <ul id="images" aria-label="Images"></ul>
-      <textarea id="text" rows="1" aria-label="New task for {{.Title}}" aria-keyshortcuts="Control+N"
+      <textarea id="text" rows="1" readonly aria-label="New task for {{.Title}}" aria-keyshortcuts="Control+N"
         placeholder="New task in {{.Title}}: what should be done?"></textarea>
-      <button type="submit" id="send" disabled title="Send (Enter)"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg>Send</button>
+      <button type="button" id="new-task" title="New task (Control+N)" hidden>+ New task <kbd>^N</kbd></button>
+      <button type="button" id="change" title="Change the text instead of sending it again" hidden>Change it</button>
+      <button type="submit" id="send" disabled title="Send (Enter)"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg><span>Send</span></button>
       <p id="note" role="status"></p>
     </form>
   </section>
 </main>
+<dialog id="dialog"></dialog>
 <noscript><p class="closed">This page needs JavaScript.</p></noscript>
 </body>
 </html>

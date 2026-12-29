@@ -127,6 +127,18 @@ func (s *Store) MarkRead(ctx context.Context, taskID, finishedAt int64) error {
 	})
 }
 
+// MarkChatRead records that the user has seen Chat up to a message. An earlier one than before changes nothing.
+func (s *Store) MarkChatRead(ctx context.Context, messageID int64) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if _, err := getMessage(ctx, tx, messageID); err != nil {
+			return err
+		}
+		_, err := change(ctx, tx, "mark Chat as read",
+			`UPDATE meta SET value = ?1 WHERE key = ?2 AND CAST(value AS INTEGER) < ?1`, messageID, metaChatRead)
+		return err
+	})
+}
+
 // RestartTask gives a closed task without a live run back to the queue of new work. It returns
 // ErrRunExists if its session still runs: the agent there can get a text.
 func (s *Store) RestartTask(ctx context.Context, taskID int64, seen Seen) error {

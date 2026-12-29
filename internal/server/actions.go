@@ -201,13 +201,14 @@ func (s *Server) setAutopilot(r *http.Request, taskID int64, in autopilotIn) err
 
 func (s *Server) draft(r *http.Request) (any, error) {
 	var in struct {
-		Text string `json:"text"`
+		Text     string `json:"text"`
+		Question int64  `json:"question"` // open when the user began the text, 0 for none
 	}
 	id, err := decodeFor(r, &in)
 	if err != nil {
 		return nil, err
 	}
-	return nil, s.Store.SetDraft(r.Context(), id, in.Text)
+	return nil, s.Store.SetDraft(r.Context(), id, in.Text, in.Question)
 }
 
 func (s *Server) markRead(r *http.Request) (any, error) {
@@ -219,6 +220,16 @@ func (s *Server) markRead(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return nil, s.wakeAfter(s.Store.MarkRead(r.Context(), id, in.FinishedAt))
+}
+
+func (s *Server) markChatRead(r *http.Request) (any, error) {
+	var in struct {
+		Message int64 `json:"message"` // the last one that the page showed
+	}
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	return nil, s.Store.MarkChatRead(r.Context(), in.Message)
 }
 
 func (s *Server) open(r *http.Request) (any, error) {

@@ -8,7 +8,7 @@ CREATE TABLE meta (
     value TEXT NOT NULL
 ) STRICT;
 
-INSERT INTO meta (key, value) VALUES ('autopilot', '0'), ('revision', '1');
+INSERT INTO meta (key, value) VALUES ('autopilot', '0'), ('chat_read', '0'), ('revision', '1');
 
 CREATE TABLE tasks (
     id           INTEGER PRIMARY KEY,
@@ -29,6 +29,7 @@ CREATE TABLE tasks (
     reported     INTEGER NOT NULL DEFAULT 0 CHECK (reported IN (0, 1)), -- the agent gave the result with "finish"
     unread       INTEGER NOT NULL DEFAULT 0 CHECK (unread IN (0, 1)),
     draft        TEXT    NOT NULL DEFAULT '',
+    draft_question INTEGER NOT NULL DEFAULT 0,          -- the question that was open when the user began the draft, 0 for none
     created_at   INTEGER NOT NULL,
     finished_at  INTEGER
 ) STRICT;

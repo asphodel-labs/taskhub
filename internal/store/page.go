@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 )
 
@@ -18,13 +19,17 @@ const (
 
 // Page is what the hub's page shows besides a conversation.
 type Page struct {
-	Now       int64 // when it was read; Waited of each task counts up to here
-	Autopilot bool  // of the whole hub
+	Now int64 // when it was read; Waited of each task counts up to here
+	// Until is the last moment at which all of Tasks and Journal belong to the last day, 0 if nothing in them can
+	// get too old. Later the page is another one, although no revision says so.
+	Until     int64
+	Autopilot bool // of the whole hub
 	// Correction multiplies the estimates of the agents.
 	Correction float64
 	Tasks      []TaskCard
 	Journal    []Message // the oldest first
 	Chat       []Entry   // the oldest first
+	ChatRead   int64     // the last message in Chat that the user has seen
 }
 
 // TaskCard is a task with what the page shows about it.
@@ -64,6 +69,7 @@ type Entry struct {
 	MayResend  bool
 	MayArrive  bool   // "It arrived" is possible
 	MayDiscard bool   // Discard is possible
+	Discarded  bool   // the user gave it up, and nobody knows whether it was read
 	Source     string // the user's whole message, if this is only a part of it
 	// The rest is only for a message of the user to the router.
 	Actions  []Action
@@ -88,6 +94,13 @@ func (s *Store) Page(ctx context.Context, all bool) (p Page, revision int64, err
 			return err
 		}
 		p.Autopilot = autopilot == "1"
+		read, err := getMeta(ctx, tx, metaChatRead)
+		if err != nil {
+			return err
+		}
+		if p.ChatRead, err = strconv.ParseInt(read, 10, 64); err != nil {
+			return fmt.Errorf("read %s: %w", metaChatRead, err)
+		}
 		if p.Correction, err = correction(ctx, tx); err != nil {
 			return err
 		}
@@ -102,6 +115,9 @@ func (s *Store) Page(ctx context.Context, all bool) (p Page, revision int64, err
 				return err
 			}
 			p.Tasks = append(p.Tasks, card)
+			if (card.State == TaskDone || card.State == TaskMoved) && !card.NeedsUser() {
+				p.lastsFor(card.FinishedAt)
+			}
 		}
 		journal, err := queryInts(ctx, tx, `SELECT id FROM messages WHERE task_id IS NOT NULL AND created_at >= ?
 			AND (recipient = 'user' AND kind <> 'text' OR kind = 'answer') ORDER BY id DESC LIMIT ?`, since, maxJournal)
@@ -114,6 +130,7 @@ func (s *Store) Page(ctx context.Context, all bool) (p Page, revision int64, err
 				return err
 			}
 			p.Journal = append(p.Journal, m)
+			p.lastsFor(m.CreatedAt)
 		}
 		// older texts stay as long as the user can do something about them; a notice of the hub to the router
 		// is shown only if it holds up the texts behind it
@@ -126,6 +143,15 @@ func (s *Store) Page(ctx context.Context, all bool) (p Page, revision int64, err
 		return err
 	})
 	return p, revision, err
+}
+
+// lastsFor lowers Until to the time at which an entry from the given time gets too old. An older one is only in a
+// page with all tasks, and stays there.
+func (p *Page) lastsFor(at int64) {
+	until := at + recent.Milliseconds()
+	if until >= p.Now && (p.Until == 0 || until < p.Until) {
+		p.Until = until
+	}
 }
 
 // Conversation returns a task with all its messages, the oldest first. A prompt from the terminal is left
@@ -229,6 +255,7 @@ func entryOf(ctx context.Context, tx *sql.Tx, id int64) (e Entry, err error) {
 	if e.Delivery, err = lastDelivery(ctx, tx, id); err != nil {
 		return e, err
 	}
+	e.Discarded = e.State == MessageUnsent && e.Reason == reasonDiscarded
 	if e.State == MessageUncertain {
 		reason, err := stale(ctx, tx, e.Message)
 		if err != nil {

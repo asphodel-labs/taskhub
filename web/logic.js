@@ -16,9 +16,9 @@ const closed = (task) => task.state === 'done' || task.state === 'moved';
 /** Says whether a task belongs to the list of finished ones. One that needs the user stays with the open ones. */
 export const isDone = (task) => closed(task) && !task.needs_you;
 
-/** Turns markdown into one line of text. */
+/** Turns markdown into one line of text, without code blocks and tables. */
 export function plain(text) {
-  return text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|`/g, '').replace(/^\s*#+\s+/gm, '').replace(/^\s*[-*]\s+/gm, '· ').replace(/\s+/g, ' ').trim();
+  return text.replace(/```[^]*?```/g, ' ').replace(/^\s*\|.*$/gm, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|`/g, '').replace(/^\s*#+\s+/gm, '').replace(/^\s*[-*]\s+/gm, '· ').replace(/\s+/g, ' ').trim();
 }
 
 /** Returns what a row says about a task. key is the filter that finds it, mark the name of an icon. */
@@ -73,7 +73,7 @@ function step(task) {
   return `Step ${task.steps_done + 1} of ${count} · ${task.steps[task.steps_done]}`;
 }
 
-const resultLabel = (kind) => ({ good: 'Completed', bad: 'Failed', answer: 'Answered' })[kind] ?? 'Result';
+export const resultLabel = (kind) => ({ good: 'Completed', bad: 'Failed', answer: 'Answered' })[kind] ?? 'Result';
 
 /** Returns the buttons above the list: one for each state that a task has, and the chosen one also without a task. */
 export function filters(tasks, now, chosen) {
@@ -204,4 +204,520 @@ export function summary(state, now) {
     [lost, 'without a session'], [state.tasks.filter((task) => task.state === 'done' && task.finished_at >= now - day).length, 'finished'],
   ];
   return parts.filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}`).join(' · ') || 'Nothing has happened yet';
+}
+
+// --- one task ---
+
+/** Returns the question that the user's own words answer, or null. A permission request has only its options. */
+export const openQuestion = (task) => task.questions.find(({ source }) => source !== 'permission') ?? null;
+
+/** Returns one option of a question as the card shows it. scope says how far "don't ask again" goes. */
+export function option(question, index) {
+  const text = question.options[index];
+  const recommended = index === question.recommended;
+  if (recommended) {
+    return { text: text.replace(/\s*\(Recommended\)$/, ''), recommended, scope: '' };
+  }
+  const [, what, where] = question.source === 'permission' ? /^(.*) \((this session|this repository)\)$/s.exec(text) ?? [] : [];
+  return what ? { text: what, recommended, scope: where === 'this session' ? 'until this session ends' : 'saved for this repository' } : { text, recommended, scope: '' };
+}
+
+/** Splits a permission request into its first line and what Claude wants to do, or returns null for a text in
+ * markdown. Markdown would change characters of a command. */
+export function request(text) {
+  if (!text.startsWith('Claude wants to ')) {
+    return null;
+  }
+  const end = text.indexOf('\n');
+  return end < 0 ? { head: text, detail: '' } : { head: text.slice(0, end), detail: text.slice(end + 1) };
+}
+
+/** Returns what a key does in the options of a question: {at} moves to an option, {pick} picks it, {send} sends the
+ * picked answer. null means that the key is not for the options. */
+export function optionKey({ key, repeat }, { at, picked, count }) {
+  switch (key) {
+    case 'ArrowDown': case 'ArrowRight':
+      return { at: (at + 1) % count };
+    case 'ArrowUp': case 'ArrowLeft':
+      return { at: (at + count - 1) % count };
+    case ' ':
+      return { pick: at };
+    case 'Enter': // a key that is held down must not pick and send
+      return repeat ? {} : at === picked ? { send: true } : { pick: at };
+  }
+  return null;
+}
+
+/** Returns the position of the option that ⌥1 to ⌥9 names, or -1. The typed character depends on the keyboard. */
+export function optionDigit({ code, altKey, ctrlKey, metaKey, shiftKey }) {
+  const digit = altKey && !ctrlKey && !metaKey && !shiftKey ? /^Digit([1-9])$/.exec(code) : null;
+  return digit ? Number(digit[1]) - 1 : -1;
+}
+
+/** Returns the question whose options ⌥1 to ⌥9 pick, or null: the only open one, or the one whose card has the focus.
+ * focused is its number, or 0. If there are several, the user may look at another one than the page would choose. */
+export const keyTarget = (questions, focused) => (questions.length === 1 ? questions[0] : questions.find(({ id }) => id === focused) ?? null);
+
+/** Returns what ⌥1 to ⌥9 picks: {id, index} of the question and its option, or null. */
+export function keyPick(event, questions, focused) {
+  const index = optionDigit(event);
+  const target = keyTarget(questions, focused);
+  return target && index >= 0 && index < target.options.length ? { id: target.id, index } : null;
+}
+
+/** Says whether the user must take a question over before going on with it: autopilot could answer it now or later,
+ * also if it does not count down yet. */
+export const mustHold = ({ source, recommended, held }) => source === 'need' && recommended !== null && !held;
+
+/** Returns the question that a text is for: the one that was open when it was begun, 0 for none. began is what is
+ * known about it so far. An empty text is for nothing yet. */
+export const aim = (text, began, open) => (text.trim() === '' ? undefined : began ?? open);
+
+/** Warns before a text goes to another question than the one it was written for. Numbers are questions, 0 is none. */
+export function moved(from, to) {
+  if (from === to) {
+    return '';
+  }
+  if (to === 0) {
+    return 'The question is no longer open. Send again to give your text to the agent as a new message.';
+  }
+  return from === 0 ? 'The agent asks something now. Send again if your text answers it.'
+    : 'The agent asks something else now. Read it, change your text if needed, and send again.';
+}
+
+/** Says what a failed click or text means and what to do. An error without a status is one without an answer; for a
+ * text see unsure. */
+export function refusal({ status, message, noRoom }, isText) {
+  const reason = message.charAt(0).toUpperCase() + message.slice(1);
+  if (noRoom) {
+    return `${reason}, so it was not sent. Your text is still here. Decide first about other texts that may have arrived, or make this one shorter.`;
+  }
+  if (!status) {
+    return `No answer from the hub (${message}). Look at the task before you try again: the click may have counted.`;
+  }
+  const rest = isText ? 'Your text is still here.' : 'Nothing was changed.';
+  if (status === 409) {
+    return `${reason}. ${rest} The page shows the new state now.`;
+  }
+  if (status === 400) {
+    return `${reason}. ${rest}${isText ? ' Change it and send it again.' : ''}`;
+  }
+  return isText ? `${reason}. ${rest}` : `${reason}.`;
+}
+
+/** Says that a text may have arrived, and what to do. why is empty after a reload of the page. */
+export const unsure = (why) => `The hub did not confirm this text${why ? ` (${why})` : ''}, so it may have arrived. “Send again” repeats exactly this text, and the hub takes it only once.`;
+
+/** Returns the entries of a conversation. The card of an open question stands for its entry, and a finished step
+ * gets its place in the plan. */
+export function conversation(messages, task) {
+  const open = new Set(task.questions.map(({ id }) => id));
+  const used = new Map();
+  return messages.filter((entry) => !(isAsked(entry) && open.has(entry.question))).map((entry) => {
+    if (entry.kind !== 'step') {
+      return entry;
+    }
+    const at = task.steps.indexOf(entry.text, used.get(entry.text) ?? 0); // two steps can have the same text
+    if (at >= 0) {
+      used.set(entry.text, at + 1);
+    }
+    return { ...entry, count: at < 0 ? '' : `${at + 1} of ${task.steps.length}` };
+  });
+}
+
+/** Puts the notes with which the hub tells an agent about other tasks together, if nothing else is between them: the
+ * first one gets all of them as notes. One that waits for a decision of the user stays an entry of its own. */
+export function foldNotes(entries) {
+  const list = [];
+  for (const entry of entries) {
+    const isNote = entry.kind === 'note' && entry.author === 'system' && entry.recipient === 'task' && entry.state !== 'uncertain';
+    if (isNote && list.at(-1)?.notes) {
+      list.at(-1).notes.push(entry);
+    } else {
+      list.push(isNote ? { ...entry, notes: [entry] } : entry);
+    }
+  }
+  return list;
+}
+
+/** Returns the line that stands for such notes. */
+export function notesLine(notes) {
+  const waiting = notes.filter(({ state }) => state === 'queued').length;
+  const read = waiting === 0 ? '' : waiting === notes.length ? ' (not read yet)' : ` (${waiting} not read yet)`;
+  return `The hub told the agent that ${notes.length === 1 ? 'another task has' : `${notes.length} other tasks have`} started${read}`;
+}
+
+/** Says whether an entry is a question to the user. The router's question to an agent is none. */
+export const isAsked = (entry) => entry.kind === 'question' && entry.recipient === 'user';
+
+/** Splits "implementing: phrase" of an entry about a stage. */
+export function stageOf(text) {
+  const [, name, phrase] = /^(\w+)(?:: (.*))?$/s.exec(text) ?? [];
+  return { name, label: stages[name] ?? 'Working', phrase: phrase ?? '' };
+}
+
+/** Returns the line below the title of a task. queued is how many texts of the user wait for its next session. */
+export function headline(task, queued) {
+  switch (task.state) {
+    case 'lost': {
+      const wait = queued === 0 ? 'Start again, or write below what to do next.'
+        : `${queued === 1 ? 'A text of yours waits' : `${queued} texts of yours wait`}: Start again opens a new session that gets ${queued === 1 ? 'it' : 'them'}.`;
+      return `The session ended before a result. ${wait}`;
+    }
+    case 'moved':
+      return 'Another session has taken over this work.';
+    case 'done':
+      return `${resultLabel(task.result_kind)}. Write below to continue under the same number.`;
+    case 'new': case 'opening':
+      return 'A session with an agent opens.';
+  }
+  return step(task) || 'The agent works.';
+}
+
+/** Returns which buttons a task has. ask is the question before Close, '' if nothing can be lost. */
+export function buttons(task) {
+  const { state, turn, session } = task.run;
+  const busy = state === 'active' && turn === 'busy';
+  let ask = '';
+  if (task.state === 'running') {
+    ask = `${busy ? 'The agent is at work.' : 'The task has no result yet.'} Closing the session ends its work, and the task becomes “${labels.lost}”. The conversation stays, and Start again opens a new session.`;
+  } else if (busy) {
+    ask = 'The agent is at work again. Closing the session ends this work.';
+  }
+  return { open: session, stop: busy, restart: task.state === 'lost' && state === 'ended', close: session && state !== 'starting', ask };
+}
+
+/** Says when the agent has last told something, or 0. */
+export const reportedAt = (messages) => messages.findLast(({ author, recipient }) => author === 'agent' && recipient === 'user')?.at ?? 0;
+
+// --- marks of a text ---
+
+/** Returns what the page says about the way of a text, or null. held is from heldUp. do of a button is the action in
+ * app.js, help says in plain words what it does. */
+export function mark(entry, held) {
+  const router = entry.recipient === 'router';
+  const reader = router ? 'the router' : 'the agent';
+  const buttons = [];
+  switch (entry.state) {
+    case 'queued':
+      if (entry.author === 'system') {
+        return null; // a note about another task, which holds up nothing
+      }
+      return { tone: 'wait', title: 'Waits', text: held || entry.reason || `It goes to ${reader} as soon as possible.`, buttons, session: true };
+    case 'sending':
+      return { tone: 'wait', title: 'Is being sent', text: '', buttons, session: false };
+    case 'unsent':
+      if (entry.author === 'user') {
+        buttons.push({ do: 'restore', label: 'Put it into the box',
+          help: entry.discarded ? `If ${reader} did read it and you send it again, ${reader} gets it twice.` : 'You can change it there and send it as a new text.' });
+      }
+      return { tone: 'bad', title: entry.discarded ? 'Discarded · delivery unknown' : 'Not sent', text: entry.reason, buttons, session: false };
+    case 'uncertain':
+      if (entry.may_resend) {
+        buttons.push({ do: 'resend', label: 'Resend', help: `Sends the same text once more. If it did arrive, ${reader} gets it twice.` });
+      }
+      if (entry.may_arrive) {
+        buttons.push({ do: 'arrived', label: 'It arrived', help: 'Marks it as read. Nothing is sent.' });
+      }
+      if (entry.may_discard) {
+        buttons.push({ do: 'discard', label: 'Discard', help: `Gives it up, so that later texts can go. It may no longer be sent, because what it was meant for is over.` });
+      }
+      if (entry.resending) {
+        return { tone: 'wait', title: 'Waits to be sent again', text: entry.reason || 'It goes as soon as possible.', buttons, session: true };
+      }
+      return { tone: 'bad', title: 'May not have been read', buttons, session: true,
+        text: `It was sent, but nothing shows that ${reader} got it. ${router ? 'Later messages wait' : 'Nothing else goes to this agent'} until you decide.` };
+  }
+  return router && entry.author === 'user' && entry.state === 'delivered' ? routed(entry) : null;
+}
+
+/** Returns why texts cannot go now that would go otherwise, by the number of the text. lost says that the agent of their
+ * task has ended. */
+export function heldUp(entries, lost = false) {
+  const stopped = new Set(entries.filter((entry) => entry.state === 'uncertain' && !entry.resending).map(({ recipient }) => recipient));
+  const why = lost ? 'The agent has ended. Start again opens a new session, and this text goes there.' : 'It goes after you decide about the text that may not have been read.';
+  return new Map(entries.filter((entry) => entry.state === 'queued' && (lost || stopped.has(entry.recipient))).map(({ id }) => [id, why]));
+}
+
+function routed(entry) {
+  const dismiss = (help) => ({ do: 'dismiss', label: 'Dismiss', help });
+  if (entry.unfinished) {
+    return { tone: 'bad', title: 'The router did not finish this', session: false,
+      text: entry.actions.length > 0 ? 'Already done:' : 'It has done nothing for it.',
+      buttons: [{ do: 'again', label: 'Send again', help: 'The router gets the message once more, with the list of what is already done.' },
+        dismiss('Removes this mark. Nothing else happens.')] };
+  }
+  if (entry.waits_for.length > 0) {
+    return { tone: 'wait', title: `Waiting for a reply from ${entry.waits_for.map((id) => `task ${id}`).join(' and ')}`, session: false,
+      text: '', buttons: [dismiss('Removes this mark. The reply can still come.')] };
+  }
+  return entry.handled === '' ? { tone: 'wait', title: 'The router works on it', text: '', buttons: [], session: false } : null;
+}
+
+/** Says what the router did for a message, and for which task. */
+export function did({ action, target, result, lost }) {
+  const task = Number(result?.task ?? target) || 0;
+  switch (action) {
+    case 'start':
+      return { text: 'Started', task };
+    case 'forward':
+      return { text: 'Passed on to', task };
+    case 'offer':
+      return { text: lost ? 'Offered (this is over) under' : 'Offered for your click under', task };
+    case 'ask':
+      return { text: 'Asked', task };
+  }
+  return { text: 'Answered', task: 0 };
+}
+
+/** Counts what is new in Chat and what needs a decision of the user there. */
+export function chatCount(state) {
+  const fresh = state.chat.filter((entry) => entry.recipient === 'user' && entry.id > state.chat_read).length;
+  const stuck = state.chat.filter((entry) => entry.unfinished || entry.may_resend || entry.may_discard).length;
+  return { fresh, stuck };
+}
+
+// --- Done ---
+
+/** Returns the web links in a markdown text, each one once. */
+export function links(text) {
+  const found = new Map();
+  for (const [, label, target, bare] of text.matchAll(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>)\]]*[^\s<>)\].,;:!?'"`*])/g)) {
+    const url = target ?? bare;
+    if (!found.has(url)) {
+      found.set(url, label ? plain(label) : shorten(url));
+    }
+  }
+  return [...found].map(([url, label]) => ({ url, label }));
+}
+
+function shorten(url) {
+  const [, number] = /\/(?:pull|issues|merge_requests)\/(\d+)/.exec(url) ?? [];
+  const [, commit] = /\/commit\/([0-9a-f]{7})/.exec(url) ?? [];
+  return number ? `#${number}` : commit ?? url.replace(/^https?:\/\/(www\.)?/, '').replace(/^(.{27}).{3,}$/, '$1…');
+}
+
+/** Returns finished tasks, the last one first. */
+export const byEnd = (tasks) => [...tasks].sort((a, b) => b.finished_at - a.finished_at || b.id - a.id);
+
+/** Sums up finished tasks: a line with numbers, and the results by project, the oldest first. */
+export function outcome(tasks) {
+  const found = groups(tasks).map(({ project, tasks: list }) => ({ project,
+    results: byEnd(list).reverse().map((task) => ({ task, bad: task.result_kind === 'bad', text: plain(task.result) || status(task, 0).text, links: links(task.result) })) }));
+  const failed = tasks.filter((task) => task.result_kind === 'bad').length;
+  const good = tasks.filter((task) => task.state === 'done').length - failed;
+  const elsewhere = tasks.length - good - failed;
+  const parts = [[good, 'completed'], [failed, 'failed'], [elsewhere, 'moved']].filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}`);
+  return { projects: found, line: parts.length > 0 ? `${parts.join(', ')} in ${found.length} ${found.length === 1 ? 'project' : 'projects'}` : '' };
+}
+
+/** Says whether a task was finished within the last day. */
+export const isRecent = (task, now) => task.finished_at >= now - day;
+
+// --- texts on their way ---
+
+/** Keeps one item for each task, also when the page is loaded again. Tasks are numbers, 0 is the router. */
+function shelf(storage, name) {
+  const items = new Map(Object.entries(JSON.parse(storage.getItem(name) ?? '{}')).map(([task, item]) => [Number(task), item]));
+  const store = () => (items.size > 0 ? storage.setItem(name, JSON.stringify(Object.fromEntries(items))) : storage.removeItem(name));
+  const forget = (task) => {
+    if (items.delete(task)) {
+      store();
+    }
+  };
+  return {
+    get: (task) => items.get(task) ?? null,
+    all: () => [...items.values()],
+    forget,
+    /** Fails if storage is full, and then has no item for the task: what is here is also in storage. */
+    set(task, item) {
+      items.set(task, item);
+      try {
+        store();
+      } catch (error) {
+        forget(task);
+        throw error;
+      }
+    },
+  };
+}
+
+/** Sends texts and keeps each one, with its key, until the hub says what has become of it. The hub takes a key only
+ * once, so a text without an answer is sent again exactly as it was. storage keeps them when the page is loaded again,
+ * post sends one to the hub. */
+export function outbox(storage, name, post) {
+  const open = shelf(storage, name);
+  const { forget } = open;
+  return {
+    /** Returns the text for a task that is on its way or may have arrived: {key, task, text, images}, or null. */
+    pending: open.get,
+    all: open.all,
+    forget,
+    /** Sends a text, or once more the one that may have arrived. */
+    async send(task, text, images) {
+      if (!open.get(task)) {
+        try {
+          open.set(task, { key: crypto.randomUUID(), task, text, images });
+        } catch { // without its key the text could arrive twice after a reload
+          throw Object.assign(new Error('the browser has no room to keep this text until the hub confirms it'), { noRoom: true });
+        }
+      }
+      try {
+        await post(open.get(task));
+      } catch (error) {
+        if (error.status >= 400 && error.status < 500) { // only this proves that the hub has not taken it
+          forget(task);
+        }
+        throw error;
+      }
+      forget(task);
+    },
+  };
+}
+
+/** Returns the texts that the user still has when the page closes: those that were not sent, and those that may have
+ * arrived. pending are the texts of the outbox. */
+export function leftover(boxes, pending) {
+  const sent = new Set(pending.map(({ task }) => task));
+  const rest = boxes.filter(({ id, text }) => !sent.has(id) && text.trim() !== '');
+  const texts = (busy) => rest.filter((box) => box.busy === busy).map(({ text }) => text);
+  return { unsent: texts(false), unsure: [...pending.map(({ text }) => text), ...texts(true)] };
+}
+
+// --- drafts ---
+
+/** Keeps what the user has typed and not sent: {task, text, question}, where question is the one that aim returns.
+ * storage has a draft until the hub has saved it, so neither a hub that does not answer nor a reload loses it. save
+ * gives one to the hub, see saver. The draft for the router (0) stays in storage. */
+export function drafts(storage, name, save, wait) {
+  const copies = shelf(storage, name);
+  const savers = new Map();
+  const saverOf = (task) => {
+    if (!savers.has(task)) {
+      savers.set(task, saver(async (draft) => {
+        const saved = await save(draft);
+        if (saved && copies.get(task) === draft) {
+          copies.forget(task);
+        }
+        return saved;
+      }, wait));
+    }
+    return savers.get(task);
+  };
+  for (const copy of copies.all()) {
+    if (copy.task !== 0) {
+      saverOf(copy.task).set(copy);
+    }
+  }
+  return {
+    /** Returns the draft of a task that the hub may not have, or null. */
+    get: copies.get,
+    all: copies.all,
+    keep(task, text, question) {
+      const draft = { task, text, question };
+      try {
+        copies.set(task, draft);
+      } catch {
+        // no room: the hub gets it all the same
+      }
+      if (task !== 0) {
+        saverOf(task).set(draft);
+      }
+    },
+    /** Saves the draft of a task now, and returns when the hub has it or has failed. */
+    flush: (task) => savers.get(task)?.flush() ?? null,
+    /** Saves everything at once, for a page that may go away. */
+    leave: () => savers.forEach((one) => one.leave()),
+    /** Forgets the draft of a task, because its text was sent. */
+    forget(task) {
+      savers.get(task)?.drop();
+      copies.forget(task);
+    },
+  };
+}
+
+/** Saves the last of several values, one request after another, so that an older one never comes after a newer one.
+ * save returns whether it did it. If not, the value waits for the next flush. */
+export function saver(save, wait = 400) {
+  let next = null; // not saved yet
+  let current = null; // on its way
+  let early = null; // sent by leave while an older one was on its way: {value, done}
+  let running = null;
+  let timer = 0;
+  const run = async () => {
+    while (next !== null) {
+      if (early) {
+        await early.done;
+        early = null;
+        continue;
+      }
+      current = next;
+      const saved = await save(current);
+      const isLast = next === current;
+      current = null;
+      if (isLast && !saved) {
+        break;
+      }
+      if (isLast) {
+        next = null;
+      }
+    }
+    running = null;
+  };
+  const flush = () => {
+    clearTimeout(timer);
+    if (next !== null) {
+      running ??= run();
+    }
+    return running;
+  };
+  return {
+    set(value) {
+      next = value;
+      clearTimeout(timer);
+      timer = setTimeout(flush, wait);
+    },
+    /** Saves now what waits. */
+    flush,
+    /** Saves now what waits, also while an older request is on its way: the page may not live to see its end. If it
+     * does, the value is saved once more in its turn. */
+    leave() {
+      if (running && next !== null && next !== current && next !== early?.value) {
+        early = { value: next, done: save(next) };
+      }
+      flush();
+    },
+    /** Drops what waits. */
+    drop() {
+      clearTimeout(timer);
+      next = null;
+    },
+  };
+}
+
+// --- what was read ---
+
+/** Tells the hub up to where the user has read something, each number once. One that fails may be sent again. post
+ * gets the name of the thing and the number. */
+export function receipts(post) {
+  const done = new Map();
+  const busy = new Map();
+  return {
+    /** Returns false if the hub knows it already, or is being told. */
+    async send(name, upTo) {
+      if (Math.max(done.get(name) ?? 0, busy.get(name) ?? 0) >= upTo) {
+        return false;
+      }
+      busy.set(name, upTo);
+      try {
+        await post(name, upTo);
+        done.set(name, Math.max(done.get(name) ?? 0, upTo));
+      } finally {
+        if (busy.get(name) === upTo) {
+          busy.delete(name);
+        }
+      }
+      return true;
+    },
+  };
 }

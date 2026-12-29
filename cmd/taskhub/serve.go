@@ -2,13 +2,13 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -36,7 +36,7 @@ func runServe(inv invocation) int {
 	defer stop()
 	run := func() error { return serve(ctx, inv.hub, execx.Exec{}, server.Listen, report) }
 	if inv.flags["demo"] {
-		run = func() error { return serveDemo(ctx, inv.stdout, report) }
+		run = func() error { return serveDemo(ctx, inv.stdout, server.Listen, report) }
 	}
 	if err := run(); err != nil {
 		report(err)
@@ -105,14 +105,15 @@ func serve(ctx context.Context, hubName string, runner execx.Runner, listen func
 }
 
 // serveDemo shows the page with sample data until the context ends. It reads no config, starts no other
-// program and writes only to a temporary folder.
-func serveDemo(ctx context.Context, stdout io.Writer, report func(error)) (err error) {
+// program and writes only to a temporary folder. Its name has characters that no hub in a config can have, and is
+// new each time: a page that stays open must not work with another hub or demo that gets its port later.
+func serveDemo(ctx context.Context, stdout io.Writer, listen func(port int) (net.Listener, error), report func(error)) (err error) {
 	dir, err := os.MkdirTemp("", "taskhub-demo-")
 	if err != nil {
 		return fmt.Errorf("create a folder for the demo: %w", err)
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
-	hub := config.Hub{Name: "demo", Title: "Demo", Root: filepath.Join(dir, "projects")}
+	hub := config.Hub{Name: "demo." + rand.Text(), Title: "Demo", Root: "/projects"} // nothing is read there
 	db, err := store.Open(ctx, dir, hub.Name)
 	if err != nil {
 		return err
@@ -124,7 +125,7 @@ func serveDemo(ctx context.Context, stdout io.Writer, report func(error)) (err e
 	if err := demo.Fill(ctx, db, dir, hub.Root); err != nil {
 		return err
 	}
-	listener, err := server.Listen(0)
+	listener, err := listen(0)
 	if err != nil {
 		return err
 	}

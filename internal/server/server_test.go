@@ -257,8 +257,8 @@ func TestPageAndHeaders(t *testing.T) {
 	if !strings.Contains(policy, "default-src 'none'; script-src 'self';") || strings.Contains(policy, "unsafe") {
 		t.Errorf("policy = %q", policy)
 	}
-	for path, kind := range map[string]string{"/style.css": "text/css", "/app.js": "text/javascript", "/logic.js": "text/javascript", "/icon.svg": "image/svg+xml"} {
-		if !strings.Contains(got.body, path) && path != "/logic.js" {
+	for path, kind := range map[string]string{"/style.css": "text/css", "/app.js": "text/javascript", "/dom.js": "text/javascript", "/logic.js": "text/javascript", "/view.js": "text/javascript", "/icon.svg": "image/svg+xml"} {
+		if imported := kind == "text/javascript" && path != "/app.js"; !imported && !strings.Contains(got.body, path) {
 			t.Errorf("the page does not load %s", path)
 		}
 		if file := h.do("GET", path, "", header(hubHeader, "")); file.code != http.StatusOK || !strings.HasPrefix(file.header.Get("Content-Type"), kind) || file.header.Get(hubHeader) != "work" {
@@ -353,7 +353,7 @@ func TestStateWithETag(t *testing.T) {
 		if got := h.do("GET", path, "", header("If-None-Match", tag), header(hubHeader, "personal")); got.code != 421 {
 			t.Errorf("%s for another hub = %d, want 421", path, got.code)
 		}
-		h.must(h.store.SetDraft(t.Context(), id, path))
+		h.must(h.store.SetDraft(t.Context(), id, path, 0))
 		h.start(h.server.Options)
 		if got := h.do("GET", path, "", header("If-None-Match", tag)); got.code != 200 || got.header.Get("ETag") == tag {
 			t.Errorf("%s after a change and a restart = %d, ETag %q", path, got.code, got.header.Get("ETag"))
@@ -363,6 +363,29 @@ func TestStateWithETag(t *testing.T) {
 		if got := h.do("GET", path, ""); got.code != 404 {
 			t.Errorf("%s = %d, want 404", path, got.code)
 		}
+	}
+}
+
+// TestStateGetsOld: a task leaves the list a day after its end, although nothing changes in the database.
+func TestStateGetsOld(t *testing.T) {
+	h := newHub(t, "work")
+	c := h.active(h.newTask())
+	h.must(h.store.Finish(t.Context(), c, "ok", store.ResultGood))
+	tag := h.do("GET", "/api/state", "").header.Get("ETag")
+	var revision, until int64
+	if _, err := fmt.Sscanf(tag, `"%d-%d"`, &revision, &until); err != nil {
+		t.Fatalf("ETag = %s, %v", tag, err)
+	}
+	if left := time.Until(time.UnixMilli(until)); left < 23*time.Hour || left > 24*time.Hour {
+		t.Errorf("the state holds for %v, want a day", left)
+	}
+	for want, end := range map[int]time.Time{304: time.Now().Add(time.Minute), 200: time.Now().Add(-time.Millisecond)} {
+		if got := h.do("GET", "/api/state", "", header("If-None-Match", etag(revision, end.UnixMilli()))); got.code != want {
+			t.Errorf("state that holds until %v = %d, want %d", end, got.code, want)
+		}
+	}
+	if got := h.do("GET", "/api/state", "", header("If-None-Match", etag(revision-1, until))); got.code != 200 {
+		t.Errorf("state of an older revision = %d, want 200", got.code)
 	}
 }
 
@@ -415,7 +438,7 @@ func TestAgentTextIsSafe(t *testing.T) {
 func TestSend(t *testing.T) {
 	h := newHub(t, "work")
 	id := h.newTask()
-	h.must(h.store.SetDraft(t.Context(), id, "draft"))
+	h.must(h.store.SetDraft(t.Context(), id, "a\r\n\tb \n", 0))
 	var first, again struct{ ID int64 }
 	h.must(json.Unmarshal([]byte(h.post(200, "/api/send", `{"key":"a","task":%d,"text":"a\r\n\tb \n"}`, id).body), &first))
 	h.must(json.Unmarshal([]byte(h.post(200, "/api/send", `{"key":"a","task":%d,"text":"a\r\n\tb \n"}`, id).body), &again))
@@ -452,7 +475,7 @@ func TestAnswer(t *testing.T) {
 	h := newHub(t, "work")
 	c := h.active(h.newTask())
 	old := h.need(c)
-	h.must(h.store.SetDraft(t.Context(), 1, "my words"))
+	h.must(h.store.SetDraft(t.Context(), 1, "my words", old))
 	current := h.need(c, "yes (Recommended)", "no")
 
 	path := fmt.Sprintf("/api/questions/%d/answer", old)
@@ -464,8 +487,8 @@ func TestAnswer(t *testing.T) {
 	if refused.Question == nil || refused.Question.ID != current || refused.Error == "" {
 		t.Errorf("answer = %+v, want question %d", refused, current)
 	}
-	if got := h.task(1); got.Task.Draft != "my words" || got.Task.WaitingText != 0 {
-		t.Errorf("task = %+v, want the draft and no text", got.Task)
+	if got := h.task(1); got.Task.Draft != "my words" || got.Task.DraftFor != old || got.Task.WaitingText != 0 {
+		t.Errorf("task = %+v, want the draft for question %d and no text", got.Task, old)
 	}
 	path = fmt.Sprintf("/api/questions/%d/answer", current)
 	h.post(400, path, `{"text":"!ls"}`)
@@ -611,12 +634,38 @@ func TestSendAgainAndDismiss(t *testing.T) {
 	}
 }
 
+// TestTwoPages: what one page sends must not delete a draft that another one saved in the meantime.
+func TestTwoPages(t *testing.T) {
+	h := newHub(t, "work")
+	c := h.active(h.newTask())
+	save := func(text string) { h.post(204, "/api/tasks/1/draft", `{"text":%q,"question":0}`, text) }
+	draft := func(want string) {
+		t.Helper()
+		if got := h.task(1).Task.Draft; got != want {
+			t.Errorf("draft = %q, want %q", got, want)
+		}
+	}
+	save("from A")
+	save("from B")
+	h.post(200, "/api/send", `{"key":"a","task":1,"text":"from A"}`)
+	draft("from B")
+	h.post(204, fmt.Sprintf("/api/questions/%d/answer", h.need(c, "yes")), `{"text":"from A"}`)
+	draft("from B")
+	h.post(204, fmt.Sprintf("/api/questions/%d/answer", h.need(c, "yes")), `{"text":"from B"}`)
+	draft("")
+	// the answer to the first request was lost, and the page was loaded again
+	h.post(200, "/api/send", `{"key":"b","task":1,"text":"again"}`)
+	save("again")
+	h.post(200, "/api/send", `{"key":"b","task":1,"text":"again"}`)
+	draft("")
+}
+
 func TestDraftAndRead(t *testing.T) {
 	h := newHub(t, "work")
 	c := h.active(h.newTask())
-	h.post(204, "/api/tasks/1/draft", `{"text":"!half"}`)
-	if got := h.task(1).Task.Draft; got != "!half" {
-		t.Errorf("draft = %q", got)
+	h.post(204, "/api/tasks/1/draft", `{"text":"!half","question":4}`)
+	if got := h.task(1).Task; got.Draft != "!half" || got.DraftFor != 4 {
+		t.Errorf("draft = %q for question %d", got.Draft, got.DraftFor)
 	}
 	h.post(404, "/api/tasks/99/draft", `{"text":"a"}`)
 	h.must(h.store.Finish(t.Context(), c, "42", store.ResultAnswer))
@@ -630,6 +679,26 @@ func TestDraftAndRead(t *testing.T) {
 		t.Error("the result is still unread")
 	}
 	h.post(404, "/api/tasks/99/read", `{"finished_at":1}`)
+}
+
+// TestChatRead: a late request of a page that showed less must not make answers unread again.
+func TestChatRead(t *testing.T) {
+	h := newHub(t, "work")
+	router := h.active(0)
+	for _, text := range []string{"one", "two"} {
+		_, err := h.store.Say(t.Context(), router, 0, text)
+		h.must(err)
+	}
+	chat := h.state().Chat
+	for _, tt := range []struct {
+		code     int
+		id, want int64
+	}{{204, chat[1].ID, chat[1].ID}, {204, chat[0].ID, chat[1].ID}, {404, 99, chat[1].ID}} {
+		h.post(tt.code, "/api/chat/read", `{"message":%d}`, tt.id)
+		if got := h.state().ChatRead; got != tt.want {
+			t.Errorf("read up to %d after a request for %d, want %d", got, tt.id, tt.want)
+		}
+	}
 }
 
 func TestOpen(t *testing.T) {
@@ -946,7 +1015,7 @@ func TestRoutesNeedHub(t *testing.T) {
 	paths := map[string]string{"/api/state": "GET", "/api/tasks/1": "GET", "/api/attachments": "POST"}
 	for _, p := range []string{"/api/send", "/api/autopilot", "/api/questions/1/answer", "/api/questions/1/hold", "/api/offers/1/send",
 		"/api/offers/1/dismiss", "/api/messages/1/resend", "/api/messages/1/arrived", "/api/messages/1/discard", "/api/messages/1/dismiss", "/api/tasks/1/stop",
-		"/api/tasks/1/restart", "/api/tasks/1/close", "/api/tasks/1/open", "/api/tasks/1/autopilot", "/api/tasks/1/draft", "/api/tasks/1/read"} {
+		"/api/tasks/1/restart", "/api/tasks/1/close", "/api/tasks/1/open", "/api/tasks/1/autopilot", "/api/tasks/1/draft", "/api/tasks/1/read", "/api/chat/read"} {
 		paths[p] = "POST"
 	}
 	for _, path := range slices.Sorted(maps.Keys(paths)) {

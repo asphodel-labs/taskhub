@@ -193,7 +193,7 @@ func (s *Store) Question(ctx context.Context, id int64) (Question, error) {
 // Answer stores the answer of the user or of autopilot. Only the first answer to an open question
 // counts. Offers made for the question expire. The answer to a permission request is only shown: its
 // hook reads it from the question.
-// Every other one waits as a message for the agent.
+// Every other one waits as a message for the agent. The user's answer clears the task's draft if that is this text.
 func (s *Store) Answer(ctx context.Context, questionID int64, by Author, text string) error {
 	return s.write(ctx, func(tx *sql.Tx) error { return answer(ctx, tx, questionID, by, text) })
 }
@@ -208,6 +208,11 @@ func answer(ctx context.Context, tx *sql.Tx, questionID int64, by Author, text s
 	}
 	if by == AuthorAutopilot && (q.Source != SourceNeed || q.Recommended == nil || q.Held) {
 		return fmt.Errorf("question %d: %w", questionID, ErrNotForAutopilot)
+	}
+	if by == AuthorUser {
+		if err := clearDraft(ctx, tx, q.TaskID, text); err != nil {
+			return err
+		}
 	}
 	m := Message{TaskID: q.TaskID, Recipient: ToTask, Author: by, Kind: KindAnswer, QuestionID: q.ID,
 		IdleOnly: true, State: MessageQueued}

@@ -23,6 +23,7 @@ type stateJSON struct {
 	Tasks      []taskJSON    `json:"tasks"`
 	Journal    []journalJSON `json:"journal"`
 	Chat       []entryJSON   `json:"chat"`
+	ChatRead   int64         `json:"chat_read"` // the last message in Chat that the user has seen
 }
 
 type countsJSON struct {
@@ -48,6 +49,7 @@ type taskJSON struct {
 	ResultKind  store.ResultKind `json:"result_kind"`
 	Unread      bool             `json:"unread"`
 	Draft       string           `json:"draft"`
+	DraftFor    int64            `json:"draft_question"` // open when the user began the draft, 0 for none
 	CreatedAt   int64            `json:"created_at"`
 	FinishedAt  int64            `json:"finished_at"`
 	ClosedAt    int64            `json:"closed_at"`      // also set for a lost task
@@ -119,7 +121,9 @@ type entryJSON struct {
 	MayResend  bool         `json:"may_resend"`  // Resend
 	MayArrive  bool         `json:"may_arrive"`  // "It arrived"
 	MayDiscard bool         `json:"may_discard"` // Discard
+	Discarded  bool         `json:"discarded"`   // unsent after Discard: it may have been read
 	Unfinished bool         `json:"unfinished"`  // Send again and Dismiss
+	Handled    string       `json:"handled"`     // empty while the router has not finished with it
 	WaitsFor   []int64      `json:"waits_for"`   // tasks whose reply is missing; Dismiss
 	Actions    []actionJSON `json:"actions"`     // what the router did for it
 }
@@ -138,17 +142,17 @@ type actionJSON struct {
 	Lost   bool            `json:"lost"`
 }
 
-func (s *Server) state(r *http.Request) (any, int64, error) {
+func (s *Server) state(r *http.Request) (any, string, error) {
 	p, revision, err := s.Store.Page(r.Context(), r.URL.Query().Get("all") == "1")
 	if err != nil {
-		return nil, 0, err
+		return nil, "", err
 	}
-	out := stateJSON{Title: s.Hub.Title, Now: p.Now, Autopilot: p.Autopilot, Correction: p.Correction,
+	out := stateJSON{Title: s.Hub.Title, Now: p.Now, Autopilot: p.Autopilot, Correction: p.Correction, ChatRead: p.ChatRead,
 		Tasks: []taskJSON{}, Journal: []journalJSON{}}
 	for _, card := range p.Tasks {
 		task, err := s.taskJSON(card)
 		if err != nil {
-			return nil, 0, err
+			return nil, "", err
 		}
 		if task.NeedsYou {
 			out.Counts.NeedYou++
@@ -163,17 +167,17 @@ func (s *Server) state(r *http.Request) (any, int64, error) {
 		out.Journal = append(out.Journal, journalJSON{ID: m.ID, Task: m.TaskID, Author: m.Author, Kind: m.Kind, Text: m.Body, At: m.CreatedAt})
 	}
 	out.Chat, err = s.entriesJSON(p.Chat)
-	return out, revision, err
+	return out, etag(revision, p.Until), err
 }
 
-func (s *Server) task(r *http.Request) (any, int64, error) {
+func (s *Server) task(r *http.Request) (any, string, error) {
 	id, err := pathID(r)
 	if err != nil {
-		return nil, 0, err
+		return nil, "", err
 	}
 	card, entries, now, revision, err := s.Store.Conversation(r.Context(), id)
 	if err != nil {
-		return nil, 0, err
+		return nil, "", err
 	}
 	out := struct {
 		Now      int64       `json:"now"` // as in the state
@@ -181,16 +185,16 @@ func (s *Server) task(r *http.Request) (any, int64, error) {
 		Messages []entryJSON `json:"messages"`
 	}{Now: now}
 	if out.Task, err = s.taskJSON(card); err != nil {
-		return nil, 0, err
+		return nil, "", err
 	}
 	out.Messages, err = s.entriesJSON(entries)
-	return out, revision, err
+	return out, etag(revision, 0), err
 }
 
 func (s *Server) taskJSON(c store.TaskCard) (taskJSON, error) {
 	t := taskJSON{ID: c.ID, Title: c.Title, Project: s.project(c.ProjectPath), State: c.State, NeedsYou: c.NeedsUser(),
 		Stage: c.Stage, Phrase: c.Phrase, Steps: c.Steps, StepsDone: c.StepsDone, LeftMin: c.LeftMin, LeftAt: c.LeftAt,
-		Autopilot: c.Autopilot, Result: c.Result, ResultKind: c.ResultKind, Unread: c.Unread, Draft: c.Draft,
+		Autopilot: c.Autopilot, Result: c.Result, ResultKind: c.ResultKind, Unread: c.Unread, Draft: c.Draft, DraftFor: c.DraftQuestion,
 		CreatedAt: c.CreatedAt, FinishedAt: c.FinishedAt, ClosedAt: c.ClosedAt, WaitedMS: c.Waited, LeftWaited: c.LeftWaited, WaitingText: c.Texts,
 		Run:       runJSON{ID: c.Run.ID, State: c.Run.State, Turn: c.Run.Turn, TurnNo: c.Run.TurnNo, Session: c.Session},
 		Questions: []questionJSON{}, Offers: []offerJSON{}}
@@ -226,7 +230,7 @@ func (s *Server) entriesJSON(entries []store.Entry) ([]entryJSON, error) {
 	for _, e := range entries {
 		out := entryJSON{ID: e.ID, Task: e.TaskID, Recipient: e.Recipient, Author: e.Author, Kind: e.Kind, Text: e.Body, At: e.CreatedAt,
 			State: e.State, Reason: e.Reason, Images: []imageJSON{}, Question: e.QuestionID, Offer: e.OfferID, Source: e.SourceID, Whole: e.Source,
-			Delivery: e.Delivery, Resending: e.Resend, MayResend: e.MayResend, MayArrive: e.MayArrive, MayDiscard: e.MayDiscard, Unfinished: e.Unfinished(),
+			Delivery: e.Delivery, Resending: e.Resend, MayResend: e.MayResend, MayArrive: e.MayArrive, MayDiscard: e.MayDiscard, Discarded: e.Discarded, Unfinished: e.Unfinished(), Handled: e.Handled,
 			WaitsFor: append([]int64{}, e.WaitsFor...), Actions: []actionJSON{}}
 		if e.Author == store.AuthorAgent || e.Author == store.AuthorRouter {
 			var err error

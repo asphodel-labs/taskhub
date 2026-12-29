@@ -376,6 +376,34 @@ func TestPageLeavesOutOldTasks(t *testing.T) {
 	}
 }
 
+// TestPageUntil: the page says when the first thing in it gets too old.
+func TestPageUntil(t *testing.T) {
+	s := newStore(t)
+	now, day := nowMS(), recent.Milliseconds()
+	add := func(state string, unread int, at int64) {
+		mustExec(t, s, fmt.Sprintf(`INSERT INTO tasks (title, project_path, state, unread, created_at, finished_at) VALUES ('t', '/p', '%s', %d, %d, %[3]d)`, state, unread, at))
+	}
+	check := func(what string, want int64) {
+		t.Helper()
+		for _, all := range []bool{false, true} {
+			if got := page(t, s, all).Until; got != want {
+				t.Errorf("%s, all %t: until = %d, want %d", what, all, got, want)
+			}
+		}
+	}
+	add("running", 0, now-day/2)
+	add("done", 1, now-day/2) // stays until the user has seen it
+	add("done", 0, now-2*day)
+	check("nothing gets too old", 0)
+	add("done", 0, now-5000)
+	check("a finished task", now-5000+day)
+	id := addMessageOf(t, s, Message{TaskID: 1, Recipient: ToUser, Author: AuthorAgent, Kind: KindResult, Body: "r", State: MessageShown})
+	mustExec(t, s, fmt.Sprintf(`UPDATE messages SET created_at = %d WHERE id = %d`, now-9000, id))
+	check("an older entry of the journal", now-9000+day)
+	add("moved", 0, now-20_000)
+	check("an older task", now-20_000+day)
+}
+
 // TestPageKeepsOldTaskThatNeedsUser: the agent of a finished task can still run, and wait for the user.
 func TestPageKeepsOldTaskThatNeedsUser(t *testing.T) {
 	for name, wait := range map[string]func(s *Store, c Caller){

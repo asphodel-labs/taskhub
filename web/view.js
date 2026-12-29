@@ -1,0 +1,266 @@
+// Turns the answers of the hub into elements of the page. data-do names an action of app.js, and the other
+// data attributes say what it is for: a click counts only for what the page showed.
+import { h, icon } from '/dom.js';
+import * as logic from '/logic.js';
+
+const colors = 6; // of the projects, see style.css
+const countdownTime = 10_000; // of autopilot, only for the length of its bar
+
+export const projectName = (tag, project, attributes = {}) => h(tag, { class: `project c${logic.colorOf(project, colors)}`, ...attributes }, project);
+
+const number = (id) => h('span', { class: 'number' }, `#${id}`);
+
+/** Makes a button that opens a task. */
+const show = (id, ...children) => h('button', { type: 'button', class: 'link', 'data-do': 'show', 'data-task': id, 'data-key': `show${id}` }, ...children);
+
+const button = (label, action, data = {}, attributes = {}) => h('button', { type: 'button', 'data-do': action, 'data-key': action,
+  ...Object.fromEntries(Object.entries(data).map(([name, value]) => [`data-${name}`, value])), ...attributes }, label);
+
+/** Makes the body of an entry. html was made by the server from markdown. */
+function body(text, html) {
+  const node = h('div', { class: html ? 'body html' : 'body' });
+  if (html) {
+    node.innerHTML = html;
+  } else {
+    node.textContent = text;
+  }
+  return node;
+}
+
+// --- the list on the left ---
+
+/** Makes the row of an open task. bar is made by app.js, which remembers how far it was. */
+export function row(task, { time, readAt, autopilot, selected, bar }) {
+  const { key, mark, label, text } = logic.status(task, time);
+  return h('li', { class: `row ${key}${selected ? ' selected' : ''}`, 'data-key': task.id, 'data-do': 'show', 'data-task': task.id },
+    icon(mark),
+    h('div', { class: 'what' },
+      h('div', { class: 'line' },
+        h('h3', { title: task.title }, rowButton(task, selected)), number(task.id),
+        task.autopilot || autopilot ? icon('autopilot', 'Autopilot is on') : null,
+        h('span', { class: 'time', title: `Started at ${logic.clock(task.created_at)}, ${logic.duration(logic.worked(task, time, readAt))} of work` }, logic.duration(time - task.created_at))),
+      h('div', { class: 'line' }, h('span', { class: 'chip' }, label), h('span', { class: 'text', title: text }, text)),
+      bar),
+    openButton(task));
+}
+
+/** Makes the row of a finished task. */
+export function doneRow(task, { time, readAt, selected }) {
+  const { key, mark, label, text } = logic.status(task, time);
+  return h('li', { class: `row ${key}${selected ? ' selected' : ''}`, 'data-key': task.id, 'data-do': 'show', 'data-task': task.id },
+    icon(mark),
+    h('div', { class: 'what' },
+      h('div', { class: 'line' }, h('h3', { title: task.title }, rowButton(task, selected)), number(task.id), projectName('span', task.project),
+        h('span', { class: 'time' }, `${logic.duration(time - task.finished_at)} ago`)),
+      h('div', { class: 'line' }, h('span', { class: 'chip' }, label), h('span', { class: 'took' }, `took ${logic.duration(logic.worked(task, time, readAt))}`),
+        h('span', { class: 'text', title: text }, text))),
+    openButton(task));
+}
+
+const rowButton = (task, selected) => h('button', { type: 'button', class: 'link', 'data-do': 'show', 'data-task': task.id, 'aria-current': selected ? 'true' : null }, task.title);
+
+const openButton = (task) => (task.run.session ? h('button', { type: 'button', class: 'open', 'data-do': 'open', 'data-task': task.id,
+  'aria-label': `Open the session of #${task.id}`, title: 'Open session' }, icon('session')) : h('span', { class: 'open' }));
+
+// --- the journal and the summary of Done ---
+
+const timeOf = (at) => h('time', { datetime: new Date(at).toISOString() }, logic.clock(at));
+
+/** Puts the day in front of the first entry of each day. */
+export function withDays(lines, now) {
+  let day = '';
+  return lines.flatMap(({ at, line }) => {
+    const date = new Date(at).toDateString();
+    if (date === day) {
+      return [line];
+    }
+    day = date;
+    const name = day === new Date(now).toDateString() ? 'Today' : new Date(at).toLocaleDateString('en', { weekday: 'long', day: 'numeric', month: 'long' });
+    return [h('li', { class: 'day', 'data-key': `d${day}` }, name), line];
+  });
+}
+
+export function journalLine({ key, at, kind, label, bad, text, task }) {
+  const name = h('span', { class: 'title', title: task.title }, show(task.id, task.title || `Task ${task.id}`));
+  const tag = h('span', { class: `label ${kind}${bad ? ' bad' : ''}` }, label);
+  const project = projectName('span', task.project);
+  return { at, line: h('li', { class: kind, 'data-key': key }, timeOf(at), kind === 'started'
+    ? h('div', { class: 'line' }, tag, name, number(task.id), project)
+    : h('div', {}, h('div', { class: 'line' }, name, number(task.id), project), h('p', {}, tag, ' ', text))) };
+}
+
+export function outcome({ projects }) {
+  return projects.map(({ project, results }) => h('section', { class: 'outcome', 'data-key': `p${project}` },
+    h('div', { class: 'line' }, projectName('h3', project), h('span', { class: 'count' }, `${results.length} finished`)),
+    h('ul', {}, ...results.map(({ task, bad, text, links }) => h('li', { 'data-key': `o${task.id}`, class: bad ? 'bad' : null },
+      timeOf(task.finished_at),
+      h('div', {}, h('div', { class: 'line' }, h('span', { class: 'title', title: task.title }, show(task.id, task.title)), number(task.id),
+        h('span', { class: 'links' }, ...links.map(({ url, label }) => h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, label)))),
+      h('p', {}, bad ? h('span', { class: 'label result bad' }, 'Failed') : null, ' ', text)))))));
+}
+
+// --- one task ---
+
+/** Makes the head of an open task. */
+export function taskHead({ task, messages, time, autopilot }) {
+  const { key, label } = logic.status(task, time);
+  const queued = messages.filter((entry) => entry.recipient === 'task' && entry.author === 'user' && entry.state === 'queued').length;
+  const reported = logic.reportedAt(messages);
+  const can = logic.buttons(task);
+  const { id: run, turn, turn_no: turnNo } = task.run;
+  const seen = { task: task.id, run, turn, 'turn-no': turnNo, state: task.state };
+  const own = autopilot ? 'on for all' : task.autopilot ? 'on' : 'off';
+  return [
+    h('div', { class: 'line head' },
+      h('h2', { id: 'side-title', tabindex: '-1' }, task.title),
+      button(icon('remove'), 'back', {}, { class: 'back', 'aria-label': 'Back to the overview', title: 'Back to the overview (Esc)' })),
+    h('div', { class: 'tools' },
+      can.open ? button([icon('session'), 'Open session'], 'open', { task: task.id }) : null,
+      logic.isDone(task) ? null : button([icon('autopilot'), 'Autopilot ', h('b', {}, own)], 'autopilot-task', { task: task.id, on: String(!task.autopilot) },
+        { class: 'switch', 'aria-pressed': String(task.autopilot || autopilot), title: autopilot ? 'Autopilot is on for all tasks' : 'Gives the recommended answer after a countdown' }),
+      can.stop ? button([icon('stop'), 'Stop'], 'stop', { task: task.id, run, 'turn-no': turnNo }, { title: 'Interrupts the main agent. A second agent keeps running.' }) : null,
+      can.restart ? button([icon('restart'), 'Start again'], 'restart', seen, { class: 'main' }) : null,
+      can.close ? button('Close session', 'close', { ...seen, ask: can.ask }) : null),
+    h('div', { class: 'line facts' }, projectName('span', task.project), number(task.id), h('span', { class: `chip ${key}` }, label),
+      reported ? h('span', { class: 'time' }, `reported ${logic.duration(time - reported)} ago`) : null),
+    h('p', { class: 'step' }, logic.headline(task, queued)),
+  ];
+}
+
+/** Makes the conversation of a task, with a card for everything that waits for the user at its end. state(question) is
+ * what the user has done in its card: {at, picked, sending}. */
+export function conversation({ task, messages, time, autopilot, state }) {
+  const asked = new Map(messages.filter(logic.isAsked).map((entry) => [entry.question, entry]));
+  const held = logic.heldUp(messages, task.state === 'lost');
+  const lines = logic.foldNotes(logic.conversation(messages, task)).map((entry) => ({ at: entry.at, line: entry.notes ? notesLine(entry) : entryLine(entry, task, held.get(entry.id)) }));
+  const words = logic.openQuestion(task); // last, because the box below answers it
+  const card = (question) => questionCard(question, asked.get(question.id), time, autopilot || task.autopilot, state(question));
+  const cards = [...task.questions.filter((question) => question !== words).map(card), ...task.offers.map(offerCard), words ? card(words) : null];
+  return [h('ol', { class: 'chat', 'data-key': `task${task.id}` }, ...withDays(lines, time)), h('div', { class: task.questions.length > 1 ? 'cards several' : 'cards', 'data-key': `cards${task.id}` }, ...cards)];
+}
+
+function entryLine(entry, task, held) {
+  const { text, html, kind, author, recipient } = entry;
+  const own = author === 'user' && kind !== 'stage';
+  const parts = [];
+  const tag = (label, tone = '') => h('span', { class: `label ${tone}` }, label);
+  switch (kind) {
+    case 'step':
+      parts.push(h('p', { class: 'done-step' }, h('span', { class: 'square', role: 'img', 'aria-label': 'Finished step' }), h('b', {}, text), entry.count ? h('span', { class: 'count' }, entry.count) : null));
+      break;
+    case 'stage': {
+      const { name, label, phrase } = logic.stageOf(text);
+      parts.push(h('p', {}, tag(label, `stage ${name}`), ' ', phrase));
+      break;
+    }
+    case 'result': {
+      const last = text === task.result;
+      const bad = last && task.result_kind === 'bad';
+      parts.push(tag(last ? logic.resultLabel(task.result_kind) : 'Result', bad ? 'result bad' : 'result'), body(text, html));
+      break;
+    }
+    case 'question':
+      parts.push(tag(recipient === 'user' ? 'Asked' : 'The router asks the agent', recipient === 'user' ? 'asks' : ''), requestBody(text, html));
+      break;
+    case 'answer':
+      parts.push(author === 'autopilot' ? h('span', { class: 'label auto' }, icon('autopilot'), 'Autopilot answered, not you') : null, body(text, html));
+      break;
+    case 'note':
+      parts.push(tag(noteLabel(entry)), body(text, html));
+      break;
+    default:
+      parts.push(own ? null : tag(speaker(entry)), body(text, html));
+  }
+  if (entry.source_text) {
+    parts.push(h('details', {}, h('summary', {}, 'Part of a longer message'), body(entry.source_text)));
+  }
+  parts.push(pictures(entry.images), marks(entry, task.run.session, held));
+  return h('li', { class: own ? 'user' : author === 'autopilot' ? 'auto' : kind, 'data-key': `m${entry.id}` }, timeOf(entry.at), h('div', { class: 'entry' }, ...parts));
+}
+
+/** Makes one line of what the hub told the agent about other tasks. The user can open it. */
+const notesLine = ({ id, at, notes }) => h('li', { class: 'note', 'data-key': `m${id}` }, timeOf(at),
+  h('details', { class: 'entry' }, h('summary', {}, logic.notesLine(notes)), ...notes.map(({ text }) => h('p', {}, text))));
+
+function noteLabel({ author, recipient }) {
+  if (recipient === 'task') {
+    return author === 'router' ? 'The router to the agent' : 'The hub to the agent';
+  }
+  return 'Note';
+}
+
+const speaker = ({ author, recipient }) => (recipient === 'router' ? 'Reply to the router' : author === 'agent' ? '' : 'Note');
+
+/** Makes the text of a question. A command is shown as it is, never as markdown. */
+function requestBody(text, html) {
+  const asked = logic.request(text);
+  return asked ? h('div', { class: 'body html' }, h('p', {}, asked.head), asked.detail ? h('pre', { tabindex: '0' }, h('code', {}, asked.detail)) : null) : body(text, html);
+}
+
+const pictures = (images) => (images.length === 0 ? null : h('div', { class: 'pictures' }, ...images.map(({ id, name, url }) => h('button',
+  { type: 'button', 'data-key': `i${id}`, 'data-do': 'picture', 'data-url': url, 'data-name': name, 'aria-label': `Show ${name} large` }, h('img', { src: url, alt: name })))));
+
+/** Makes what an entry says about the way of its text, with its buttons. session says that Open session is possible,
+ * held why the text cannot go now. */
+function marks(entry, session, held) {
+  const mark = logic.mark(entry, held);
+  if (!mark) {
+    return entry.actions.length > 0 ? actionList(entry.actions.filter(({ action }) => action !== 'answer' && action !== 'say'), entry.text) : null;
+  }
+  const data = { id: entry.id, delivery: entry.delivery };
+  const open = mark.session && session && entry.recipient === 'task';
+  const router = mark.session && entry.recipient === 'router';
+  return h('div', { class: `mark ${mark.tone}` },
+    h('p', {}, h('b', {}, mark.title), mark.text ? ` · ${mark.text}` : ''),
+    entry.recipient === 'router' ? actionList(entry.actions, entry.text) : null,
+    router ? h('p', { class: 'help' }, 'The router’s session is under this page.') : null,
+    open || mark.buttons.length > 0 ? h('ul', { class: 'choices' },
+      open ? h('li', {}, button('Open session', 'open', { task: entry.task }), h('span', { class: 'help' }, 'Shows what the agent sees.')) : null,
+      ...mark.buttons.map(({ do: action, label, help }) => h('li', { 'data-key': action }, button(label, action, data), h('span', { class: 'help' }, help)))) : null);
+}
+
+const actionList = (actions, whole) => (actions.length === 0 ? null : h('ul', { class: 'did' }, ...actions.map((action) => {
+  const { text, task } = logic.did(action);
+  return h('li', {}, text, ' ', task ? show(task, `#${task}`) : null, action.text && action.text !== whole ? h('span', { class: 'quote' }, action.text) : null);
+})));
+
+const cardTitles = { need: 'Needs your answer', permission: 'Needs your permission', silence: 'The agent stopped without a result. Its last words:' };
+
+function questionCard(question, entry, time, autopilot, { at, picked, sending }) {
+  const { id, options, source } = question;
+  const title = `question${id}`;
+  const left = question.auto_at ? Math.max(0, question.auto_at - time) : null;
+  return h('section', { class: `card from-${source}`, 'data-key': `q${id}`, 'data-question': id, 'aria-labelledby': title },
+    left === null ? h('h3', { class: 'asks', id: title }, cardTitles[source])
+      : h('div', { class: 'countdown', role: 'timer', 'data-share': Math.min(100, left / countdownTime * 100).toFixed(1) },
+        h('h3', { class: 'asks', id: title }, icon('autopilot'), logic.countdown(question, time)), button('Take over', 'hold', { question: id })),
+    // with keys the options stay the same elements, and keep the focus, when the countdown comes or goes
+    h('div', { 'data-key': 'asked' }, requestBody(question.text, question.html), pictures(entry?.images ?? [])),
+    options.length === 0 ? null : h('div', { class: 'options', 'data-key': 'options', role: 'radiogroup', 'aria-labelledby': title }, ...options.map((_, index) => {
+      const { text, recommended, scope } = logic.option(question, index);
+      return h('button', { type: 'button', role: 'radio', 'aria-checked': String(index === picked), tabindex: index === at ? '0' : '-1', 'data-do': 'pick', 'data-question': id, 'data-index': index,
+        'aria-keyshortcuts': index < 9 ? `Alt+${index + 1}` : null },
+      h('span', { class: 'dot' }), h('span', { class: 'choice' }, text, recommended ? h('span', { class: 'chip good' }, 'recommended') : null, scope ? h('span', { class: 'chip' }, scope) : null),
+      index < 9 ? h('kbd', {}, `⌥${index + 1}`) : null);
+    })),
+    options.length === 0 ? null : h('div', { class: 'line send', 'data-key': 'send' },
+      button(sending ? 'Sending…' : 'Send reply', 'reply', { question: id }, { class: 'reply', disabled: picked < 0 || sending }),
+      h('span', { class: 'help' }, '↑↓ move · Space picks · ↵ sends the picked answer')),
+    question.held && autopilot && question.recommended !== null ? h('p', { class: 'help' }, 'You took over: autopilot does not answer this question.') : null);
+}
+
+const offerCard = ({ id, text }) => h('section', { class: 'card', 'data-key': `o${id}`, 'aria-labelledby': `offer${id}` },
+  h('h3', { class: 'asks', id: `offer${id}` }, 'Needs your approval'),
+  h('p', {}, 'You wrote this to the hub. It may be an approval, so the agent gets it only if you send it:'),
+  h('blockquote', {}, text),
+  h('div', { class: 'line send' }, button('Send to the agent', 'offer-send', { offer: id }, { class: 'reply' }), button('Dismiss', 'offer-dismiss', { offer: id })));
+
+// --- Chat ---
+
+const speakers = { user: 'You', router: 'Hub', agent: 'Agent', system: 'Hub' };
+
+export function chatLine(entry, held) {
+  const by = entry.author === 'agent' && entry.task ? `Task ${entry.task} replied` : speakers[entry.author];
+  return { at: entry.at, line: h('li', { class: entry.author, 'data-key': `m${entry.id}` }, timeOf(entry.at),
+    h('div', { class: 'entry' }, h('span', { class: 'label' }, by), body(entry.text, entry.html), pictures(entry.images), marks(entry, false, held))) };
+}

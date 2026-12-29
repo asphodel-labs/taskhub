@@ -26,7 +26,7 @@ import (
 
 const (
 	// hubHeader carries the hub's name in every request to /api and in every answer. A page of another
-	// site cannot set it without the server's permission, and a page of another hub has another name.
+	// site cannot set it without the server's permission, and a page of another hub or demo has another name.
 	hubHeader = "X-Taskhub-Hub"
 
 	// contentPolicy lets the page use only what this server gives, and images that the user pastes.
@@ -139,7 +139,7 @@ func (s *Server) handler() http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(s.page) // the browser is gone if this fails
 	})
-	for _, name := range []string{"style.css", "app.js", "logic.js", "icon.svg"} {
+	for _, name := range []string{"style.css", "app.js", "dom.js", "logic.js", "view.js", "icon.svg"} {
 		mux.HandleFunc("GET /"+name, func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, web.Files, name) })
 	}
 	mux.HandleFunc("GET /attachments/{hub}/{id}", s.attachment)
@@ -150,6 +150,7 @@ func (s *Server) handler() http.Handler {
 	for path, do := range map[string]action{
 		"/api/send":                  s.send,
 		"/api/autopilot":             s.hubAutopilot,
+		"/api/chat/read":             s.markChatRead,
 		"/api/questions/{id}/answer": s.answer,
 		"/api/questions/{id}/hold":   s.hold,
 		"/api/offers/{id}/send":      s.sendOffer,
@@ -226,9 +227,8 @@ func (s *Server) api(do action) http.HandlerFunc {
 	}
 }
 
-// read answers with 304 if the database has not changed since the revision that the page names. do returns
-// its answer with the revision that belongs to it.
-func (s *Server) read(do func(r *http.Request) (any, int64, error)) http.HandlerFunc {
+// read answers with 304 if the page has the current answer, see isCurrent. do returns its answer with its ETag.
+func (s *Server) read(do func(r *http.Request) (any, string, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		s.api(func(r *http.Request) (any, error) {
 			if known := r.Header.Get("If-None-Match"); known != "" {
@@ -236,21 +236,32 @@ func (s *Server) read(do func(r *http.Request) (any, int64, error)) http.Handler
 				if err != nil {
 					return nil, err
 				}
-				if known == etag(revision) {
+				if isCurrent(known, revision, time.Now()) {
 					w.Header().Set("ETag", known)
 					return nil, status(http.StatusNotModified, "")
 				}
 			}
-			answer, revision, err := do(r)
+			answer, tag, err := do(r)
 			if err == nil {
-				w.Header().Set("ETag", etag(revision))
+				w.Header().Set("ETag", tag)
 			}
 			return answer, err
 		})(w, r)
 	}
 }
 
-func etag(revision int64) string { return fmt.Sprintf(`"%d"`, revision) }
+// etag names an answer by the revision of the database and by the time up to which it holds without a change
+// there, in Unix milliseconds, or 0 if it does not depend on the time.
+func etag(revision, until int64) string { return fmt.Sprintf(`"%d-%d"`, revision, until) }
+
+// isCurrent says whether the answer with this ETag still holds.
+func isCurrent(tag string, revision int64, now time.Time) bool {
+	var known, until int64
+	if n, err := fmt.Sscanf(tag, `"%d-%d"`, &known, &until); err != nil || n != 2 {
+		return false
+	}
+	return known == revision && (until == 0 || now.UnixMilli() <= until)
+}
 
 // problem is an error with the answer that the page gets.
 type problem struct {

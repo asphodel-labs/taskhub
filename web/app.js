@@ -190,10 +190,10 @@ function drawTasks() {
   }
   const done = tab === 'done';
   const list = state.tasks.filter((task) => logic.isDone(task) === done && (!done || older || logic.isRecent(task, time)));
-  const buttons = done ? [] : logic.filters(list, time, filter);
+  const search = $('search').value;
+  const buttons = done ? [] : logic.filters(list, time, filter, search);
   patchChildren($('filters'), buttons.map(({ key, label, count }) => h('button',
     { type: 'button', class: `filter ${key}`, 'data-key': key, 'data-do': 'filter', 'aria-pressed': String(key === filter) }, label, ' ', h('span', { class: 'count' }, String(count)))));
-  const search = $('search').value;
   const found = list.filter((task) => (done || !filter || logic.status(task, time).key === filter) && logic.matches(task, search, time));
   const common = (task) => ({ time, readAt: state.now, autopilot: state.autopilot, selected: task.id === taskID });
   const parts = done ? [h('ul', { class: 'rows', 'data-key': 'done' }, ...logic.byEnd(found).map((task) => view.doneRow(task, common(task))))]
@@ -201,6 +201,9 @@ function drawTasks() {
       view.projectName('h2', project), h('ul', { class: 'rows' }, ...tasks.map((task) => view.row(task, { ...common(task), bar: task.state === 'done' ? null : bar(task, time) })))));
   if (found.length === 0) {
     parts.push(h('p', { class: 'empty', 'data-key': 'empty' }, nothing(list, search)));
+    if (search.trim() !== '') {
+      parts.push(h('button', { type: 'button', class: 'older', 'data-key': 'clear', 'data-do': 'clear-search' }, icon('remove'), 'Clear the search'));
+    }
   }
   if (done) {
     parts.push(h('button', { type: 'button', class: 'older', 'data-key': 'older', 'data-do': 'older', 'aria-pressed': String(older) }, icon('wait'), older ? 'Show only the last 24 hours' : 'Show older tasks'));
@@ -561,6 +564,11 @@ const actions = {
   filter: ({ key }) => {
     filter = filter === key ? '' : key;
     drawHeader();
+    drawTasks();
+  },
+  'clear-search': () => {
+    $('search').value = '';
+    $('search').focus();
     drawTasks();
   },
   older: () => {

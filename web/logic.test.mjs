@@ -91,6 +91,8 @@ test('groups keep their order', () => {
 test('filters', () => {
   const list = [task({ stage: 'waiting' }), task(), task({ needs_you: true, questions: [question()] }), task()];
   assert.deepEqual(logic.filters(list, now, '').map(({ key, count }) => [key, count]), [['needs', 1], ['implementing', 2], ['waiting', 1]]);
+  assert.deepEqual(logic.filters(list, now, '', 'no such task'), [], 'the counts follow the search');
+  assert.deepEqual(logic.filters([...list, task({ title: 'Fix the agent' })], now, '', 'fix agent').map(({ key, count }) => [key, count]), [['implementing', 1]]);
   // otherwise the user could not switch it off
   assert.deepEqual(logic.filters([], now, 'lost'), [{ key: 'lost', label: 'Session closed', count: 0 }]);
 });

@@ -92,10 +92,10 @@ function step(task) {
 
 export const resultLabel = (kind) => ({ good: 'Completed', bad: 'Failed', answer: 'Answered' })[kind] ?? 'Result';
 
-/** Returns the buttons above the list: one for each state that a task has, and the chosen one also without a task. */
-export function filters(tasks, now, chosen) {
+/** Returns the buttons above the list: one for each state that a found task has, and the chosen one also without a task. */
+export function filters(tasks, now, chosen, search = '') {
   const counts = new Map();
-  for (const task of tasks) {
+  for (const task of tasks.filter((one) => matches(one, search, now))) {
     const { key } = status(task, now);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }

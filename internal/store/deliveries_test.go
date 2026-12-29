@@ -565,7 +565,7 @@ func TestResendKeepsResultUntilClaim(t *testing.T) {
 			}
 			wantState(t, s, d.MessageID, tt.msg)
 			got := task(t, s, 1)
-			if kept := got.Result == "r" && got.ResultKind == "answer" && got.Unread && got.FinishedAt != 0; got.State != tt.want || kept != (tt.want == TaskDone) {
+			if kept := got.Result == "r" && got.ResultKind == "answer" && got.ToCheck && got.FinishedAt != 0; got.State != tt.want || kept != (tt.want == TaskDone) {
 				t.Errorf("task = %+v, want %s", got, tt.want)
 			}
 		})

@@ -192,7 +192,7 @@ func TestHubStatus(t *testing.T) {
 		t.Errorf("closed %q, want the finished one", w.closed)
 	}
 
-	// an answer that nobody has read, also when no session is left
+	// a result that nobody has confirmed, also when no session is left
 	run = w.active(w.newTask("Explain it"))
 	w.prompt(run, "typed")
 	w.must(w.store.Finish(t.Context(), callerOf(run), "Because.", store.ResultAnswer))

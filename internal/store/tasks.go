@@ -50,7 +50,7 @@ type Task struct {
 	Autopilot   bool
 	Result      string
 	ResultKind  ResultKind
-	Unread      bool
+	ToCheck     bool // the user has not confirmed the result yet
 	Draft       string
 	// DraftQuestion is the question that was open when the user began the draft, 0 for none.
 	DraftQuestion int64
@@ -145,7 +145,7 @@ func getTask(ctx context.Context, q querier, id int64) (Task, error) {
 		left_min, coalesce(left_at, 0), autopilot, result, result_kind, unread, draft, draft_question, created_at, coalesce(finished_at, 0)
 		FROM tasks WHERE id = ?`, id).
 		Scan(&t.ID, &t.Title, &t.ProjectPath, &t.State, &t.Stage, &t.Phrase, &steps, &t.StepsDone,
-			&t.LeftMin, &t.LeftAt, &t.Autopilot, &t.Result, &t.ResultKind, &t.Unread, &t.Draft, &t.DraftQuestion, &t.CreatedAt, &t.FinishedAt)
+			&t.LeftMin, &t.LeftAt, &t.Autopilot, &t.Result, &t.ResultKind, &t.ToCheck, &t.Draft, &t.DraftQuestion, &t.CreatedAt, &t.FinishedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
 	}

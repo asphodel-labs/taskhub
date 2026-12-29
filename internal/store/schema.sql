@@ -27,7 +27,7 @@ CREATE TABLE tasks (
     result       TEXT    NOT NULL DEFAULT '',
     result_kind  TEXT    NOT NULL DEFAULT '' CHECK (result_kind IN ('', 'good', 'bad', 'answer')),
     reported     INTEGER NOT NULL DEFAULT 0 CHECK (reported IN (0, 1)), -- the agent gave the result with "finish"
-    unread       INTEGER NOT NULL DEFAULT 0 CHECK (unread IN (0, 1)),
+    unread       INTEGER NOT NULL DEFAULT 0 CHECK (unread IN (0, 1)), -- the user has not confirmed the result yet
     draft        TEXT    NOT NULL DEFAULT '',
     draft_question INTEGER NOT NULL DEFAULT 0,          -- the question that was open when the user began the draft, 0 for none
     created_at   INTEGER NOT NULL,

@@ -486,6 +486,7 @@ func TestNoteWithoutProof(t *testing.T) {
 				t.Fatal(err)
 			}
 			endTurn(t, s, next)
+			confirmTask(t, s, 1)
 			if may, err := s.MayClose(ctx, next.RunID, time.Now().Add(time.Hour)); err != nil || !may {
 				t.Errorf("may close = %v, %v, want true: the old note waits for nobody", may, err)
 			}
@@ -1047,6 +1048,8 @@ func TestEndFinished(t *testing.T) {
 		t.Fatal(err)
 	}
 	endTurn(t, s, c)
+	end(log, since, false, nil) // not confirmed
+	confirmTask(t, s, id)
 	end(log, time.Now().Add(-time.Hour), false, nil)
 	end(LogRead{Path: r.LogPath, From: 1, Offset: 5}, since, false, ErrLogMoved)
 	if got, err := s.LastSession(t.Context(), id); err != nil || got == "" {

@@ -149,14 +149,15 @@ func (s *Store) ResetCountdowns(ctx context.Context) error {
 
 // MayClose says whether nothing in the database speaks against closing the session of a task's run: the
 // agent has called "finish" and ended its turn after that, not later than idleSince, nothing is known to run
-// in the background or could be running unnoticed, and no question, offer or text of the task is open.
+// in the background or could be running unnoticed, no question, offer or text of the task is open, and the user
+// has confirmed the result.
 func (s *Store) MayClose(ctx context.Context, runID string, idleSince time.Time) (bool, error) {
 	return mayClose(ctx, s.db, runID, idleSince)
 }
 
 func mayClose(ctx context.Context, q querier, runID string, idleSince time.Time) (may bool, err error) {
 	err = q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM runs JOIN tasks ON tasks.id = runs.task_id
-		WHERE runs.id = ? AND runs.state = 'active' AND tasks.state = 'done' AND tasks.reported = 1
+		WHERE runs.id = ? AND runs.state = 'active' AND tasks.state = 'done' AND tasks.reported = 1 AND tasks.unread = 0
 		AND runs.turn = 'idle' AND runs.turn_ended_at BETWEEN tasks.finished_at AND ? AND runs.background = 0
 		AND NOT EXISTS (SELECT 1 FROM questions WHERE task_id = tasks.id AND state = 'open')
 		AND NOT EXISTS (SELECT 1 FROM offers WHERE task_id = tasks.id AND state = 'open')

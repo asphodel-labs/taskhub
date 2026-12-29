@@ -113,6 +113,9 @@ func (c call) tasks(ctx context.Context) (string, error) {
 		case t.Stage != "":
 			line += fmt.Sprintf(", %s: %s", t.Stage, t.Phrase)
 		}
+		if t.ToCheck {
+			line += ", the user has not confirmed the result yet"
+		}
 		if len(info.Questions) > 0 {
 			line += ", waits for an answer of the user"
 		}

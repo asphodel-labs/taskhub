@@ -83,7 +83,7 @@ func TestReopenForgetsResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := task(t, s, id)
-	if got.FinishedAt != 0 || got.Result != "" || got.ResultKind != "" || got.Unread {
+	if got.FinishedAt != 0 || got.Result != "" || got.ResultKind != "" || got.ToCheck {
 		t.Errorf("reopened task still has a result: %+v", got)
 	}
 	if !reflect.DeepEqual(got.Steps, []string{"a", "b"}) {

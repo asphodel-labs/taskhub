@@ -868,7 +868,7 @@ func TestSettle(t *testing.T) {
 			return err == nil && q.Text == "Which colour?"
 		}},
 		"result": {[]string{"result"}, "agent result Red or blue?", func(_ session, task store.Task) bool {
-			return task.State == store.TaskDone && task.Result == "Red or blue?" && task.ResultKind == store.ResultAnswer && task.Unread
+			return task.State == store.TaskDone && task.Result == "Red or blue?" && task.ResultKind == store.ResultAnswer && task.ToCheck
 		}},
 		"result with a text": {[]string{"result", "It is red."}, "router result It is red.", func(_ session, task store.Task) bool {
 			return task.State == store.TaskDone && task.Result == "It is red."
@@ -999,6 +999,7 @@ func TestRead(t *testing.T) {
 	s.ok("Open question to the user: Right? (document: plan.md) (answers: Yes)", "show", "1")
 	s.must(errors.Join(s.store.SetPlan(t.Context(), agent.caller(), nil, 0), s.store.Finish(t.Context(), agent.caller(), "all good", store.ResultGood)))
 	s.ok("Result (good): all good", "show", "1")
+	s.ok("done, the user has not confirmed the result yet", "tasks")
 
 	for range maxClosed {
 		s.exec(`INSERT INTO tasks (title, project_path, state, created_at, finished_at) VALUES ('old', '/x', 'done', 1, 1)`)

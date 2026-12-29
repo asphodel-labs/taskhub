@@ -86,10 +86,11 @@ func TestBranchOfMergedPull(t *testing.T) {
 
 func TestPageKeepsUnmergedTasks(t *testing.T) {
 	s := newStore(t)
-	for _, place := range []git.Place{git.Unmerged, git.Merged, git.Done} {
+	for i, place := range []git.Place{git.Unmerged, git.Merged, git.Done} {
 		if err := s.FinishOn(t.Context(), activeRun(t, s, newTask(t, s)), "r", ResultGood, &Branch{Name: "topic", Commit: "a", Place: place}); err != nil {
 			t.Fatal(err)
 		}
+		confirmTask(t, s, int64(i+1))
 	}
 	mustExec(t, s, `UPDATE tasks SET finished_at = finished_at - 90000000`)
 	if p, _, err := s.Page(t.Context(), false); err != nil || len(p.Tasks) != 1 || p.Tasks[0].Branch == nil || p.Tasks[0].Branch.Place != git.Unmerged {

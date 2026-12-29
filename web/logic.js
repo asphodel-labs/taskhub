@@ -40,7 +40,8 @@ export function status(task, now) {
   return { key, mark: key === 'waiting' ? 'wait' : 'work', label: labels[key], text: key === 'waiting' ? task.phrase : step(task) };
 }
 
-/** Returns what is left to do after a task is finished, as the labels of its row. */
+/** Returns what is left to do after a task is finished, as the labels of its row. A session stays open until the user
+ * has confirmed the result, so it is not left over before. */
 export function leftovers(task) {
   if (task.state !== 'done') {
     return [];
@@ -48,7 +49,7 @@ export function leftovers(task) {
   const { branch, run } = task;
   return [branch?.place === 'unmerged' && { text: 'Not merged', tone: 'needs', title: branchText(branch) },
     branch?.place === 'merged' && { text: 'Merged, not pushed', tone: 'working', title: branchText(branch) },
-    run?.session && { text: 'Session open', tone: 'plain', title: 'The session of the agent is still open' }].filter(Boolean);
+    run?.session && !task.to_check && { text: 'Session open', tone: 'plain', title: 'The session of the agent is still open' }].filter(Boolean);
 }
 
 function branchText({ name, place, missing }) {
@@ -66,7 +67,7 @@ function need(task, now) {
   if (task.offers.length > 0) {
     return { label: 'Needs your approval', text: plain(task.offers[0].text) };
   }
-  return { label: 'Answer ready', text: plain(task.result) };
+  return { label: `Check: ${resultLabel(task.result_kind).toLowerCase()}`, text: plain(task.result) };
 }
 
 /** Says when autopilot answers a question, or '' if it does not. */
@@ -220,7 +221,7 @@ export function summary(state, now) {
   const needs = count('needs');
   const parts = [
     [open.length - waiting - lost - needs, 'at work'], [waiting, 'waiting'], [needs, needs === 1 ? 'needs you' : 'need you'],
-    [lost, 'without a session'], [state.tasks.filter((task) => task.state === 'done' && task.finished_at >= now - day).length, 'finished'],
+    [lost, 'without a session'], [state.tasks.filter((task) => task.state === 'done' && !task.to_check && task.finished_at >= now - day).length, 'finished'],
   ];
   return parts.filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}`).join(' · ') || 'Nothing has happened yet';
 }

@@ -324,22 +324,20 @@ function drawSide(onlyTimes = false) {
 
 const pickOf = (question) => ({ at: question.recommended ?? 0, picked: -1, sending: running.has(`reply${question.id}`), notes: logic.noteLine(question, noteDrafts.get(question.id)), ...picks.get(question.id) });
 
-const receipts = logic.receipts((name, upTo) => (name === 'chat' ? post('/api/chat/read', { message: upTo }) : post(`/api/tasks/${name}/read`, { finished_at: upTo })));
+const receipts = logic.receipts((_, upTo) => post('/api/chat/read', { message: upTo }));
 
-/** Marks as read what the user sees now. If that fails, the next drawing or focus tries again. */
+/** Marks Chat as read if the user sees it now. If that fails, the next drawing or focus tries again. */
 async function markRead() {
   if (!document.hasFocus() || closed || review.shown()) { // a document covers everything else
     return;
   }
   const last = state.chat.findLast(({ recipient }) => recipient === 'user')?.id ?? 0;
-  const { id, unread, finished_at: finished } = shown?.task ?? {};
   try {
-    const isChat = tab === 'chat' && !taskID && last > state.chat_read;
-    if (isChat ? await receipts.send('chat', last) : unread && await receipts.send(id, finished)) {
+    if (tab === 'chat' && !taskID && last > state.chat_read && await receipts.send('chat', last)) {
       await poll();
     }
   } catch (error) {
-    if (error.status !== 409 && !closed) { // 409: there is a newer result, which the next answer shows
+    if (!closed) {
       say(`This could not be marked as read: ${error.message}`, true);
     }
   }
@@ -464,6 +462,7 @@ const actions = {
     }
   },
   'inbox-revdiff': ({ id }) => post(`/api/inbox/${id}/revdiff`),
+  confirm: ({ task, finished }) => post(`/api/tasks/${task}/confirm`, { finished_at: Number(finished) }),
   open: ({ task }) => post(`/api/tasks/${task}/open`),
   stop: async ({ task, run, turnNo }) => {
     await post(`/api/tasks/${task}/stop`, { run, turn_no: Number(turnNo) });
@@ -1115,7 +1114,7 @@ function drawBox() {
   if (taskID) {
     label = question ? 'Your answer in your own words' : `Text for task ${taskID}`;
     hint = question ? (question.options.length > 0 ? 'Or write it in your words…' : 'Write your answer…')
-      : ['done', 'moved', 'lost'].includes(task?.state) ? 'Continue this task…' : 'Tell this task…';
+      : task?.to_check ? 'What is missing? Or click Done above…' : ['done', 'moved', 'lost'].includes(task?.state) ? 'Continue this task…' : 'Tell this task…';
   }
   area.placeholder = hint;
   area.setAttribute('aria-label', label);

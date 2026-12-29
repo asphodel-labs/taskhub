@@ -957,7 +957,7 @@ func TestChatDraft(t *testing.T) {
 	}
 }
 
-func TestDraftAndRead(t *testing.T) {
+func TestDraftAndConfirm(t *testing.T) {
 	h := newHub(t, "work")
 	c := h.active(h.newTask())
 	h.post(204, "/api/tasks/1/draft", `{"text":"!half","question":4}`)
@@ -967,15 +967,15 @@ func TestDraftAndRead(t *testing.T) {
 	h.post(404, "/api/tasks/99/draft", `{"text":"a"}`)
 	h.must(h.store.Finish(t.Context(), c, "42", store.ResultAnswer))
 	finished := h.task(1).Task.FinishedAt
-	h.post(409, "/api/tasks/1/read", `{"finished_at":1}`)
-	if !h.task(1).Task.Unread {
-		t.Error("another result was marked as read")
+	h.post(409, "/api/tasks/1/confirm", `{"finished_at":1}`)
+	if !h.task(1).Task.ToCheck {
+		t.Error("another result was confirmed")
 	}
-	h.post(204, "/api/tasks/1/read", `{"finished_at":%d}`, finished)
-	if h.task(1).Task.Unread {
-		t.Error("the result is still unread")
+	h.post(204, "/api/tasks/1/confirm", `{"finished_at":%d}`, finished)
+	if h.task(1).Task.ToCheck {
+		t.Error("the result is not confirmed")
 	}
-	h.post(404, "/api/tasks/99/read", `{"finished_at":1}`)
+	h.post(404, "/api/tasks/99/confirm", `{"finished_at":1}`)
 }
 
 // TestChatRead: a late request of a page that showed less must not make answers unread again.
@@ -1360,7 +1360,7 @@ func TestRoutesNeedHub(t *testing.T) {
 	paths := map[string]string{"/api/state": "GET", "/api/tasks/1": "GET", "/api/documents/1": "GET", "/api/attachments": "POST"}
 	for _, p := range []string{"/api/send", "/api/autopilot", "/api/questions/1/answer", "/api/questions/1/hold", "/api/documents/1/notes", "/api/offers/1/send",
 		"/api/offers/1/dismiss", "/api/messages/1/resend", "/api/messages/1/arrived", "/api/messages/1/discard", "/api/messages/1/dismiss", "/api/tasks/1/stop",
-		"/api/tasks/1/restart", "/api/tasks/1/close", "/api/tasks/1/open", "/api/tasks/1/autopilot", "/api/tasks/1/draft", "/api/tasks/1/read", "/api/chat/draft", "/api/chat/read", "/api/files/open"} {
+		"/api/tasks/1/restart", "/api/tasks/1/close", "/api/tasks/1/open", "/api/tasks/1/autopilot", "/api/tasks/1/draft", "/api/tasks/1/confirm", "/api/chat/draft", "/api/chat/read", "/api/files/open"} {
 		paths[p] = "POST"
 	}
 	for _, path := range slices.Sorted(maps.Keys(paths)) {

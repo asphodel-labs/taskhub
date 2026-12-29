@@ -30,6 +30,7 @@ test('what is left after a task is finished', () => {
     assert.deepEqual(logic.leftovers(done(change)).map(({ text }) => text), labels);
     assert.ok(logic.headline(done(change), 0).startsWith(line), logic.headline(done(change), 0));
   }
+  assert.deepEqual(logic.leftovers(done({ to_check: true, run: { session: true } })), []); // it stays open for more work
   assert.ok(logic.matches(done({ branch: branch('unmerged', 3) }), 'not merged', now));
 });
 
@@ -52,7 +53,8 @@ test('status of each state', () => {
     [{ needs_you: true, questions: [question({ source: 'permission' })] }, 'needs', 'Needs your permission', 'Which one?'],
     [{ needs_you: true, questions: [question({ source: 'permission', second: true })] }, 'needs', 'Needs your answer', 'Which one?'],
     [{ needs_you: true, offers: [{ text: 'push it' }] }, 'needs', 'Needs your approval', 'push it'],
-    [{ needs_you: true, state: 'done', result_kind: 'answer', result: '42' }, 'needs', 'Answer ready', '42'],
+    [{ needs_you: true, state: 'done', result_kind: 'answer', result: '42', to_check: true }, 'needs', 'Check: answered', '42'],
+    [{ needs_you: true, state: 'done', result_kind: 'bad', result: 'no', to_check: true }, 'needs', 'Check: failed', 'no'],
   ]) {
     const got = logic.status(task(change), now);
     assert.deepEqual([got.key, got.label, got.text], [key, label, text]);
@@ -165,8 +167,8 @@ test('journal', () => {
 test('summary', () => {
   assert.equal(logic.summary(state([]), now), 'Nothing has happened yet');
   const tasks = [task(), task({ state: 'new' }), task({ stage: 'waiting' }), task({ needs_you: true, questions: [question()] }), task({ state: 'lost' }),
-    task({ state: 'done', finished_at: now }), task({ state: 'done', finished_at: now - 3000 * minute }), task({ state: 'moved', finished_at: now })];
-  assert.equal(logic.summary(state(tasks), now), '2 at work · 1 waiting · 1 needs you · 1 without a session · 1 finished');
+    task({ state: 'done', finished_at: now }), task({ state: 'done', needs_you: true, to_check: true, finished_at: now }), task({ state: 'done', finished_at: now - 3000 * minute }), task({ state: 'moved', finished_at: now })];
+  assert.equal(logic.summary(state(tasks), now), '2 at work · 1 waiting · 2 need you · 1 without a session · 1 finished');
 });
 
 test('keys of the options', () => {

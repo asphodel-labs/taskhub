@@ -142,11 +142,13 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 
 **Follow a task.** The list shows the stage, the steps and the estimated time. Click a task for its conversation. A text that you write there goes to its agent, also while it works or after the task is finished.
 
+**Check.** When an agent finishes, its task waits in the list as "Check: completed", "Check: failed" or "Check: answered", and counts under "Needs you". Read the result, then click **Done** to move it to the tab Done. If something is missing, write it to the task: the agent goes on, and the task comes back to you with the next result. Autopilot never confirms a result. The session stays open until you click Done.
+
 **Done, but not in use yet.** A finished task shows what is left:
 
 - **Not merged**: the main branch lacks commits of its branch. The task stays in the list, also after a day, until they are merged.
 - **Merged, not pushed**: the work is only in your local main branch. A repository without a main branch on `origin` never shows this.
-- **Session open**: the session of the agent is still there.
+- **Session open**: the session of the agent is still there after you clicked Done.
 
 The agent names its branch with the result, and is told to ask you before that what happens with an unmerged one. The hub checks the branch with git every 15 seconds while the page is open, and reads `origin` as you fetched it last. A pull request of the task that was merged on GitHub counts as merged and pushed. The hub cannot see whether something is installed or deployed: the agent is told to write that in the result, after "To use it:". Tasks that were finished before this version have no label for their branch.
 
@@ -162,7 +164,7 @@ The agent names its branch with the result, and is told to ask you before that w
 - a document to review, see below
 - a permission that Claude Code asks for
 - an approval that you wrote in Chat, such as "push it": the agent gets it only after your click under the task
-- a result that answers a question of yours
+- a finished task to check, see above
 
 **Review a document.** An agent can ask you about a plan, a diff or a draft. The task then has a card "Needs your review" with the button Open document.
 
@@ -214,7 +216,7 @@ The agent names its branch with the result, and is told to ask you before that w
 - The code is what everyone committed on that day to the main branch of the projects that had work, without merge commits. taskhub reads the local branch and the one of `origin` as you fetched it last.
 - A task whose session was closed before a result counts as open.
 
-**Buttons of a task.** Open session shows its terminal, Stop interrupts the agent, Close session ends it, and Start again continues a task whose session was closed: the new agent gets your waiting text or, if there is none, a note of the hub to read the conversation of the task and go on. A finished task closes its session by itself if you never opened it and it has no second agent.
+**Buttons of a task.** Open session shows its terminal, Stop interrupts the agent, Close session ends it, and Start again continues a task whose session was closed: the new agent gets your waiting text or, if there is none, a note of the hub to read the conversation of the task and go on. A finished task closes its session by itself after you clicked Done, if you never opened it and it has no second agent.
 
 A right-click on a task in the list shows the same buttons in a menu, without opening the task. A task without buttons, such as a finished one whose session is closed, has no such menu.
 

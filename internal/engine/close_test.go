@@ -26,6 +26,7 @@ func (w *world) finish(run store.Run) {
 	w.must(w.store.RecordLog(w.t.Context(), run.ID, store.LogRead{From: 0, Offset: 1,
 		Prompts: []store.LogPrompt{{ID: "p1", Text: "typed", Shown: "typed", ByUser: true}}}))
 	w.must(w.store.Finish(w.t.Context(), callerOf(run), "Works.", store.ResultGood))
+	w.must(w.store.Confirm(w.t.Context(), run.TaskID, w.task(run.TaskID).FinishedAt))
 }
 
 // passes gives the engine more time than it needs to close a session.
@@ -133,6 +134,17 @@ func TestNotFinished(t *testing.T) {
 		w.passes()
 		if len(w.closed) > 0 {
 			t.Error("closed during the turn")
+		}
+	})
+	t.Run("not confirmed", func(t *testing.T) {
+		w := newWorld(t, "")
+		run := w.finished()
+		w.must(w.store.SetTaskState(t.Context(), run.TaskID, store.TaskNew), // goes on in the same run
+			w.store.Finish(t.Context(), callerOf(run), "Works now.", store.ResultGood))
+		w.stop(run)
+		w.passes()
+		if len(w.closed) > 0 {
+			t.Error("closed before the user confirmed the new result")
 		}
 	})
 	t.Run("moved", func(t *testing.T) {

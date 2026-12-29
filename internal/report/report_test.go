@@ -186,18 +186,18 @@ func TestPlanAndFinish(t *testing.T) {
 		t.Errorf("task = %+v", got)
 	}
 	s.ok("finish", "--good", "--no-branch", hardText)
-	if got := s.task(); got.State != store.TaskDone || got.Result != hardText || got.ResultKind != store.ResultGood || got.Unread || got.FinishedAt == 0 {
-		t.Errorf("task = %+v, want done", got)
+	if got := s.task(); got.State != store.TaskDone || got.Result != hardText || got.ResultKind != store.ResultGood || !got.ToCheck || got.FinishedAt == 0 {
+		t.Errorf("task = %+v, want done and to check", got)
 	}
 	s.wantEntries("step: test", "step: new", "step: test", "result: "+hardText)
 }
 
 func TestFinishKinds(t *testing.T) {
-	for kind, unread := range map[store.ResultKind]bool{store.ResultGood: false, store.ResultBad: false, store.ResultAnswer: true} {
+	for _, kind := range []store.ResultKind{store.ResultGood, store.ResultBad, store.ResultAnswer} {
 		s := newSession(t, false)
 		s.ok("finish", "text", "--no-branch", "--"+string(kind))
-		if got := s.task(); got.ResultKind != kind || got.Unread != unread {
-			t.Errorf("%s: task = %+v, want unread = %v", kind, got, unread)
+		if got := s.task(); got.ResultKind != kind || !got.ToCheck {
+			t.Errorf("%s: task = %+v, want it to check", kind, got)
 		}
 	}
 }
@@ -259,7 +259,7 @@ func TestReportReopensTask(t *testing.T) {
 			s.ok("stage", "planning", "x", "--left", "5")
 			s.ok("finish", "first", "--answer")
 			s.ok(report...)
-			if got := s.task(); got.State != store.TaskRunning || got.Result != "" || got.Unread || got.LeftMin != nil {
+			if got := s.task(); got.State != store.TaskRunning || got.Result != "" || got.ToCheck || got.LeftMin != nil {
 				t.Errorf("task = %+v, want running without a result and an estimate", got)
 			}
 		})

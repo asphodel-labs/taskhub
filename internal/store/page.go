@@ -60,7 +60,7 @@ const needsUser = `(unread = 1 OR EXISTS (SELECT 1 FROM questions WHERE task_id 
 	OR EXISTS (SELECT 1 FROM offers WHERE task_id = tasks.id AND state = 'open'))`
 
 // NeedsUser says whether the task waits for the user.
-func (c TaskCard) NeedsUser() bool { return len(c.Questions) > 0 || len(c.Offers) > 0 || c.Unread }
+func (c TaskCard) NeedsUser() bool { return len(c.Questions) > 0 || len(c.Offers) > 0 || c.ToCheck }
 
 // Offer is a text that the user can send to a task with one click.
 type Offer struct {

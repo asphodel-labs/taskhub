@@ -435,6 +435,13 @@ func (d *desk) requestAs(page, hub, method, path, body string) (code int, answer
 	return res.StatusCode, string(data), res.Header.Get("ETag")
 }
 
+// confirm clicks Done.
+func (d *desk) confirm(hub string, id int64) {
+	d.Helper()
+	got, _ := d.task(hub, id)
+	d.post(hub, fmt.Sprintf("/api/tasks/%d/confirm", id), object{"finished_at": got.FinishedAt})
+}
+
 func (d *desk) post(hub, path string, in object) (answer string) {
 	d.Helper()
 	body, err := json.Marshal(in)
@@ -493,8 +500,9 @@ type task struct {
 	ID                   int64
 	Title, State, Result string
 	Stage, Phrase        string
-	NeedsYou             bool `json:"needs_you"`
-	WaitingTexts         int  `json:"waiting_texts"`
+	NeedsYou             bool  `json:"needs_you"`
+	WaitingTexts         int   `json:"waiting_texts"`
+	FinishedAt           int64 `json:"finished_at"`
 	Run                  struct {
 		ID, State, Turn string
 		TurnNo          int64 `json:"turn_no"`
@@ -676,7 +684,11 @@ func TestWholePath(t *testing.T) {
 	}
 	u.run("finish 'The login works.' --good --no-branch")
 	u.end("Done.")
-	if got, _ := d.task("work", 1); got.State != "done" || got.Result != "The login works." || got.NeedsYou {
+	if got, _ := d.task("work", 1); got.State != "done" || got.Result != "The login works." || !got.NeedsYou || !got.Run.Session {
+		t.Errorf("task = %+v, want it to check with its session", got)
+	}
+	d.confirm("work", 1)
+	if got, _ := d.task("work", 1); got.State != "done" || got.NeedsYou {
 		t.Errorf("task = %+v, want it in Done", got)
 	}
 	limited(t, "closing the session", func() { <-agent.gone })
@@ -710,8 +722,8 @@ func TestReview(t *testing.T) {
 	u.run("finish 'The plan is ready.' --good --no-branch")
 	u.end("")
 	got, entries := d.task("work", 1)
-	if got.State != "done" || got.Result != "The plan is ready." || got.NeedsYou {
-		t.Errorf("task = %+v, want it in Done", got)
+	if got.State != "done" || got.Result != "The plan is ready." || !got.NeedsYou {
+		t.Errorf("task = %+v, want it to check", got)
 	}
 	i := slices.IndexFunc(entries, func(e entry) bool { return e.Question == question && e.Kind == "question" })
 	if i < 0 || entries[i].Document != "docs/plan.md" || entries[i].Unsent != 0 {
@@ -750,8 +762,8 @@ func TestWebrev(t *testing.T) {
 	d.passes("work")
 	u.run("finish 'The plan is ready.' --good --no-branch")
 	u.end("")
-	if got, _ := d.task("work", 1); got.State != "done" || got.NeedsYou {
-		t.Errorf("task = %+v, want it in Done", got)
+	if got, _ := d.task("work", 1); got.State != "done" || !got.NeedsYou {
+		t.Errorf("task = %+v, want it to check", got)
 	}
 }
 

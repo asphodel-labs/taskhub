@@ -193,7 +193,7 @@ func (s *Server) handler() http.Handler {
 		"/api/tasks/{id}/open":       s.open,
 		"/api/tasks/{id}/autopilot":  s.taskAutopilot,
 		"/api/tasks/{id}/draft":      s.draft,
-		"/api/tasks/{id}/read":       s.markRead,
+		"/api/tasks/{id}/confirm":    s.confirm,
 	} {
 		mux.HandleFunc("POST "+path, s.api(do))
 	}

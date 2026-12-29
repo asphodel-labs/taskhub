@@ -50,7 +50,7 @@ type taskJSON struct {
 	Result      string           `json:"result"`
 	ResultHTML  string           `json:"result_html"`
 	ResultKind  store.ResultKind `json:"result_kind"`
-	Unread      bool             `json:"unread"`
+	ToCheck     bool             `json:"to_check"` // the user has not confirmed the result yet
 	Draft       string           `json:"draft"`
 	DraftFor    int64            `json:"draft_question"` // open when the user began the draft, 0 for none
 	CreatedAt   int64            `json:"created_at"`
@@ -231,7 +231,7 @@ func (s *Server) task(r *http.Request) (any, string, error) {
 func (s *Server) taskJSON(c store.TaskCard) (taskJSON, error) {
 	t := taskJSON{ID: c.ID, Title: c.Title, Project: s.project(c.ProjectPath), State: c.State, NeedsYou: c.NeedsUser(),
 		Stage: c.Stage, Phrase: c.Phrase, Steps: c.Steps, StepsDone: c.StepsDone, LeftMin: c.LeftMin, LeftAt: c.LeftAt,
-		Autopilot: c.Autopilot, Result: c.Result, ResultKind: c.ResultKind, Unread: c.Unread, Draft: c.Draft, DraftFor: c.DraftQuestion,
+		Autopilot: c.Autopilot, Result: c.Result, ResultKind: c.ResultKind, ToCheck: c.ToCheck, Draft: c.Draft, DraftFor: c.DraftQuestion,
 		CreatedAt: c.CreatedAt, FinishedAt: c.FinishedAt, ClosedAt: c.ClosedAt, WaitedMS: c.Waited, LeftWaited: c.LeftWaited, WaitingText: c.Texts,
 		Run:       runJSON{ID: c.Run.ID, State: c.Run.State, Turn: c.Run.Turn, TurnNo: c.Run.TurnNo, Session: c.Session},
 		Questions: []questionJSON{}, Offers: []offerJSON{}, Pulls: s.pullsJSON(c.Pulls), Branch: branchOf(c.Branch)}

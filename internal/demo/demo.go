@@ -518,11 +518,25 @@ func pull(ago int, task int64, status store.PullStatus, url string) step {
 	}}
 }
 
-// finish ends a task as the hub does: its session closes.
+// confirm is the user's click on Done.
+func confirm(ago int, task int64) step {
+	return step{ago, func(f *filler) error {
+		t, err := f.store.Task(f.ctx, task)
+		if err != nil {
+			return err
+		}
+		return f.store.Confirm(f.ctx, task, t.FinishedAt)
+	}}
+}
+
+// finish ends a task that the user confirms at once, as the hub does: its session closes.
 func finish(ago int, task int64, kind store.ResultKind, result string) step {
 	return step{ago, func(f *filler) error {
 		c := f.agents[task]
 		if err := f.store.Finish(f.ctx, c, result, kind); err != nil {
+			return err
+		}
+		if err := confirm(ago, task).do(f); err != nil {
 			return err
 		}
 		if err := f.end(c); err != nil {
@@ -532,7 +546,7 @@ func finish(ago int, task int64, kind store.ResultKind, result string) step {
 	}}
 }
 
-// finishOn ends a task whose work is on a branch. Its session stays open.
+// finishOn ends a task whose work is on a branch. Its session stays open, and the user has not checked it yet.
 func finishOn(ago int, task int64, branch store.Branch, result string) step {
 	return step{ago, func(f *filler) error {
 		return f.store.FinishOn(f.ctx, f.agents[task], result, store.ResultGood, &branch)

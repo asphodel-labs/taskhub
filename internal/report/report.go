@@ -316,7 +316,7 @@ func (c Call) finish(ctx context.Context) (string, error) {
 	if errors.Is(err, store.ErrStepsLeft) {
 		return "", fmt.Errorf("not finished, %w\nIf they are done, or not needed any more, run `%s plan` with the steps as they are now. Then run finish again", err, c.Command)
 	}
-	text := "The task is finished, and the user sees the result."
+	text := "The user now checks the result, and confirms it or writes what is missing."
 	if branch != nil && branch.Place == git.Unmerged {
 		text += fmt.Sprintf(" It has the label \"Not merged\": the main branch lacks %d commits of %s. If the user has not decided yet what happens with this branch, "+
 			"ask now with `%s need`: merge it, open a pull request, or leave it. Then run finish again", branch.Missing, branch.Name, c.Command)

@@ -176,19 +176,19 @@ func TestDismissOffer(t *testing.T) {
 	}
 }
 
-func TestMarkRead(t *testing.T) {
+func TestConfirm(t *testing.T) {
 	s := newStore(t)
 	c := activeRun(t, s, newTask(t, s))
 	if err := s.Finish(t.Context(), c, "42", ResultAnswer); err != nil {
 		t.Fatal(err)
 	}
 	finished := card(t, s, 1).FinishedAt
-	if err := s.MarkRead(t.Context(), 1, finished-1); !errors.Is(err, ErrChanged) || !card(t, s, 1).Unread {
-		t.Errorf("an older result: %v, want ErrChanged and unread", err)
+	if err := s.Confirm(t.Context(), 1, finished-1); !errors.Is(err, ErrChanged) || !card(t, s, 1).ToCheck {
+		t.Errorf("an older result: %v, want ErrChanged and still to check", err)
 	}
 	for range 2 {
-		if err := s.MarkRead(t.Context(), 1, finished); err != nil || card(t, s, 1).Unread {
-			t.Errorf("MarkRead = %v, want read", err)
+		if err := s.Confirm(t.Context(), 1, finished); err != nil || card(t, s, 1).ToCheck {
+			t.Errorf("Confirm = %v, want it confirmed", err)
 		}
 	}
 }
@@ -411,7 +411,8 @@ func TestPageKeepsOldTaskThatNeedsUser(t *testing.T) {
 		"permission": func(s *Store, c Caller) {
 			ask(t, s, c, Question{Source: SourcePermission, Options: []string{"Yes", AnswerNo}})
 		},
-		"nothing": func(*Store, Caller) {},
+		"result to check": func(*Store, Caller) {},
+		"nothing":         func(s *Store, _ Caller) { confirmTask(t, s, 1) },
 	} {
 		s := newStore(t)
 		c := activeRun(t, s, newTask(t, s))
@@ -607,5 +608,13 @@ func TestSourceOfOfferWithNotes(t *testing.T) {
 		if err != nil || len(entries) != 2 || entries[1].OfferID == 0 || entries[1].Source != want {
 			t.Errorf("entries = %+v, %v, want the source %q", entries, err, want)
 		}
+	}
+}
+
+// confirmTask is the user's click on Done.
+func confirmTask(t *testing.T, s *Store, id int64) {
+	t.Helper()
+	if err := s.Confirm(t.Context(), id, card(t, s, id).FinishedAt); err != nil {
+		t.Fatal(err)
 	}
 }

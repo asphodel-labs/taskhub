@@ -14,7 +14,7 @@ type Work struct {
 	// RouterWaits says that a text for the router waits, is being sent, has no confirmed author yet, or
 	// was given to its run by a hook without proof so far.
 	RouterWaits bool
-	// NeedsUser says that a task has an open question to the user, an open offer or an unread result.
+	// NeedsUser says that a task has an open question to the user, an open offer or a result to check.
 	NeedsUser bool
 	OpenTasks bool // at least one task is new, opening or running
 }

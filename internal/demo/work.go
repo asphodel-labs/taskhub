@@ -102,6 +102,7 @@ var steps = []step{
 	stage(150, 3, "implementing", "The file size is kept in 32 bits; changing it to 64", 25),
 	pull(132, 3, store.PullStatus{Title: "Keep the file size in 64 bits", State: store.PullOpen, Checks: "FAILURE", Mergeable: "CONFLICTING", Review: "REVIEW_REQUIRED"}, "https://github.com/example/backup/pull/59"),
 	finishOn(131, 3, store.Branch{Name: "large-files", Commit: "3", Place: git.Unmerged, Missing: 3}, "Files of any size are backed up. The size was kept in 32 bits. The backup of last night ran again and is complete.\n\n"+longResult),
+	confirm(130, 3),
 
 	start(131, "web/shop", "Move the shop to the new payment service", "move payments to the new service, keep the old one as a fallback until next week"),
 	stage(129, 5, "planning", "Reading how both services report a failed payment", 150),

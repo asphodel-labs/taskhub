@@ -108,13 +108,13 @@ func (s *Store) FinishOn(ctx context.Context, c Caller, result string, kind Resu
 	})
 }
 
-// saveResult closes a task with a result that author wrote.
+// saveResult closes a task with a result that author wrote. The user must still confirm it.
 func saveResult(ctx context.Context, tx *sql.Tx, taskID int64, author Author, result string, kind ResultKind) error {
 	if err := setTaskState(ctx, tx, taskID, TaskDone); err != nil {
 		return err
 	}
-	if _, err := change(ctx, tx, "save result", `UPDATE tasks SET result = ?, result_kind = ?, unread = ? WHERE id = ?`,
-		result, kind, kind == ResultAnswer, taskID); err != nil {
+	if _, err := change(ctx, tx, "save result", `UPDATE tasks SET result = ?, result_kind = ?, unread = 1 WHERE id = ?`,
+		result, kind, taskID); err != nil {
 		return err
 	}
 	return addEntry(ctx, tx, taskID, author, KindResult, result)

@@ -108,9 +108,9 @@ func (s *Store) DismissOffer(ctx context.Context, offerID int64) error {
 	})
 }
 
-// MarkRead records that the user has read the result of a task. finishedAt is Task.FinishedAt of the result
-// that the user saw: a later one stays unread.
-func (s *Store) MarkRead(ctx context.Context, taskID, finishedAt int64) error {
+// Confirm records that the user has checked the result of a task, so that it is done. finishedAt is Task.FinishedAt
+// of the result that the user saw: a later one still has to be checked.
+func (s *Store) Confirm(ctx context.Context, taskID, finishedAt int64) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		task, err := getTask(ctx, tx, taskID)
 		if err != nil {
@@ -119,10 +119,10 @@ func (s *Store) MarkRead(ctx context.Context, taskID, finishedAt int64) error {
 		if task.FinishedAt != finishedAt {
 			return fmt.Errorf("task %d: %w", taskID, ErrChanged)
 		}
-		if !task.Unread {
+		if !task.ToCheck {
 			return nil
 		}
-		_, err = change(ctx, tx, "mark as read", `UPDATE tasks SET unread = 0 WHERE id = ?`, taskID)
+		_, err = change(ctx, tx, "confirm result", `UPDATE tasks SET unread = 0 WHERE id = ?`, taskID)
 		return err
 	})
 }

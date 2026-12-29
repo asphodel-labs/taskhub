@@ -39,7 +39,7 @@ export function row(task, { time, readAt, autopilot, selected, bar }) {
         h('h3', { title: task.title }, rowButton(task, selected)), number(task.id),
         task.autopilot || autopilot ? icon('autopilot', 'Autopilot is on') : null,
         h('span', { class: 'time', title: `Started at ${logic.clock(task.created_at)}, ${logic.duration(logic.worked(task, time, readAt))} of work` }, logic.duration(time - task.created_at))),
-      h('div', { class: 'line' }, h('span', { class: 'chip' }, label), h('span', { class: 'text', title: text }, text)),
+      h('div', { class: 'line' }, h('span', { class: 'chip' }, label), ...leftChips(task), h('span', { class: 'text', title: text }, text)),
       bar),
     openButton(task));
 }
@@ -179,6 +179,7 @@ function taskButtons(task, autopilot) {
   const seen = { task: task.id, run, turn, 'turn-no': turnNo, state: task.state };
   const own = autopilot ? 'on for all' : task.autopilot ? 'on' : 'off';
   return [
+    task.to_check ? button('Done', 'confirm', { task: task.id, finished: task.finished_at }, { class: 'main', title: 'You have checked the result. If something is missing, write it below instead.' }) : null,
     can.open ? button([icon('session'), 'Open session'], 'open', { task: task.id }) : null,
     logic.isDone(task) ? null : button([icon('autopilot'), 'Autopilot ', h('b', {}, own)], 'autopilot-task', { task: task.id, on: String(!task.autopilot) },
       { class: 'switch', 'aria-pressed': String(task.autopilot || autopilot), title: autopilot ? 'Autopilot is on for all tasks' : 'Gives the recommended answer after a countdown' }),

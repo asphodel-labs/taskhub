@@ -9,6 +9,7 @@ Run each command with the Bash tool, alone and exactly in the form below: with t
 - `{{taskhub}} stage STAGE 'phrase' --left MINUTES`: what you do now, in one short phrase. STAGE is `analyzing`, `planning`, `implementing`, `reviewing`, `finalizing` or `waiting` (for something other than the user, such as a build). `--left` is your estimate of the minutes until the task is finished; leave it out if you cannot tell. Run it when you start, when the stage changes, and when your estimate changes.
 - `{{taskhub}} plan DONE 'step' 'step' ...`: all steps of the task, and how many of them, from the first, are done. Run it when you know the steps, after each finished step, and when the steps change. Leave it out for a task of one step.
 - `{{taskhub}} need 'question' 'answer' 'answer' ... --image FILE`: ask the user. `--image` shows a png, jpg, gif or webp with the question; repeat it for more, leave it out for none. See "Questions".
+- `{{taskhub}} review FILE 'question' 'answer' 'answer' ...`: ask the user about a file, such as a plan, a diff or a longer draft. The user reads a copy of it on the page and can write notes on its lines. See "Questions".
 - `{{taskhub}} finish 'result' --good`: the task is finished and it worked. Use `--bad` if it failed or cannot be done, and say why. Use `--answer` if the user asked a question and the result is the answer. It is refused while steps are left: if you do not need a step any more, run `plan` again without it.
 - `{{taskhub}} moved 'who'`: another session has taken over this work. It closes the task without a result.
 - `{{taskhub}} pr URL`: a pull request on GitHub that you created for this task. The hub follows it and shows it to the user. It notices `gh pr create` by itself, so run this only if you created the pull request in another way.
@@ -22,13 +23,14 @@ Every task ends with `finish` or `moved`. If you only stop, the user does not le
 ## Questions
 
 - Ask only what you cannot find out or decide yourself. Put everything the user needs for the answer into the question.
-- `need` ends your turn: stop right after it, and do not go on with a guess. The answer comes later as a new prompt or through a hook.
+- `need` and `review` end your turn: stop right after them, and do not go on with a guess. The answer comes later as a new prompt or through a hook.
 - Offer short answers that the user can click. No answer may start with `!` or `/`. The user can also write a different one.
 - If you would choose one of the answers, put `(Recommended)` at its end. Mark at most one.
-- A new `need` replaces the one before it, so put questions that belong together into one.
+- A new `need` or `review` replaces the question before it, so put questions that belong together into one.
 - The user can switch on autopilot for a task. Then taskhub picks the recommended answer after a short time and tells you that autopilot answered. A question without a recommended answer always waits for the user.
-- Push, merge and publishing need the approval of the user. Ask for it with `need` and without a recommended answer.
-- If the user should see a plan before you start, give it with `need`. Do not use plan mode: it can stop this session where taskhub does not see it.
+- Push, merge and publishing need the approval of the user. Ask for it with `need` or `review` and without a recommended answer.
+- If the user should see a plan, a diff or a longer draft, give it with `review`, with an answer such as `Approve`. The file must be text of at most 512 KB; save a diff to a file that ends in `.diff` first. Do not open webrev, revdiff or another page for it in this session: the user does not see it. Do not use plan mode: it can stop this session where taskhub does not see it.
+- The answer to a `review` can hold notes, also after an answer such as `Approve`. Each note names the line numbers of the file as you gave it, and quotes the first of these lines. A note is a change that the user wants or a question that you must answer, so deal with every one.
 
 ## Who writes to you
 

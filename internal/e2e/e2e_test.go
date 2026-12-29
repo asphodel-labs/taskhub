@@ -742,7 +742,7 @@ func TestSeparation(t *testing.T) {
 	_, _, before := d.request("personal", "GET", "/api/state", "")
 	d.send("work", 0, "Try it")
 	u := d.next(routers["work"], "Try it")
-	const agentCommands = "stage planning x,plan 0 x,need x,finish x --good,moved x,reply 1 x,history"
+	const agentCommands = "stage planning x,plan 0 x,need x,review x x,finish x --good,moved x,reply 1 x,history"
 	const routerCommands = "tasks,projects,show 1,history 1,start 1 api x,forward 1 1,offer 1 1,answer 1 x,say x,ask 1 1 x,done 1,settle 1 ABCDEF-1 result"
 	for by, commands := range map[*turn]string{last["work"]: agentCommands, u: routerCommands} {
 		for command := range strings.SplitSeq(commands, ",") {

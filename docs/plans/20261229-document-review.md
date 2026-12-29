@@ -186,13 +186,13 @@ This contradicts task 3.
 - Modify: `internal/report/report.go`, `internal/report/report_test.go`
 - Modify: `internal/launch/settings.go`, `internal/launch/launch_test.go`
 - Modify: `internal/prompts/agent.md`, `internal/prompts/prompts_test.go`
-- Modify: `cmd/taskhub/main.go` if the commands are listed there
+- Modify: `cmd/taskhub/main.go`, `internal/e2e/e2e_test.go` (list of commands)
 
-- [ ] add `review`; share the reading of answers with `need`, and the check of the path with `copyImage`
-- [ ] allow it in `reportRules`
-- [ ] change the line in `agent.md` that tells the agent to give a plan with `need`, and describe `review` there: use it for a plan, a diff or a longer draft; save a diff to a file first; give an answer such as "Approve"; do not open webrev, revdiff or another page in the session, because the user does not see it; approval of a push, merge or publication still has no recommended answer
-- [ ] write tests for each kind, the name inside and outside the project, a missing file, a folder, an empty file, one that is too large or not UTF-8, a file of another hub also behind a symlink, and wrong answers
-- [ ] run tests - must pass before task 4
+- [x] add `review`; share the reading of answers with `need`, and the check of the path with `copyImage`
+- [x] allow it in `reportRules`
+- [x] change the line in `agent.md` that tells the agent to give a plan with `need`, and describe `review` there: use it for a plan, a diff or a longer draft; save a diff to a file first; give an answer such as "Approve"; do not open webrev, revdiff or another page in the session, because the user does not see it; approval of a push, merge or publication still has no recommended answer
+- [x] write tests for each kind, the name inside and outside the project, a missing file, a folder, an empty file, one that is too large or not UTF-8, a file of another hub also behind a symlink, and wrong answers
+- [x] run tests - must pass before task 4
 
 ### Task 4: Turn a document into HTML with line numbers
 

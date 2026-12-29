@@ -50,7 +50,7 @@ type hook struct {
 // command one by one, so a rule allows nothing that is written after the command.
 func reportRules(command string) []string {
 	var rules []string
-	for _, name := range []string{"stage", "plan", "need", "finish", "moved", "reply", "pr"} {
+	for _, name := range []string{"stage", "plan", "need", "review", "finish", "moved", "reply", "pr"} {
 		rules = append(rules, fmt.Sprintf("Bash(%s %s *)", command, name))
 	}
 	return append(rules, fmt.Sprintf("Bash(%s history)", command))

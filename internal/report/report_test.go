@@ -203,8 +203,9 @@ func TestFinishKinds(t *testing.T) {
 
 // The user can write in the terminal after the result; then no text of the hub reopens the task.
 func TestReportReopensTask(t *testing.T) {
+	plan := session{T: t}.file("plan.md", "# Plan")
 	for name, report := range map[string][]string{
-		"stage": {"stage", "planning", "more"}, "plan": {"plan", "0", "more"}, "need": {"need", "more?"},
+		"stage": {"stage", "planning", "more"}, "plan": {"plan", "0", "more"}, "need": {"need", "more?"}, "review": {"review", plan, "more?"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newSession(t, false)
@@ -282,7 +283,7 @@ func TestNeedImageTypes(t *testing.T) {
 	}
 }
 
-func TestNeedRefusesImageOfOtherHub(t *testing.T) {
+func TestRefusesFileOfOtherHub(t *testing.T) {
 	s := newSession(t, false)
 	hubs := filepath.Dir(s.env.DataDir)
 	elsewhere, project := t.TempDir(), t.TempDir()
@@ -304,11 +305,79 @@ func TestNeedRefusesImageOfOtherHub(t *testing.T) {
 	for _, path := range []string{foreign, filepath.Join(project, "file.png"), filepath.Join(project, "folder", images.Folder, "a.png"),
 		filepath.Join(elsewhere, images.Folder, "a.png")} {
 		s.refused("belongs to another hub", "need", "q", "--image", path)
+		s.refused("belongs to another hub", "review", path, "q")
 	}
 	if s.revision() != before || s.copies() != 1 {
 		t.Errorf("a refused command left a change or %d images, want 1", s.copies())
 	}
 	s.ok("need", "q", "--image", filepath.Join(s.env.DataDir, images.Folder, "a.png")) // its own hub's
+}
+
+func TestReview(t *testing.T) {
+	s := newSession(t, false)
+	path := s.file("plan.md", "# Plan\r\n\n"+hardText)
+	out := s.ok("review", path, hardText, "Approve", "Change it (Recommended) ")
+	if !strings.Contains(out, "End your turn now") {
+		t.Errorf("output = %q, want the next step", out)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	q, err := s.store.Question(t.Context(), 1)
+	if err != nil || q.Text != hardText || q.Source != store.SourceNeed || q.Recommended == nil || *q.Recommended != 1 ||
+		!reflect.DeepEqual(q.Options, []string{"Approve", "Change it (Recommended)"}) {
+		t.Errorf("question = %+v, %v", q, err)
+	}
+	want := store.Document{Name: path, Kind: store.DocumentMarkdown, Body: "# Plan\r\n\n" + hardText, Notes: []store.Note{}}
+	if d, err := s.store.Document(t.Context(), 1); err != nil || !reflect.DeepEqual(d, want) {
+		t.Errorf("document = %+v, %v, want %+v", d, err, want)
+	}
+	s.ok("review", s.file("largest.txt", strings.Repeat("a", maxDocument)), "q")
+}
+
+func TestReviewKinds(t *testing.T) {
+	s := newSession(t, false)
+	for i, tt := range []struct {
+		name string
+		want store.DocumentKind
+	}{
+		{"a.md", store.DocumentMarkdown}, {"a.markdown", store.DocumentMarkdown}, {"README.MD", store.DocumentMarkdown},
+		{"a.diff", store.DocumentDiff}, {"a.patch", store.DocumentDiff},
+		{"a.txt", store.DocumentText}, {"main.go", store.DocumentText}, {"LICENSE", store.DocumentText},
+	} {
+		s.ok("review", s.file(tt.name, "x"), "q")
+		if d, err := s.store.Document(t.Context(), int64(i+1)); err != nil || d.Kind != tt.want {
+			t.Errorf("%s: kind = %q, %v, want %q", tt.name, d.Kind, err, tt.want)
+		}
+	}
+}
+
+func TestDocumentName(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, link := filepath.Join(base, "api"), filepath.Join(base, "link")
+	other := filepath.Join(base, "api-old", "plan.md")
+	if err := errors.Join(os.MkdirAll(filepath.Join(project, "docs"), 0o700), os.Mkdir(filepath.Dir(other), 0o700),
+		os.Symlink(project, link), os.WriteFile(other, []byte("x"), 0o600), os.Symlink(other, filepath.Join(project, "linked.md"))); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(project)
+	for _, tt := range []struct{ name, project, path, want string }{
+		{"in the project", project, filepath.Join(project, "docs", "plan.md"), "docs/plan.md"},
+		{"relative path", project, "docs/../docs/plan.md", "docs/plan.md"},
+		{"project behind a symlink", link, filepath.Join(project, "docs", "plan.md"), "docs/plan.md"},
+		{"path behind a symlink", project, filepath.Join(link, "docs", "plan.md"), "docs/plan.md"},
+		{"file is a symlink", project, filepath.Join(project, "linked.md"), "linked.md"},
+		{"name starts with dots", project, filepath.Join(project, "..plan.md"), "..plan.md"},
+		{"folder next to the project", project, other, other},
+		{"relative path to the outside", project, "../api-old/plan.md", other},
+	} {
+		if got, err := documentName(tt.project, tt.path); err != nil || got != tt.want {
+			t.Errorf("%s: name = %q, %v, want %q", tt.name, got, err, tt.want)
+		}
+	}
 }
 
 func TestEndClosesNeed(t *testing.T) {
@@ -454,7 +523,7 @@ func TestRouterSession(t *testing.T) {
 	s.refused("something is missing", "history")
 	s.refused("not found", "history", "7")
 	s.refused("not the number of a task", "history", "x")
-	for _, args := range [][]string{{"stage", "planning", "x"}, {"plan", "0", "x"}, {"need", "q"}, {"finish", "r", "--good"}, {"moved", "x"}} {
+	for _, args := range [][]string{{"stage", "planning", "x"}, {"plan", "0", "x"}, {"need", "q"}, {"review", "x", "q"}, {"finish", "r", "--good"}, {"moved", "x"}} {
 		s.refused("Only the agent of a task", args...)
 	}
 }
@@ -503,6 +572,7 @@ func TestRefusedArguments(t *testing.T) {
 		t.Fatal(err)
 	}
 	image := s.file("a.png", png)
+	plan := s.file("plan.md", "# Plan")
 	for _, tt := range []struct {
 		want string
 		args []string
@@ -530,6 +600,18 @@ func TestRefusedArguments(t *testing.T) {
 		{"larger than 20 MB", []string{"need", "q", "--image", big}},
 		{"not a file", []string{"need", "q", "--image", t.TempDir()}},
 		{"no such file", []string{"need", "q", "--image", "/nope.png"}},
+		{"usage: " + program + " review FILE", []string{"review", plan}},
+		{"--image is not a flag", []string{"review", plan, "q", "--image", image}},
+		{"mark at most one", []string{"review", plan, "q", "a (Recommended)", "b (Recommended)"}},
+		{"start it with a word", []string{"review", plan, "q", "!ls"}},
+		{"start it with a word", []string{"review", plan, "q", "/clear"}},
+		{"no such file", []string{"review", "/nope.md", "q"}},
+		{"not a file", []string{"review", t.TempDir(), "q"}},
+		{"the file is empty", []string{"review", s.file("empty.md", ""), "q"}},
+		{"the file is empty", []string{"review", s.file("blank.md", " \n\n"), "q"}},
+		{"larger than 512 KB", []string{"review", s.file("big.md", strings.Repeat("a", maxDocument+1)), "q"}},
+		{"not a text in UTF-8", []string{"review", s.file("latin.md", "caf\xe9"), "q"}},
+		{"not a text in UTF-8", []string{"review", s.file("nul.md", "a\x00b"), "q"}},
 	} {
 		t.Run(fmt.Sprint(tt.args), func(t *testing.T) {
 			s := s
@@ -567,7 +649,7 @@ func TestForeignSession(t *testing.T) {
 			s.T = t
 			before := s.revision()
 			tt.change(&s.env)
-			for _, args := range [][]string{{"stage", "planning", "x"}, {"plan", "0", "x"}, {"need", "q", "--image", image},
+			for _, args := range [][]string{{"stage", "planning", "x"}, {"plan", "0", "x"}, {"need", "q", "--image", image}, {"review", image, "q"},
 				{"finish", "r", "--good"}, {"moved", "x"}, {"reply", "1", "x"}, {"history"}} {
 				s.refused(tt.want, args...)
 			}

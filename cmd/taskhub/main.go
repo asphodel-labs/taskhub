@@ -67,6 +67,7 @@ var commands = map[string]command{
 	"stage":   {run: runReport("stage")},
 	"plan":    {run: runReport("plan")},
 	"need":    {run: runReport("need")},
+	"review":  {run: runReport("review")},
 	"finish":  {run: runReport("finish")},
 	"moved":   {run: runReport("moved")},
 	"reply":   {run: runReport("reply")},

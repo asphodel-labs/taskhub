@@ -2,6 +2,7 @@
 package report
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/asphodel-labs/taskhub/internal/config"
 	"github.com/asphodel-labs/taskhub/internal/github"
@@ -45,10 +47,17 @@ type Command struct {
 	Run   func(Call, context.Context) (string, error)
 }
 
+// maxDocument is the size of the largest file to review. It is an estimate, not a measured limit.
+const maxDocument = 512 << 10
+
+// endTurn is what the agent reads after a question to the user.
+const endTurn = "End your turn now, without a guess: the answer comes as a new prompt or through a hook."
+
 var commands = map[string]Command{
 	"stage":   {"stage STAGE 'phrase' [--left MINUTES]", map[string]bool{"left": true}, Call.stage},
 	"plan":    {"plan DONE 'step' 'step' ...", nil, Call.plan},
 	"need":    {"need 'question' ['answer' ...] [--image FILE]", map[string]bool{"image": true}, Call.need},
+	"review":  {"review FILE 'question' ['answer' ...]", nil, Call.review},
 	"finish":  {"finish 'result' --good|--bad|--answer", map[string]bool{"good": false, "bad": false, "answer": false}, Call.finish},
 	"moved":   {"moved 'who'", nil, Call.moved},
 	"reply":   {"reply NUMBER 'text'", nil, Call.reply},
@@ -145,25 +154,9 @@ func (c Call) need(ctx context.Context) (_ string, err error) {
 	if err := c.Args.Count(1, -1); err != nil {
 		return "", err
 	}
-	q := store.Question{Source: store.SourceNeed, Text: c.Args.Texts[0]}
-	for i, option := range c.Args.Texts[1:] {
-		option = strings.TrimSpace(option)
-		answer, recommended := strings.CutSuffix(option, store.RecommendedMark)
-		if recommended {
-			if q.Recommended != nil {
-				return "", fmt.Errorf("two answers end with %s: mark at most one", store.RecommendedMark)
-			}
-			q.Recommended = &i
-		}
-		// a click sends the answer as a prompt
-		answer, err := store.CleanText(answer)
-		if errors.Is(err, store.ErrShellCommand) || strings.HasPrefix(strings.TrimSpace(answer), "/") || strings.HasPrefix(strings.TrimSpace(answer), "!") {
-			return "", fmt.Errorf("the answer %q starts with ! or /, so a click would run it as a command: start it with a word", option)
-		}
-		if err != nil {
-			return "", fmt.Errorf("the answer %q: %w", option, err)
-		}
-		q.Options = append(q.Options, option)
+	q, err := question(c.Args.Texts[0], c.Args.Texts[1:])
+	if err != nil {
+		return "", err
 	}
 	defer func() {
 		if err != nil {
@@ -182,7 +175,64 @@ func (c Call) need(ctx context.Context) (_ string, err error) {
 	if _, err := c.Store.OpenQuestion(ctx, c.Caller, q); err != nil {
 		return "", err
 	}
-	return "The user sees the question. End your turn now, without a guess: the answer comes as a new prompt or through a hook.", nil
+	return "The user sees the question. " + endTurn, nil
+}
+
+// question returns a question to the user with the answers to click.
+func question(text string, options []string) (store.Question, error) {
+	q := store.Question{Source: store.SourceNeed, Text: text}
+	for i, option := range options {
+		option = strings.TrimSpace(option)
+		answer, recommended := strings.CutSuffix(option, store.RecommendedMark)
+		if recommended {
+			if q.Recommended != nil {
+				return store.Question{}, fmt.Errorf("two answers end with %s: mark at most one", store.RecommendedMark)
+			}
+			q.Recommended = &i
+		}
+		// a click sends the answer as a prompt
+		answer, err := store.CleanText(answer)
+		if errors.Is(err, store.ErrShellCommand) || strings.HasPrefix(strings.TrimSpace(answer), "/") || strings.HasPrefix(strings.TrimSpace(answer), "!") {
+			return store.Question{}, fmt.Errorf("the answer %q starts with ! or /, so a click would run it as a command: start it with a word", option)
+		}
+		if err != nil {
+			return store.Question{}, fmt.Errorf("the answer %q: %w", option, err)
+		}
+		q.Options = append(q.Options, option)
+	}
+	return q, nil
+}
+
+// review asks a question about a file. The user reads a copy of it and can write notes on its lines.
+func (c Call) review(ctx context.Context) (string, error) {
+	if err := c.Args.Count(2, -1); err != nil {
+		return "", err
+	}
+	run, err := c.Store.CheckCaller(ctx, c.Caller)
+	if err != nil {
+		return "", err
+	}
+	if run.TaskID == 0 {
+		return "", store.ErrNotTask
+	}
+	task, err := c.Store.Task(ctx, run.TaskID)
+	if err != nil {
+		return "", err
+	}
+	q, err := question(c.Args.Texts[1], c.Args.Texts[2:])
+	if err != nil {
+		return "", err
+	}
+	path := c.Args.Texts[0]
+	document, err := readDocument(c.DataDir, task.ProjectPath, path)
+	if err != nil {
+		return "", fmt.Errorf("the file %s: %w", path, err)
+	}
+	q.Document = &document
+	if _, err := c.Store.OpenQuestion(ctx, c.Caller, q); err != nil {
+		return "", err
+	}
+	return "The user sees the question with a copy of the file. " + endTurn, nil
 }
 
 func (c Call) finish(ctx context.Context) (string, error) {
@@ -320,37 +370,89 @@ var authors = map[store.Author]string{
 }
 
 // copyImage copies an image into the hub's data folder: the agent can delete its file at any time.
-// It refuses a file of another hub, also behind a symlink.
 func copyImage(dataDir, path string) (store.Attachment, error) {
-	source, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return store.Attachment{}, err
-	}
-	if source, err = filepath.Abs(source); err != nil {
-		return store.Attachment{}, err
-	}
-	foreign, err := inOtherHub(dataDir, source)
-	if err != nil {
-		return store.Attachment{}, err
-	}
-	if foreign {
-		return store.Attachment{}, errors.New("this file belongs to another hub")
-	}
-	info, err := os.Stat(source)
-	if err != nil {
-		return store.Attachment{}, err
-	}
-	if !info.Mode().IsRegular() {
-		return store.Attachment{}, errors.New("this is not a file")
-	}
-	if info.Size() > images.MaxSize {
-		return store.Attachment{}, fmt.Errorf("the file is larger than %d MB", images.MaxSize>>20)
-	}
-	data, err := os.ReadFile(source)
+	data, err := readFile(dataDir, path, images.MaxSize, fmt.Sprintf("%d MB", images.MaxSize>>20))
 	if err != nil {
 		return store.Attachment{}, err
 	}
 	return images.Save(dataDir, filepath.Base(path), data)
+}
+
+// readDocument reads a file that the user should review.
+func readDocument(dataDir, project, path string) (store.Document, error) {
+	data, err := readFile(dataDir, path, maxDocument, fmt.Sprintf("%d KB", maxDocument>>10))
+	if err != nil {
+		return store.Document{}, err
+	}
+	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+		return store.Document{}, errors.New("this is not a text in UTF-8")
+	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return store.Document{}, errors.New("the file is empty")
+	}
+	name, err := documentName(project, path)
+	if err != nil {
+		return store.Document{}, err
+	}
+	kind := store.DocumentText
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".md", ".markdown":
+		kind = store.DocumentMarkdown
+	case ".diff", ".patch":
+		kind = store.DocumentDiff
+	}
+	return store.Document{Name: name, Kind: kind, Body: string(data)}, nil
+}
+
+// documentName returns the path relative to the project, or the absolute path of a file outside it. Only the folders
+// are resolved: a file that is itself a symlink keeps the name that the agent uses.
+func documentName(project, path string) (string, error) {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	dir, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		return "", err
+	}
+	if root, err := filepath.EvalSymlinks(project); err == nil {
+		project = root
+	}
+	resolved := filepath.Join(dir, filepath.Base(path))
+	if name, err := filepath.Rel(project, resolved); err == nil && filepath.IsLocal(name) {
+		return name, nil
+	}
+	return path, nil
+}
+
+// readFile reads a file that an agent names, of at most limit bytes; size is the limit in words.
+// It refuses a file of another hub, also behind a symlink.
+func readFile(dataDir, path string, limit int64, size string) ([]byte, error) {
+	source, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, err
+	}
+	if source, err = filepath.Abs(source); err != nil {
+		return nil, err
+	}
+	foreign, err := inOtherHub(dataDir, source)
+	if err != nil {
+		return nil, err
+	}
+	if foreign {
+		return nil, errors.New("this file belongs to another hub")
+	}
+	info, err := os.Stat(source)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("this is not a file")
+	}
+	if info.Size() > limit {
+		return nil, fmt.Errorf("the file is larger than %s", size)
+	}
+	return os.ReadFile(source)
 }
 
 // inOtherHub says whether a path without symlinks is in the data folder of another hub. These folders

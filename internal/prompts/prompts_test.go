@@ -18,7 +18,7 @@ func TestAgent(t *testing.T) {
 	if strings.Contains(got, "{{") {
 		t.Error("a placeholder is left")
 	}
-	for _, name := range []string{"stage", "plan", "need", "finish", "moved", "reply", "pr", "history"} {
+	for _, name := range []string{"stage", "plan", "need", "review", "finish", "moved", "reply", "pr", "history"} {
 		if !strings.Contains(got, "`"+command+" "+name) {
 			t.Errorf("the command %s is missing", name)
 		}
@@ -26,6 +26,17 @@ func TestAgent(t *testing.T) {
 	for _, stage := range []string{"analyzing", "planning", "implementing", "reviewing", "finalizing", "waiting"} {
 		if !strings.Contains(got, "`"+stage+"`") {
 			t.Errorf("the stage %s is missing", stage)
+		}
+	}
+}
+
+// The user does not see a page that opens in the session.
+func TestAgentUsesReview(t *testing.T) {
+	got := Agent(command)
+	for _, want := range []string{"give it with `review`", "Do not open webrev, revdiff or another page", "`need` and `review` end your turn",
+		"line numbers of the file as you gave it", "Ask for it with `need` or `review` and without a recommended answer"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("agent.md does not say %q", want)
 		}
 	}
 }

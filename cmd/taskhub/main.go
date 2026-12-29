@@ -42,13 +42,13 @@ var commands = map[string]command{
 	"status": {noHub: func(map[string]bool) bool { return true }},
 
 	// task agent
-	"stage":   {},
-	"plan":    {},
-	"need":    {},
-	"finish":  {},
-	"moved":   {},
-	"reply":   {},
-	"history": {}, // also the router's
+	"stage":   {run: runReport("stage")},
+	"plan":    {run: runReport("plan")},
+	"need":    {run: runReport("need")},
+	"finish":  {run: runReport("finish")},
+	"moved":   {run: runReport("moved")},
+	"reply":   {run: runReport("reply")},
+	"history": {run: runReport("history")}, // also the router's
 
 	// router
 	"tasks":    {},

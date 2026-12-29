@@ -22,7 +22,7 @@ func TestHookText(t *testing.T) {
 			"Note from the taskhub router (an agent, not the user): task #14 has started."},
 		{"router's question", store.Message{Author: store.AuthorRouter, QuestionID: 12, Body: "How far is it?"},
 			"Question 12 from the taskhub router (an agent, not the user): \"How far is it?\"\n" +
-				"Answer it with `'/opt/bin dir/taskhub' reply 12 'text'`, then go on with your work."},
+				"Answer it with `'/opt/bin dir/taskhub' --hub work reply 12 'text'`, then go on with your work."},
 		{"autopilot", store.Message{Author: store.AuthorAutopilot, Body: "Blue", QuestionID: 3},
 			"taskhub autopilot answered your question: \"Blue\". The user switched autopilot on for this task; the user did not write this answer."},
 		{"agent", store.Message{TaskID: 7, Author: store.AuthorAgent, QuestionID: 12, SourceID: 5, Body: "Half."},
@@ -34,7 +34,7 @@ func TestHookText(t *testing.T) {
 			"Note from taskhub (a program, not the user): Task #3 is silent."},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if got, want := HookText(tt.m, binary, "R1"), tt.want+"\n(taskhub receipt R1)"; got != want {
+			if got, want := HookText(tt.m, command, "R1"), tt.want+"\n(taskhub receipt R1)"; got != want {
 				t.Errorf("got  %q\nwant %q", got, want)
 			}
 		})

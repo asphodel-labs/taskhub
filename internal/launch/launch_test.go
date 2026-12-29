@@ -142,7 +142,7 @@ func TestTaskStartsClaude(t *testing.T) {
 	if len(f.started) != 1 || !reflect.DeepEqual(f.started[0], want) {
 		t.Errorf("started = %+v\nwant %+v", f.started, want)
 	}
-	if prompt, err := os.ReadFile(filepath.Join(f.DataDir, "agent.md")); err != nil || !strings.Contains(string(prompt), "'/opt/bin dir/taskhub' finish") {
+	if prompt, err := os.ReadFile(filepath.Join(f.DataDir, "agent.md")); err != nil || !strings.Contains(string(prompt), "'/opt/bin dir/taskhub' --hub work finish") {
 		t.Errorf("agent.md = %q, %v", prompt, err)
 	}
 }
@@ -364,6 +364,7 @@ func TestSettings(t *testing.T) {
 	}
 	var got struct {
 		PromptSuggestionEnabled *bool
+		Permissions             map[string][]string
 		Hooks                   map[string][]struct {
 			Matcher *string
 			Hooks   []struct {
@@ -378,6 +379,11 @@ func TestSettings(t *testing.T) {
 	}
 	if got.PromptSuggestionEnabled == nil || *got.PromptSuggestionEnabled {
 		t.Error("prompt suggestions are not switched off")
+	}
+	const command = "Bash('/opt/bin dir/taskhub' --hub work "
+	if want := map[string][]string{"allow": {command + "stage *)", command + "plan *)", command + "need *)", command + "finish *)",
+		command + "moved *)", command + "reply *)", command + "history)"}}; !reflect.DeepEqual(got.Permissions, want) {
+		t.Errorf("permissions = %q, want %q", got.Permissions, want)
 	}
 	calls := map[string][]string{}
 	for event, groups := range got.Hooks {

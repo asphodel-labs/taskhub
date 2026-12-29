@@ -49,7 +49,7 @@ type Task struct {
 	LeftAt      int64
 	Autopilot   bool
 	Result      string
-	ResultKind  string
+	ResultKind  ResultKind
 	Unread      bool
 	Draft       string
 	CreatedAt   int64
@@ -90,15 +90,6 @@ func (s *Store) SetDraft(ctx context.Context, id int64, text string) error {
 		if err == nil && n == 0 {
 			return fmt.Errorf("task %d: %w", id, ErrNotFound)
 		}
-		return err
-	})
-}
-
-// AddEstimate stores the minutes left that an agent reported.
-func (s *Store) AddEstimate(ctx context.Context, id, minutes int64) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
-		_, err := change(ctx, tx, "save estimate",
-			`INSERT INTO estimates (task_id, given_min, given_at) VALUES (?, ?, ?)`, id, minutes, nowMS())
 		return err
 	})
 }
@@ -170,7 +161,8 @@ func setTaskState(ctx context.Context, tx *sql.Tx, id int64, to TaskState) error
 			to = TaskRunning
 		}
 		if _, err := change(ctx, tx, "reopen task",
-			`UPDATE tasks SET state = ?, result = '', result_kind = '', unread = 0, finished_at = NULL WHERE id = ?`, to, id); err != nil {
+			`UPDATE tasks SET state = ?, result = '', result_kind = '', unread = 0, finished_at = NULL,
+			left_min = NULL, left_at = NULL WHERE id = ?`, to, id); err != nil {
 			return err
 		}
 		// a text that reopened the task earlier is not the reason this time
@@ -178,6 +170,10 @@ func setTaskState(ctx context.Context, tx *sql.Tx, id int64, to TaskState) error
 		return err
 	case TaskDone, TaskMoved:
 		if err := expireOffers(ctx, tx, id); err != nil {
+			return err
+		}
+		// the answer would come after the end of the work
+		if err := closeUserQuestion(ctx, tx, id); err != nil {
 			return err
 		}
 		// expired stays when the task is reopened: the approval was for the work before

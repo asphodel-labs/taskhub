@@ -23,33 +23,34 @@ const (
 var agent string
 
 // CheckBinary refuses a path of taskhub that Command cannot quote. The path is also written inside
-// double quotes, in the line that starts the router.
+// double quotes, in the line that starts the router, and in permission rules, where * matches any text.
 func CheckBinary(path string) error {
-	if strings.ContainsAny(path, "'\"$`\\") {
-		return fmt.Errorf("the path of taskhub, %s, must not contain a quote, $, a backtick or a backslash", path)
+	if strings.ContainsAny(path, "'\"$`\\*") {
+		return fmt.Errorf("the path of taskhub, %s, must not contain a quote, $, a backtick, a backslash or *", path)
 	}
 	return nil
 }
 
-// Command returns the taskhub program as an agent must write it in a shell command. The path must
-// have passed CheckBinary.
-func Command(binary string) string {
-	return "'" + binary + "'"
+// Command returns the start of every shell command that calls taskhub for a hub. An agent must write
+// it in exactly this form, because its permission rules compare the text of the command. The path
+// must have passed CheckBinary; the name of a hub needs no quotes.
+func Command(binary, hub string) string {
+	return "'" + binary + "' --hub " + hub
 }
 
-// Agent returns the system prompt of a task's agent.
-func Agent(binary string) string {
-	return strings.ReplaceAll(agent, "{{taskhub}}", Command(binary))
+// Agent returns the system prompt of a task's agent. command is the result of Command.
+func Agent(command string) string {
+	return strings.ReplaceAll(agent, "{{taskhub}}", command)
 }
 
 // Facts returns the text that "hook prompt" adds to a user's text, or "" if there is nothing to
 // say. It always fits into the limit of Claude Code: a list that is too long is cut. The rest is
-// short: the router's note has at most 2,000 characters.
-func Facts(f store.PromptFacts, binary string) string {
+// short: the router's note has at most 2,000 characters. command is the result of Command.
+func Facts(f store.PromptFacts, command string) string {
 	if f.Run.TaskID == 0 {
 		return routerFacts(f)
 	}
-	return taskFacts(f, binary)
+	return taskFacts(f, command)
 }
 
 func routerFacts(f store.PromptFacts) string {
@@ -74,11 +75,11 @@ func routerFacts(f store.PromptFacts) string {
 	return withList(head+"\n\nAlready done for this message:", lines, maxContext, "")
 }
 
-func taskFacts(f store.PromptFacts, binary string) string {
+func taskFacts(f store.PromptFacts, command string) string {
 	var parts []string
 	if f.Continued {
 		parts = append(parts, fmt.Sprintf("taskhub: an earlier session has worked on this task (#%d). "+
-			"Run `%s history` first to read its conversation.", f.Run.TaskID, Command(binary)))
+			"Run `%s history` first to read its conversation.", f.Run.TaskID, command))
 	}
 	if f.Note != "" {
 		parts = append(parts, "Note from the taskhub router (an agent, not the user): "+f.Note)
@@ -97,7 +98,7 @@ func taskFacts(f store.PromptFacts, binary string) string {
 			reserved += units("\n\n" + part)
 		}
 		images := withList(fmt.Sprintf("taskhub: the user added %s to the prompt above:", count(n, "image")), paths,
-			maxContext-reserved, fmt.Sprintf(": run `%s history` to read their paths", Command(binary)))
+			maxContext-reserved, fmt.Sprintf(": run `%s history` to read their paths", command))
 		parts = slices.Insert(parts, 0, images)
 	}
 	var lines []string

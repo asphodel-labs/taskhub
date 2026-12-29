@@ -9,8 +9,9 @@ import (
 
 // HookText returns the complete text that a hook gives to Claude for a message. It names the
 // author, because Claude Code labels every hook text as not from the user, and ends with the receipt.
-func HookText(m store.Message, binary, receipt string) string {
-	return authored(m, binary) + "\n(taskhub receipt " + receipt + ")"
+// command is the result of Command.
+func HookText(m store.Message, command, receipt string) string {
+	return authored(m, command) + "\n(taskhub receipt " + receipt + ")"
 }
 
 // FitsContext says whether Claude Code gives a text to the model whole as additionalContext.
@@ -18,7 +19,7 @@ func FitsContext(text string) bool {
 	return units(text) <= maxContext
 }
 
-func authored(m store.Message, binary string) string {
+func authored(m store.Message, command string) string {
 	quoted := `"` + m.Body + `"`
 	switch m.Author {
 	case store.AuthorUser:
@@ -26,7 +27,7 @@ func authored(m store.Message, binary string) string {
 	case store.AuthorRouter:
 		if m.QuestionID != 0 {
 			return fmt.Sprintf("Question %d from the taskhub router (an agent, not the user): %s\nAnswer it with `%s reply %d 'text'`, then go on with your work.",
-				m.QuestionID, quoted, Command(binary), m.QuestionID)
+				m.QuestionID, quoted, command, m.QuestionID)
 		}
 		return "Note from the taskhub router (an agent, not the user): " + m.Body
 	case store.AuthorAutopilot:

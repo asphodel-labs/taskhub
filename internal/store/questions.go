@@ -34,8 +34,8 @@ const (
 // AnswerNo is the option of a permission question that refuses the request.
 const AnswerNo = "No"
 
-// recommendedMark ends the option that the agent would choose.
-const recommendedMark = "(Recommended)"
+// RecommendedMark ends the option that the agent would choose.
+const RecommendedMark = "(Recommended)"
 
 const (
 	reasonEnded       = "The session ended before this was sent."
@@ -75,6 +75,9 @@ type Question struct {
 	OpenedAt    int64
 	ResolvedAt  int64 // 0 while it is open
 	Permission
+	// Images belong to the question's entry in the conversation. Only OpenQuestion uses them; their
+	// ID is ignored.
+	Images []Attachment
 }
 
 // Permission is the part of a question that only a permission request has.
@@ -91,21 +94,25 @@ type Request struct {
 	Input    string // JSON with sorted keys
 }
 
-// OpenQuestion stores a question of the caller's run to the user. A need or a silence replaces the
-// task's older one, and offers made before it expire.
+// OpenQuestion stores a question of the caller's run to the user, and adds it to the conversation. A
+// need or a silence replaces the task's older one, and offers made before it expire.
 func (s *Store) OpenQuestion(ctx context.Context, c Caller, q Question) (id int64, err error) {
 	options, err := json.Marshal(append([]string{}, q.Options...))
 	if err != nil {
 		return 0, fmt.Errorf("encode options: %w", err)
 	}
 	err = s.write(ctx, func(tx *sql.Tx) error {
-		run, err := callerRun(ctx, tx, c)
+		run, err := taskRun(ctx, tx, c)
 		if err != nil {
 			return err
 		}
+		if q.Source == SourceNeed { // see report
+			if _, err := reopenClosed(ctx, tx, run.TaskID); err != nil {
+				return err
+			}
+		}
 		if q.Source != SourcePermission {
-			if _, err := change(ctx, tx, "close older questions", `UPDATE questions SET state = 'closed', resolved_at = ?
-				WHERE task_id = ? AND source IN ('need', 'silence') AND state = 'open'`, nowMS(), run.TaskID); err != nil {
+			if err := closeUserQuestion(ctx, tx, run.TaskID); err != nil {
 				return err
 			}
 			if err := expireOffers(ctx, tx, run.TaskID); err != nil {
@@ -120,9 +127,28 @@ func (s *Store) OpenQuestion(ctx context.Context, c Caller, q Question) (id int6
 		if err != nil {
 			return fmt.Errorf("save question: %w", err)
 		}
+		entry, err := addMessage(ctx, tx, Message{TaskID: run.TaskID, Recipient: ToUser, Author: AuthorAgent, Kind: KindQuestion,
+			Body: q.Text, QuestionID: id, State: MessageShown})
+		if err != nil {
+			return err
+		}
+		for i, image := range q.Images {
+			if _, err := change(ctx, tx, "save image",
+				`INSERT INTO attachments (message_id, position, name, mime, path, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+				entry, i, image.Name, image.MIME, image.Path, nowMS()); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	return id, err
+}
+
+// closeUserQuestion closes the need or silence of a task that is still open.
+func closeUserQuestion(ctx context.Context, tx *sql.Tx, taskID int64) error {
+	_, err := change(ctx, tx, "close older questions", `UPDATE questions SET state = 'closed', resolved_at = ?
+		WHERE task_id = ? AND source IN ('need', 'silence') AND state = 'open'`, nowMS(), taskID)
+	return err
 }
 
 // Question returns a question by its number.
@@ -156,7 +182,7 @@ func (s *Store) Answer(ctx context.Context, questionID int64, by Author, text st
 			m.IdleOnly, m.State = false, MessageShown
 		} else {
 			if isOption {
-				text = strings.TrimSuffix(text, recommendedMark)
+				text = strings.TrimSuffix(text, RecommendedMark)
 			}
 			if text, err = CleanText(text); err != nil {
 				return err
@@ -207,34 +233,39 @@ func (s *Store) CloseQuestion(ctx context.Context, questionID int64) error {
 
 // ToolRan handles the end of a tool call: a permission request for it that is still open was
 // allowed in the terminal. If the request was refused in the hub, that came too late, and the
-// conversation says so. Nobody can tell which of several identical requests at the same time ran,
-// so then nothing changes: they close when their hook or their agent ends.
+// conversation says so. An allowed request can still run when an identical one opens, so it stays a
+// possible match until a call is counted for it. If nothing tells which of several requests ran,
+// nothing changes: they close when their hook or their agent ends.
 func (s *Store) ToolRan(ctx context.Context, c Caller, r Request) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		run, err := callerRun(ctx, tx, c)
 		if err != nil {
 			return err
 		}
-		var count int
+		var count, open, refused int
 		var id int64
-		var answer string // empty while the request is open
-		// a request that was answered before the next identical one is over
+		// a request that was refused before the next identical one is over
 		err = tx.QueryRowContext(ctx, `WITH same AS (SELECT * FROM questions WHERE run_id = ? AND source = 'permission'
 				AND agent_id = ? AND prompt_id = ? AND tool = ? AND input = ?)
-			SELECT count(*), coalesce(max(id), 0), coalesce(max(answer), '') FROM same WHERE state <> 'closed'
-				AND NOT EXISTS (SELECT 1 FROM same AS later WHERE later.id > same.id AND later.opened_at > same.resolved_at)`,
-			run.ID, r.AgentID, r.PromptID, r.Tool, r.Input).Scan(&count, &id, &answer)
+			SELECT count(*), count(*) FILTER (WHERE state = 'open'), count(*) FILTER (WHERE answer = ?6), coalesce(min(id), 0)
+			FROM same WHERE state <> 'closed' AND ran = 0 AND NOT (answer = ?6
+				AND EXISTS (SELECT 1 FROM same AS later WHERE later.id > same.id AND later.opened_at > same.resolved_at))`,
+			run.ID, r.AgentID, r.PromptID, r.Tool, r.Input, AnswerNo).Scan(&count, &open, &refused, &id)
 		if err != nil {
 			return fmt.Errorf("find the permission request: %w", err)
 		}
-		if count != 1 || answer != "" && answer != AnswerNo {
+		if count > 0 && open == 0 && refused == 0 { // all were allowed, so it does not matter which one ran
+			_, err := change(ctx, tx, "count tool call", `UPDATE questions SET ran = 1 WHERE id = ?`, id)
+			return err
+		}
+		if count != 1 {
 			return nil
 		}
 		if _, err := change(ctx, tx, "close question",
 			`UPDATE questions SET state = 'closed', resolved_at = coalesce(resolved_at, ?) WHERE id = ?`, nowMS(), id); err != nil {
 			return err
 		}
-		if answer == AnswerNo {
+		if refused > 0 {
 			_, err = addMessage(ctx, tx, Message{TaskID: run.TaskID, Recipient: ToUser, Author: AuthorSystem, Kind: KindNote,
 				Body: noteAlreadyRun, QuestionID: id, State: MessageShown})
 		}

@@ -23,7 +23,7 @@ func (c call) prompt(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	text := prompts.Facts(facts, c.Binary)
+	text := prompts.Facts(facts, prompts.Command(c.Binary, c.Hub))
 	if text == "" {
 		return 0, nil
 	}

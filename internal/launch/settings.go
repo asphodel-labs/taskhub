@@ -22,7 +22,12 @@ const waitTimeout = 2_000_000
 type settings struct {
 	// PromptSuggestionEnabled is off: on the screen a suggestion looks like a draft.
 	PromptSuggestionEnabled bool                   `json:"promptSuggestionEnabled"`
+	Permissions             permissions            `json:"permissions"`
 	Hooks                   map[string][]hookGroup `json:"hooks"`
+}
+
+type permissions struct {
+	Allow []string `json:"allow"`
 }
 
 type hookGroup struct {
@@ -36,10 +41,22 @@ type hook struct {
 	AsyncRewake bool   `json:"asyncRewake,omitempty"`
 }
 
+// reportRules allows the report commands of a task's agent, and only these, for this hub: without
+// them each report would ask the user for permission. Claude Code checks the parts of a compound
+// command one by one, so a rule allows nothing that is written after the command.
+func reportRules(command string) []string {
+	var rules []string
+	for _, name := range []string{"stage", "plan", "need", "finish", "moved", "reply"} {
+		rules = append(rules, fmt.Sprintf("Bash(%s %s *)", command, name))
+	}
+	return append(rules, fmt.Sprintf("Bash(%s history)", command))
+}
+
 // agentSettings returns the settings of a hub's agents. Each hook calls the binary by its full path.
 func agentSettings(binary, hub string) settings {
+	command := prompts.Command(binary, hub)
 	call := func(name string) hook {
-		return hook{Type: "command", Command: fmt.Sprintf("%s --hub %s hook %s", prompts.Command(binary), hub, name)}
+		return hook{Type: "command", Command: command + " hook " + name}
 	}
 	wait := call("wait")
 	wait.Timeout, wait.AsyncRewake = waitTimeout, true
@@ -47,7 +64,7 @@ func agentSettings(binary, hub string) settings {
 	permission.Timeout = waitTimeout
 
 	group := func(hooks ...hook) []hookGroup { return []hookGroup{{Hooks: hooks}} }
-	return settings{Hooks: map[string][]hookGroup{
+	return settings{Permissions: permissions{Allow: reportRules(command)}, Hooks: map[string][]hookGroup{
 		"SessionStart":       group(call("start"), wait),
 		"UserPromptSubmit":   group(call("prompt"), wait),
 		"PostToolUse":        group(call("tool"), wait),
@@ -69,7 +86,7 @@ func writeFiles(dir, binary, hub string) error {
 	if err := replaceFile(filepath.Join(dir, settingsFile), data); err != nil {
 		return err
 	}
-	return replaceFile(filepath.Join(dir, promptFile), []byte(prompts.Agent(binary)))
+	return replaceFile(filepath.Join(dir, promptFile), []byte(prompts.Agent(prompts.Command(binary, hub))))
 }
 
 // replaceFile writes a file in one step: another agent of the hub can start and read it now.

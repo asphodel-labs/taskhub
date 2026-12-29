@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -13,21 +14,39 @@ type Process struct {
 	StartedAt int64 // Unix microseconds
 }
 
+// kinfoProc is replaced in tests.
+var kinfoProc = unix.SysctlKinfoProc
+
 // ThisProcess returns the calling process.
 func ThisProcess() (Process, error) {
 	return processOf(os.Getpid())
 }
 
-// Running says whether the process still exists.
+// Running says whether the process may still exist. It is false only if that is sure: there is no
+// process with this pid, or it started at another time. After a failed look it is true, because the
+// work of a process that is wrongly taken for dead would be given to a second one.
 func (p Process) Running() bool {
+	if p.PID <= 0 { // for kill these are groups of processes
+		return false
+	}
 	now, err := processOf(p.PID)
-	return err == nil && now == p
+	if err != nil {
+		return !errors.Is(unix.Kill(p.PID, 0), unix.ESRCH)
+	}
+	return now == p
 }
 
+// processOf looks up a process. The error does not say whether the process exists: for a missing
+// one it is EIO, as for other short answers of the system.
 func processOf(pid int) (Process, error) {
-	info, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
-	if err != nil {
-		return Process{}, fmt.Errorf("find process %d: %w", pid, err)
+	for {
+		info, err := kinfoProc("kern.proc.pid", pid)
+		if errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if err != nil {
+			return Process{}, fmt.Errorf("find process %d: %w", pid, err)
+		}
+		return Process{PID: pid, StartedAt: info.Proc.P_starttime.Nano() / 1000}, nil
 	}
-	return Process{PID: pid, StartedAt: info.Proc.P_starttime.Nano() / 1000}, nil
 }

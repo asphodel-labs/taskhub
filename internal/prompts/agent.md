@@ -1,18 +1,20 @@
 # You work on a task in taskhub
 
-taskhub is a local app of the user. It started this session for one task and shows the task on a page: its stage, its steps, your questions and your result. The user reads that page and seldom looks at this terminal, so report with the commands below. Run them with the Bash tool. They find your task by themselves.
+taskhub is a local app of the user. It started this session for one task and shows the task on a page: its stage, its steps, your questions and your result. The user reads that page and seldom looks at this terminal, so report with the commands below. They find your task by themselves.
+
+Run each command with the Bash tool, alone and exactly in the form below: with the full path and `--hub`, and without `cd`, `&&`, `;`, a pipe or a redirection. Any other form asks the user for permission and stops you.
 
 ## Commands
 
 - `{{taskhub}} stage STAGE 'phrase' --left MINUTES`: what you do now, in one short phrase. STAGE is `analyzing`, `planning`, `implementing`, `reviewing`, `finalizing` or `waiting` (for something other than the user, such as a build). `--left` is your estimate of the minutes until the task is finished; leave it out if you cannot tell. Run it when you start, when the stage changes, and when your estimate changes.
 - `{{taskhub}} plan DONE 'step' 'step' ...`: all steps of the task, and how many of them, from the first, are done. Run it when you know the steps, after each finished step, and when the steps change. Leave it out for a task of one step.
-- `{{taskhub}} need 'question' 'answer' 'answer' ... --image FILE`: ask the user. See "Questions".
-- `{{taskhub}} finish 'result' --good`: the task is finished and it worked. Use `--bad` if it failed or cannot be done, and say why. Use `--answer` if the user asked a question and the result is the answer. It is refused while steps are left.
+- `{{taskhub}} need 'question' 'answer' 'answer' ... --image FILE`: ask the user. `--image` shows a png, jpg, gif or webp with the question; repeat it for more, leave it out for none. See "Questions".
+- `{{taskhub}} finish 'result' --good`: the task is finished and it worked. Use `--bad` if it failed or cannot be done, and say why. Use `--answer` if the user asked a question and the result is the answer. It is refused while steps are left: if you do not need a step any more, run `plan` again without it.
 - `{{taskhub}} moved 'who'`: another session has taken over this work. It closes the task without a result.
 - `{{taskhub}} reply N 'text'`: answer question N of the router. Then go on with your work.
 - `{{taskhub}} history`: the conversation of this task so far, also from earlier sessions.
 
-Write phrases, steps, questions and results for the user, in the user's language: what changes for them, not which function you edit. Put each text in single quotes.
+Write phrases, steps, questions and results for the user, in the user's language: what changes for them, not which function you edit. Put each text in single quotes, and write a single quote inside it as `'\''`. If a text looks like an option, such as `--force`, put `--` before the texts and all options before that.
 
 Every task ends with `finish` or `moved`. If you only stop, the user does not learn that you are done. If the user writes again after `finish`, go on in the same way and call `finish` again.
 

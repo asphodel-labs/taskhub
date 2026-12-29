@@ -117,6 +117,7 @@ CREATE TABLE questions (
     prompt_id   TEXT    NOT NULL DEFAULT '',
     tool        TEXT    NOT NULL DEFAULT '',
     input       TEXT    NOT NULL DEFAULT '',            -- JSON with sorted keys
+    ran         INTEGER NOT NULL DEFAULT 0 CHECK (ran IN (0, 1)), -- allowed in the hub, and the end of its tool call was seen
     CHECK ((state = 'open') = (resolved_at IS NULL))
 ) STRICT;
 

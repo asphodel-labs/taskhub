@@ -85,7 +85,7 @@ func (c call) tryWake(ctx context.Context) (d store.Delivery, done bool, err err
 		return d, false, nil
 	}
 	d, err = c.store.ClaimWake(ctx, c.caller, func(m store.Message, receipt string) (string, bool) {
-		return prompts.HookText(m, c.Binary, receipt), true
+		return prompts.HookText(m, prompts.Command(c.Binary, c.Hub), receipt), true
 	})
 	if notMine(err) || nothingToSend(err) {
 		return d, false, nil // the next look finds out whether the run has ended

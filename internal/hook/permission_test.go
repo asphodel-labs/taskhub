@@ -11,6 +11,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
@@ -101,7 +102,7 @@ func TestPermissionDecision(t *testing.T) {
 			s.wantDecision(done, tt.want)
 
 			// the answer is only shown, never sent
-			m, err := s.store.Message(t.Context(), 2) // the first one is the prompt
+			m, err := s.store.Message(t.Context(), 3) // after the prompt and the question
 			if err != nil || m.State != store.MessageShown || m.Body != tt.answer || m.QuestionID != 1 {
 				t.Errorf("message = %+v, %v, want the shown answer", m, err)
 			}
@@ -284,11 +285,11 @@ func TestNoAfterYesInTerminal(t *testing.T) {
 	for range 2 { // the second call is a new one
 		s.quiet("tool", s.input("post_tool_use.json"))
 	}
-	m, err := s.store.Message(t.Context(), 3)
+	m, err := s.store.Message(t.Context(), 4)
 	if err != nil || m.Body != "It was already allowed in the terminal." || m.State != store.MessageShown || m.QuestionID != 1 {
 		t.Errorf("message = %+v, %v, want the note", m, err)
 	}
-	if m, err := s.store.Message(t.Context(), 4); err == nil {
+	if m, err := s.store.Message(t.Context(), 5); err == nil {
 		t.Errorf("another message: %+v", m)
 	}
 }
@@ -303,7 +304,7 @@ func TestYesAfterNo(t *testing.T) {
 		s.end(done)
 	}
 	s.quiet("tool", s.input("post_tool_use.json"))
-	if m, err := s.store.Message(t.Context(), 4); err == nil {
+	if m, err := s.store.Message(t.Context(), 6); err == nil { // after the prompt, two questions and two answers
 		t.Errorf("another message: %+v", m)
 	}
 }
@@ -342,7 +343,11 @@ func TestIdenticalRequests(t *testing.T) {
 			if tt.id != 0 {
 				s.wantQuestion(tt.id, store.QuestionAnswered)
 			}
-			if m, err := s.store.Message(t.Context(), 3); err == nil { // after the prompt and the answer
+			last := int64(3) // the prompt and two questions
+			if tt.id != 0 {
+				last++ // the answer
+			}
+			if m, err := s.store.Message(t.Context(), last+1); err == nil {
 				t.Errorf("another message: %+v", m)
 			}
 			s.quiet("stop", s.input("stop.json"))
@@ -351,6 +356,54 @@ func TestIdenticalRequests(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The tool of an allowed request can still run when an identical request opens. Its end says nothing
+// about the second request, but once it is counted, the next end does.
+func TestIdenticalRequestWhileToolRuns(t *testing.T) {
+	setup := func(t *testing.T) (session, func(int64) <-chan result) {
+		s := newSession(t)
+		s.busy()
+		request := func(id int64) <-chan result {
+			time.Sleep(2 * time.Millisecond) // opened in a later millisecond than the last answer
+			return s.request(id, s.input("permission_request.json"))
+		}
+		first := request(1)
+		s.answer(1, "Yes")
+		s.wantDecision(first, `{"behavior":"allow"}`)
+		return s, request
+	}
+	t.Run("opened before the end", func(t *testing.T) {
+		s, request := setup(t)
+		second := request(2)
+		s.quiet("tool", s.input("post_tool_use.json"))
+		s.wantStillWaiting(second)
+		s.wantQuestion(1, store.QuestionAnswered)
+		s.wantQuestion(2, store.QuestionOpen)
+		s.answer(2, "Yes")
+		s.wantDecision(second, `{"behavior":"allow"}`)
+	})
+	t.Run("opened after the end", func(t *testing.T) {
+		s, request := setup(t)
+		s.quiet("tool", s.input("post_tool_use.json"))
+		s.wantQuestion(1, store.QuestionAnswered)
+		second := request(2)
+		s.quiet("tool", s.input("post_tool_use.json")) // allowed in the terminal
+		s.wantQuietEnd(second)
+		s.wantQuestion(2, store.QuestionClosed)
+	})
+	t.Run("two allowed at the same time", func(t *testing.T) {
+		s, request := setup(t)
+		second := request(2)
+		s.answer(2, "Yes")
+		s.wantDecision(second, `{"behavior":"allow"}`)
+		for range 2 {
+			s.quiet("tool", s.input("post_tool_use.json"))
+		}
+		third := request(3)
+		s.quiet("tool", s.input("post_tool_use.json"))
+		s.wantQuietEnd(third)
+	})
 }
 
 func TestTwoSubagentsAsk(t *testing.T) {

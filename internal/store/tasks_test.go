@@ -106,7 +106,7 @@ func TestReopenContinuesLiveRun(t *testing.T) {
 	}
 }
 
-func TestDraftAndEstimates(t *testing.T) {
+func TestDraft(t *testing.T) {
 	s := newStore(t)
 	ctx := t.Context()
 	id := newTask(t, s)
@@ -120,16 +120,4 @@ func TestDraftAndEstimates(t *testing.T) {
 		t.Errorf("draft of an unknown task: %v, want ErrNotFound", err)
 	}
 
-	for _, minutes := range []int64{30, 10} {
-		if err := s.AddEstimate(ctx, id, minutes); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got, err := s.Estimates(ctx, id)
-	if err != nil || len(got) != 2 || got[0].GivenMin != 30 || got[1].GivenMin != 10 || got[0].GivenAt == 0 {
-		t.Errorf("estimates = %+v, %v, want 30 and 10", got, err)
-	}
-	if err := s.AddEstimate(ctx, 99, 1); err == nil {
-		t.Error("estimate of an unknown task: no error")
-	}
 }

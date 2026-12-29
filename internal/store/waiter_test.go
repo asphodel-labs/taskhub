@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestWaiter(t *testing.T) {
@@ -46,6 +48,67 @@ func TestWaiter(t *testing.T) {
 	}
 	if got := run(t, s, c.RunID).Waiter; got != this || !got.Running() {
 		t.Errorf("waiter = %+v, want %+v", got, this)
+	}
+}
+
+// failLookup makes the next lookups of a process fail with these errors.
+func failLookup(t *testing.T, errs ...error) {
+	t.Helper()
+	real := kinfoProc
+	t.Cleanup(func() { kinfoProc = real })
+	kinfoProc = func(name string, args ...int) (*unix.KinfoProc, error) {
+		if len(errs) == 0 {
+			return real(name, args...)
+		}
+		err := errs[0]
+		errs = errs[1:]
+		return nil, err
+	}
+}
+
+// TestWaiterAfterFailedLookup checks that a waiter keeps its place while nobody can say whether it runs.
+func TestWaiterAfterFailedLookup(t *testing.T) {
+	this, err := ThisProcess()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone := exec.Command(os.Args[0], "-test.run=^$")
+	if err := gone.Run(); err != nil {
+		t.Fatal(err)
+	}
+	dead := Process{PID: gone.Process.Pid, StartedAt: this.StartedAt}
+	reused := Process{PID: this.PID, StartedAt: this.StartedAt - 1}
+	second := Process{PID: 1, StartedAt: 1}
+	for _, tt := range []struct {
+		name  string
+		owner Process
+		errs  []error
+		want  error
+	}{
+		{"live owner, short answer", this, []error{unix.EIO}, ErrWaiter},
+		{"live owner, no memory", this, []error{unix.ENOMEM}, ErrWaiter},
+		{"live owner, interrupted", this, []error{unix.EINTR, unix.EINTR}, ErrWaiter},
+		{"reused pid, interrupted", reused, []error{unix.EINTR}, nil},
+		{"dead owner, no memory", dead, []error{unix.ENOMEM}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newStore(t)
+			c := startingRun(t, s, newTask(t, s))
+			if err := s.StartWaiter(t.Context(), c, tt.owner); err != nil {
+				t.Fatal(err)
+			}
+			failLookup(t, tt.errs...)
+			if err := s.StartWaiter(t.Context(), c, second); !errors.Is(err, tt.want) {
+				t.Errorf("second waiter: %v, want %v", err, tt.want)
+			}
+			want := tt.owner
+			if tt.want == nil {
+				want = second
+			}
+			if got := run(t, s, c.RunID).Waiter; got != want {
+				t.Errorf("waiter = %+v, want %+v", got, want)
+			}
+		})
 	}
 }
 

@@ -609,3 +609,29 @@ test('a receipt that fails is sent again', async () => {
   assert.equal(await receipts.send('chat', 6), true);
   assert.deepEqual(told, [['chat', 5], [3, 4], ['chat', 6]]);
 });
+
+const pull = (change = {}) => ({ id: 1, task: 4, task_title: 'Fix it', project: 'web/shop', url: 'https://github.com/o/shop/pull/12', title: 'Faster list', state: 'OPEN',
+  draft: false, mergeable: 'MERGEABLE', review: '', checks: '', unresolved: 0, comments: 0, error: '', checked_at: now, ...change });
+
+test('labels and buttons of a pull request', () => {
+  for (const [change, labels, fixes] of [
+    [{}, [], []],
+    [{ state: '' }, ['Not checked yet'], []],
+    [{ state: '', error: 'offline' }, [], []],
+    [{ state: 'MERGED', checks: 'FAILURE', unresolved: 1 }, ['Merged'], []],
+    [{ state: 'CLOSED', mergeable: 'CONFLICTING' }, ['Closed'], []],
+    [{ draft: true, mergeable: 'CONFLICTING', checks: 'ERROR', review: 'CHANGES_REQUESTED' }, ['Draft', 'Conflicts', 'Checks failed', 'Changes requested'], ['conflicts', 'comments', 'checks']],
+    [{ mergeable: 'UNKNOWN', checks: 'PENDING', review: 'APPROVED', unresolved: 1, comments: 2 }, ['Checks running', 'Approved', '1 open review comment', '2 comments'], ['comments']],
+  ]) {
+    assert.deepEqual(logic.pullLabels(pull(change)).map(({ text }) => text), labels);
+    assert.deepEqual(logic.pullFixes(pull(change)).map(({ what }) => what), fixes);
+  }
+});
+
+test('name, order and search of pull requests', () => {
+  assert.equal(logic.pullName(pull().url), 'shop#12');
+  assert.deepEqual(logic.pullOrder([pull(), pull({ id: 2 }), pull({ id: 3, state: 'MERGED' }), pull({ id: 4, state: '' })]).map(({ id }) => id), [4, 2, 1, 3]);
+  for (const [search, found] of [['', true], ['faster SHOP', true], ['shop#12', true], ['#4', true], ['#12', false], ['fix', true], ['draft', false]]) {
+    assert.equal(logic.matchesPull(pull(), search), found, search);
+  }
+});

@@ -15,8 +15,8 @@ import (
 	_ "modernc.org/sqlite" // the "sqlite" driver
 )
 
-// schemaVersion is the version of schema.sql.
-const schemaVersion = 1
+// schemaVersion is the version of schema.sql with pulls.sql.
+const schemaVersion = 2
 
 // Keys of the meta table. schema.sql adds "revision" and the hub-wide autopilot, "0" or "1".
 const (
@@ -36,6 +36,9 @@ const (
 
 //go:embed schema.sql
 var schema string
+
+//go:embed pulls.sql
+var pullsSchema string // what version 2 adds
 
 var (
 	// ErrMismatch means that the database belongs to another hub, root or window than the config names.
@@ -210,7 +213,7 @@ func (s *Store) inTx(ctx context.Context, opts *sql.TxOptions, fn func(tx *sql.T
 	return nil
 }
 
-// prepare creates the tables in a new database, and checks an existing one.
+// prepare creates the tables in a new database, and checks and upgrades an existing one.
 func (s *Store) prepare(ctx context.Context, hub string) error {
 	exists, err := hasSchema(ctx, s.db)
 	if err != nil {
@@ -219,7 +222,26 @@ func (s *Store) prepare(ctx context.Context, hub string) error {
 	if !exists {
 		return s.write(ctx, func(tx *sql.Tx) error { return create(ctx, tx, hub) })
 	}
-	return check(ctx, s.db, hub)
+	version, err := check(ctx, s.db, hub)
+	if err != nil || version == schemaVersion {
+		return err
+	}
+	return s.write(ctx, func(tx *sql.Tx) error { return upgrade(ctx, tx, hub) })
+}
+
+// upgrade brings a database of version 1 to version 2, unless another process has done it since.
+func upgrade(ctx context.Context, tx *sql.Tx, hub string) error {
+	version, err := check(ctx, tx, hub)
+	if err != nil || version == schemaVersion {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, pullsSchema); err != nil {
+		return fmt.Errorf("upgrade tables: %w", err)
+	}
+	if err := addRevisionTriggers(ctx, tx, []string{"pulls"}); err != nil {
+		return err
+	}
+	return setMeta(ctx, tx, metaVersion, fmt.Sprint(schemaVersion))
 }
 
 // querier is a database or a transaction.
@@ -253,28 +275,27 @@ func hasSchema(ctx context.Context, db *sql.DB) (bool, error) {
 	return n > 0, nil
 }
 
-// check refuses a database that this binary must not use for the hub.
-func check(ctx context.Context, db *sql.DB, hub string) error {
-	var version int
-	err := db.QueryRowContext(ctx, `SELECT value FROM meta WHERE key = ?`, metaVersion).Scan(&version)
+// check returns the version of a database, and refuses one that this binary must not use for the hub.
+func check(ctx context.Context, db querier, hub string) (version int, err error) {
+	err = db.QueryRowContext(ctx, `SELECT value FROM meta WHERE key = ?`, metaVersion).Scan(&version)
 	if err != nil {
-		return fmt.Errorf("read schema version: %w", err)
+		return 0, fmt.Errorf("read schema version: %w", err)
 	}
 	if version > schemaVersion {
-		return fmt.Errorf("schema version %d is newer than %d, update taskhub", version, schemaVersion)
+		return 0, fmt.Errorf("schema version %d is newer than %d, update taskhub", version, schemaVersion)
 	}
 	saved, err := getMeta(ctx, db, metaHub)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if saved != hub {
-		return fmt.Errorf("%w: hub is %q, the database has %q", ErrMismatch, hub, saved)
+		return 0, fmt.Errorf("%w: hub is %q, the database has %q", ErrMismatch, hub, saved)
 	}
-	return nil
+	return version, nil
 }
 
 func create(ctx context.Context, tx *sql.Tx, hub string) error {
-	if _, err := tx.ExecContext(ctx, schema); err != nil {
+	if _, err := tx.ExecContext(ctx, schema+pullsSchema); err != nil {
 		return fmt.Errorf("create tables: %w", err)
 	}
 	if err := setMeta(ctx, tx, metaHub, hub); err != nil {
@@ -283,15 +304,15 @@ func create(ctx context.Context, tx *sql.Tx, hub string) error {
 	if err := setMeta(ctx, tx, metaVersion, fmt.Sprint(schemaVersion)); err != nil {
 		return err
 	}
-	return addRevisionTriggers(ctx, tx)
-}
-
-// addRevisionTriggers makes every change of every table raise the revision.
-func addRevisionTriggers(ctx context.Context, tx *sql.Tx) error {
 	tables, err := tableNames(ctx, tx)
 	if err != nil {
 		return err
 	}
+	return addRevisionTriggers(ctx, tx, tables)
+}
+
+// addRevisionTriggers makes every change of the tables raise the revision.
+func addRevisionTriggers(ctx context.Context, tx *sql.Tx, tables []string) error {
 	for _, table := range tables {
 		for _, event := range []string{"INSERT", "UPDATE", "DELETE"} {
 			when := ""

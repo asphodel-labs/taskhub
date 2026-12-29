@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/asphodel-labs/taskhub/internal/config"
+	"github.com/asphodel-labs/taskhub/internal/execx"
 	"github.com/asphodel-labs/taskhub/internal/launch"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
@@ -58,7 +59,7 @@ func launchIn(ctx context.Context, hubName string, start func(context.Context, l
 	defer func() { err = errors.Join(err, db.Close()) }()
 	return start(ctx, launch.Launcher{
 		Hub: hub, Store: db, DataDir: dir, Binary: binary,
-		PaneID: os.Getenv("AGTERM_PANE_ID"), Environ: os.Environ(), Exec: launch.Exec,
+		PaneID: os.Getenv("AGTERM_PANE_ID"), Environ: os.Environ(), Runner: execx.Exec{}, Exec: launch.Exec,
 	})
 }
 

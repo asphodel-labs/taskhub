@@ -510,6 +510,54 @@ function shorten(url) {
 }
 
 /** Returns finished tasks, the last one first. */
+/** Names a pull request as repo#number. */
+export function pullName(url) {
+  const [, repo, number] = url.match(/\/([^/]+)\/pull\/(\d+)$/) ?? [];
+  return repo ? `${repo}#${number}` : url;
+}
+
+export const isOpenPull = ({ state }) => state === 'OPEN' || state === '';
+
+const several = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
+
+/** Says how a pull request is, as labels with a tone of the page's colours. */
+export function pullLabels(pull) {
+  if (pull.state === 'MERGED') {
+    return [{ text: 'Merged', tone: 'good' }];
+  }
+  if (pull.state === 'CLOSED') {
+    return [{ text: 'Closed', tone: '' }];
+  }
+  if (pull.state === '') {
+    return pull.error ? [] : [{ text: 'Not checked yet', tone: '' }];
+  }
+  const checks = { SUCCESS: ['Checks passed', 'good'], PENDING: ['Checks running', 'working'], EXPECTED: ['Checks running', 'working'],
+    FAILURE: ['Checks failed', 'bad'], ERROR: ['Checks failed', 'bad'] }[pull.checks];
+  const review = { APPROVED: ['Approved', 'good'], CHANGES_REQUESTED: ['Changes requested', 'needs'], REVIEW_REQUIRED: ['Waits for review', ''] }[pull.review];
+  return [pull.draft && ['Draft', ''], pull.mergeable === 'CONFLICTING' && ['Conflicts', 'bad'], checks, review,
+    pull.unresolved > 0 && [several(pull.unresolved, 'open review comment'), 'needs'], pull.comments > 0 && [several(pull.comments, 'comment'), '']]
+    .filter(Boolean).map(([text, tone]) => ({ text, tone }));
+}
+
+/** Returns what the agent can do for a pull request. */
+export function pullFixes(pull) {
+  if (pull.state !== 'OPEN') {
+    return [];
+  }
+  return [pull.mergeable === 'CONFLICTING' && { what: 'conflicts', label: 'Resolve conflicts' },
+    (pull.unresolved > 0 || pull.comments > 0 || pull.review === 'CHANGES_REQUESTED') && { what: 'comments', label: 'Address comments' },
+    ['FAILURE', 'ERROR'].includes(pull.checks) && { what: 'checks', label: 'Fix checks' }].filter(Boolean);
+}
+
+/** Says whether a pull request has all words of the search. #12 is the number of a task. */
+export function matchesPull(pull, search) {
+  const all = [pull.title, pull.task_title, pull.project, pull.url, pullName(pull.url), ...pullLabels(pull).map(({ text }) => text)].join('\n').toLowerCase();
+  return search.toLowerCase().split(/\s+/).filter(Boolean).every((word) => (/^#\d+$/.test(word) ? word === `#${pull.task}` : all.includes(word)));
+}
+
+/** Sorts pull requests: the open ones first, then the newest. */
+export const pullOrder = (pulls) => [...pulls].sort((a, b) => isOpenPull(b) - isOpenPull(a) || b.id - a.id);
+
 export const byEnd = (tasks) => [...tasks].sort((a, b) => b.finished_at - a.finished_at || b.id - a.id);
 
 /** Sums up finished tasks: a line with numbers, and the results by project, the oldest first. */

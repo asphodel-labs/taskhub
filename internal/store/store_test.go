@@ -91,7 +91,7 @@ func TestOpenCreates(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "hub.db")); err != nil {
 		t.Error(err)
 	}
-	for key, want := range map[string]string{metaHub: "work", metaVersion: "1", "autopilot": "0"} {
+	for key, want := range map[string]string{metaHub: "work", metaVersion: "2", "autopilot": "0"} {
 		if got, err := getMeta(t.Context(), s.db, key); err != nil || got != want {
 			t.Errorf("meta %s = %q, %v, want %q", key, got, err, want)
 		}
@@ -151,7 +151,7 @@ func TestOpenRefuses(t *testing.T) {
 	if _, err := Open(t.Context(), dir, "personal"); !errors.Is(err, ErrMismatch) {
 		t.Errorf("open as another hub: %v, want ErrMismatch", err)
 	}
-	mustExec(t, s, `UPDATE meta SET value = '2' WHERE key = 'schema_version'`)
+	mustExec(t, s, `UPDATE meta SET value = '3' WHERE key = 'schema_version'`)
 	if _, err := Open(t.Context(), dir, "work"); err == nil || !strings.Contains(err.Error(), "newer") {
 		t.Errorf("open a newer version: %v, want an error", err)
 	}
@@ -321,6 +321,7 @@ func TestEveryChangeRaisesRevision(t *testing.T) {
 	mustExec(t, s, `INSERT INTO attachments (name, mime, path, created_at) VALUES ('a', 'image/png', 'a', 1)`)
 	mustExec(t, s, `INSERT INTO estimates (task_id, given_min, given_at) VALUES (1, 5, 1)`)
 	mustExec(t, s, `INSERT INTO pauses (task_id, started_at) VALUES (1, 1)`)
+	mustExec(t, s, `INSERT INTO pulls (task_id, url) VALUES (1, 'u')`)
 
 	var tables []string
 	_, err := s.Read(t.Context(), func(tx *sql.Tx) (err error) {
@@ -330,8 +331,8 @@ func TestEveryChangeRaisesRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tables) != 11 {
-		t.Fatalf("tables = %v, want 11", tables)
+	if len(tables) != 12 {
+		t.Fatalf("tables = %v, want 12", tables)
 	}
 
 	conn, err := s.db.Conn(t.Context()) // the pragma below is per connection

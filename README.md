@@ -29,6 +29,7 @@ taskhub runs only on macOS: it controls the agterm app, and it uses macOS system
 | Claude Code, logged in | 2.1.358 |
 | fish as login shell | 4.9.3 |
 | Go, only to build | 1.27.3, the oldest that works |
+| `gh`, logged in, only to follow pull requests | 2.106.0 |
 
 - Other versions and other modes of agterm were not tested.
 - agterm installs `agtermctl` with **Help > Install Command Line Tool…**. `agtermctl restore mode` shows the mode.
@@ -79,6 +80,7 @@ port = 7802
 | `router.command` | Command of the router. Only `--model` and `--effort` may follow the program | `["claude", "--model", "opus", "--effort", "low"]` |
 | `agent.command` | Command of the agent of a task, with any options | `["claude"]` |
 | `agent.second` | Command of a second agent in the right pane | none |
+| `github_user` | GitHub account for the hub, its agents and the second agent. `gh` must be logged in to it: `gh auth status` shows the accounts | the active account of `gh` |
 | `env` | Extra environment of the router and the agents. Not `HOME`, `TASKHUB_*` or `AGTERM_*` | none |
 | `projects` | `workspace` (in agterm, default `projects`) and `description` (for the router) of a project | none |
 
@@ -145,6 +147,13 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 
 **Autopilot**, for one task or for all, gives the recommended answer after 10 seconds, unless you take over or write to the agent, on the page or in its terminal. If you write before the agent has the answer of autopilot, that answer is withdrawn and the question is open again. It does not answer permission requests or questions without a recommended answer. The agents are told to ask for push, merge and publishing without one.
 
+**Pull requests.** The tab PRs shows the open pull requests that your tasks created on github.com, and for a day those that were merged or closed. A task shows its own at the top.
+
+- The hub notices `gh pr create` in a task's session. If an agent creates one in another way, it reports the address.
+- You see the checks, conflicts, the review and the comments. The hub asks GitHub every 2 minutes while the page is open, and when you click Refresh.
+- **Resolve conflicts**, **Address comments** and **Fix checks** send a prepared text to the agent of the task, also if the task is finished. The click allows the agent to push normal commits to the branch of that pull request. It must still ask before it force-pushes, merges or writes on GitHub.
+- The number of open review comments counts the first 100 threads.
+
 **Buttons of a task.** Open session shows its terminal, Stop interrupts the agent, Close session ends it, and Start again continues a task whose session was closed: the new agent gets your waiting text or, if there is none, a note of the hub to read the conversation of the task and go on. A finished task closes its session by itself if you never opened it and it has no second agent.
 
 **A second agent** does not report to the hub. Open the session to answer its questions.
@@ -171,6 +180,7 @@ Separate for each hub:
 
 - the server, agterm window, projects folder, database, page and router
 - the environment of its agents, if you set `env`, for example another `GH_CONFIG_DIR`
+- the GitHub account, if you set `github_user`. The hub gives its agents the token of that account as `GH_TOKEN`. It is for `gh`, and for `git` over HTTPS if `gh` is its credential helper. `git` over SSH uses your SSH keys as before
 - what an agent hears from taskhub: only about tasks of its own hub
 
 taskhub checks this:
@@ -184,13 +194,13 @@ taskhub checks this:
 
 - They can read each file that you can read, the projects and the database of the other hub included.
 - They can send requests to the page of the other hub.
-- All hubs use the same Claude login, GitHub login and other accounts, unless you separate them with `env`.
+- All hubs use the same Claude login, GitHub login and other accounts, unless you separate them with `env` or `github_user`.
 
 If an agent must not be able to reach some data, use another macOS user or another machine.
 
 ## Change, move or delete a hub
 
-**Title, project settings, commands, `env`:** change the config, then `down` and `up`. This restarts only the server. A router, agent or second agent that runs already keeps its old command and environment, and so its old accounts; only new ones get the change. For another account:
+**Title, project settings, commands, `env`, `github_user`:** change the config, then `down` and `up`. This restarts only the server. A router, agent or second agent that runs already keeps its old command and environment, and so its old accounts; only new ones get the change. For another account:
 
 1. Finish the open tasks, or close their sessions on the page.
 2. `taskhub --hub work down`
@@ -252,6 +262,7 @@ The other files there are written again by taskhub. Do not delete `binding.json`
 | "The agent is not listening" | Open session and write something to the agent there |
 | `port … is used by …` | Stop the other program, or choose another port |
 | `the hub … still uses …` | Another hub had this window or root before. Move that hub first, as the message says |
+| `GitHub account … no oauth token found` | Run `gh auth login` for the account in `github_user`, or correct the name. Until then no agent starts, so that none works with another account |
 | You deleted the hub's window | `down`, then `up`. The sessions are lost. Use Start again for each open task. Until `up`, another hub can take the window's name and the root |
 | The Mac was restarted | `taskhub up --all`, then Start again for each task marked "Session closed" |
 | Something else | Read `server.log` and `hook.log`, then `down` and `up`. Tasks and texts are in the database, and nothing is sent twice without your click |

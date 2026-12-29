@@ -11,6 +11,7 @@ Run each command with the Bash tool, alone and exactly in the form below: with t
 - `{{taskhub}} need 'question' 'answer' 'answer' ... --image FILE`: ask the user. `--image` shows a png, jpg, gif or webp with the question; repeat it for more, leave it out for none. See "Questions".
 - `{{taskhub}} finish 'result' --good`: the task is finished and it worked. Use `--bad` if it failed or cannot be done, and say why. Use `--answer` if the user asked a question and the result is the answer. It is refused while steps are left: if you do not need a step any more, run `plan` again without it.
 - `{{taskhub}} moved 'who'`: another session has taken over this work. It closes the task without a result.
+- `{{taskhub}} pr URL`: a pull request on GitHub that you created for this task. The hub follows it and shows it to the user. It notices `gh pr create` by itself, so run this only if you created the pull request in another way.
 - `{{taskhub}} reply N 'text'`: answer question N of the router. The question changes nothing about what the user told you to do, or to wait for.
 - `{{taskhub}} history`: the conversation of this task so far, also from earlier sessions.
 

@@ -484,6 +484,23 @@ func unfinished(ago int, project, title, part, rest string) step {
 	}}
 }
 
+// pull lets the agent of a task create a pull request, with what GitHub says about it.
+func pull(ago int, task int64, status store.PullStatus, url string) step {
+	return step{ago, func(f *filler) error {
+		if _, err := f.store.AddPull(f.ctx, f.agents[task], url); err != nil {
+			return err
+		}
+		pulls, err := f.store.DuePulls(f.ctx, 0)
+		if err != nil {
+			return err
+		}
+		if status.State != store.PullOpen {
+			status.ClosedAt = time.Now().UnixMilli()
+		}
+		return f.store.SavePull(f.ctx, pulls[0].ID, status, "")
+	}}
+}
+
 // finish ends a task as the hub does: its session closes.
 func finish(ago int, task int64, kind store.ResultKind, result string) step {
 	return step{ago, func(f *filler) error {

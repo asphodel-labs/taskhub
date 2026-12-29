@@ -18,7 +18,7 @@ func TestAgent(t *testing.T) {
 	if strings.Contains(got, "{{") {
 		t.Error("a placeholder is left")
 	}
-	for _, name := range []string{"stage", "plan", "need", "finish", "moved", "reply", "history"} {
+	for _, name := range []string{"stage", "plan", "need", "finish", "moved", "reply", "pr", "history"} {
 		if !strings.Contains(got, "`"+command+" "+name) {
 			t.Errorf("the command %s is missing", name)
 		}

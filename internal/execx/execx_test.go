@@ -64,3 +64,12 @@ func TestExecExitWithBackgroundChild(t *testing.T) {
 		t.Errorf("Run took %v, want less than 5s", d)
 	}
 }
+
+func TestExecEnv(t *testing.T) {
+	t.Setenv("TASKHUB_A", "old")
+	t.Setenv("TASKHUB_B", "kept")
+	ctx := WithEnv(t.Context(), map[string]string{"TASKHUB_A": "new"})
+	if stdout, _, _, err := (Exec{}).Run(ctx, "", "/bin/sh", "-c", "echo $TASKHUB_A $TASKHUB_B"); err != nil || stdout != "new kept\n" {
+		t.Errorf("stdout = %q, %v", stdout, err)
+	}
+}

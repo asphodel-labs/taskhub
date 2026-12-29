@@ -27,7 +27,8 @@ var (
 	defaultRouterCommand = []string{"claude", "--model", "opus", "--effort", "low"}
 	defaultAgentCommand  = []string{"claude"}
 
-	hubName = regexp.MustCompile(`^[a-z0-9-]+$`)
+	hubName    = regexp.MustCompile(`^[a-z0-9-]+$`)
+	githubUser = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 
 	// reservedEnv are the prefixes of the variables that taskhub and agterm set themselves.
 	reservedEnv = []string{"TASKHUB_", "AGTERM_"}
@@ -59,6 +60,9 @@ type Hub struct {
 	// Env is the extra environment of the hub's sessions.
 	Env map[string]string
 
+	// GitHubUser is the account of gh for the hub and its agents; empty means the one that gh uses by itself.
+	GitHubUser string
+
 	// rootInfo identifies the directory that was at Root when the config was loaded.
 	rootInfo  os.FileInfo
 	scanDepth int
@@ -83,6 +87,7 @@ type fileHub struct {
 	Router    fileRouter        `toml:"router"`
 	Agent     fileAgent         `toml:"agent"`
 	Env       map[string]string `toml:"env"`
+	GitHub    string            `toml:"github_user"`
 	Projects  []fileProject     `toml:"projects"`
 }
 
@@ -268,16 +273,19 @@ func newHub(name string, fh fileHub, home string) (Hub, error) {
 		return Hub{}, errors.New("window is empty")
 	case fh.Port < 1 || fh.Port > 65535:
 		return Hub{}, fmt.Errorf("port %d must be from 1 to 65535", fh.Port)
+	case fh.GitHub != "" && !githubUser.MatchString(fh.GitHub):
+		return Hub{}, fmt.Errorf("github_user %q is not the name of a GitHub account", fh.GitHub)
 	}
 
 	hub := Hub{
-		Name:      name,
-		Title:     fh.Title,
-		Window:    fh.Window,
-		Port:      fh.Port,
-		Env:       map[string]string{},
-		scanDepth: defaultScanDepth,
-		overrides: slices.Clone(fh.Projects),
+		Name:       name,
+		GitHubUser: fh.GitHub,
+		Title:      fh.Title,
+		Window:     fh.Window,
+		Port:       fh.Port,
+		Env:        map[string]string{},
+		scanDepth:  defaultScanDepth,
+		overrides:  slices.Clone(fh.Projects),
 	}
 	if err := checkNoParent(fh.Root); err != nil {
 		return Hub{}, fmt.Errorf("root: %w", err)

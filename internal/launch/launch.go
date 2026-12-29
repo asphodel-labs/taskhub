@@ -14,6 +14,8 @@ import (
 	"syscall"
 
 	"github.com/asphodel-labs/taskhub/internal/config"
+	"github.com/asphodel-labs/taskhub/internal/execx"
+	"github.com/asphodel-labs/taskhub/internal/github"
 	"github.com/asphodel-labs/taskhub/internal/prompts"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
@@ -34,6 +36,7 @@ type Launcher struct {
 	Binary  string   // full path of taskhub
 	PaneID  string   // the agterm pane of this process
 	Environ []string // the environment of this process
+	Runner  execx.Runner
 	// Exec replaces this process and returns only an error.
 	Exec func(Process) error
 }
@@ -104,7 +107,11 @@ func (l Launcher) startAgent(ctx context.Context, taskID int64, runID string) er
 	if dir != task.ProjectPath {
 		return fmt.Errorf("project of task %d: %s now leads to %s", taskID, task.ProjectPath, dir)
 	}
-	env := l.environ(runID)
+	hubEnv, err := github.Client{Runner: l.Runner, Env: l.Hub.Env, User: l.Hub.GitHubUser}.Environ(ctx)
+	if err != nil {
+		return err
+	}
+	env := l.environ(runID, hubEnv)
 	program, err := findProgram(l.Hub.AgentCommand[0], env)
 	if err != nil {
 		return fmt.Errorf("find the agent: %w", err)
@@ -155,10 +162,10 @@ func findProgram(name string, env []string) (string, error) {
 	return "", &exec.Error{Name: name, Err: exec.ErrNotFound}
 }
 
-// environ returns this process's environment with the variables of the hub and the run. Each name
+// environ returns this process's environment with the variables of the hub, hubEnv, and the run. Each name
 // is in it once, because programs differ in which of two values they read.
-func (l Launcher) environ(runID string) []string {
-	set := maps.Clone(l.Hub.Env)
+func (l Launcher) environ(runID string, hubEnv map[string]string) []string {
+	set := maps.Clone(hubEnv)
 	set["TASKHUB_HUB"], set["TASKHUB_RUN"] = l.Hub.Name, runID
 	env := slices.DeleteFunc(slices.Clone(l.Environ), func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")

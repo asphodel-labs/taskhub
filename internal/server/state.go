@@ -24,6 +24,7 @@ type stateJSON struct {
 	Journal    []journalJSON `json:"journal"`
 	Chat       []entryJSON   `json:"chat"`
 	ChatRead   int64         `json:"chat_read"`  // the last message in Chat that the user has seen
+	Pulls      []pullJSON    `json:"pulls"`      // open, or closed within the last day
 	ChatDraft  string        `json:"chat_draft"` // typed for the router and not sent
 }
 
@@ -60,6 +61,7 @@ type taskJSON struct {
 	Run         runJSON          `json:"run"`
 	Questions   []questionJSON   `json:"questions"`
 	Offers      []offerJSON      `json:"offers"`
+	Pulls       []pullJSON       `json:"pulls"`
 }
 
 // runJSON is the last run of a task. A click on Stop, Start again or Close names it.
@@ -151,7 +153,7 @@ func (s *Server) state(r *http.Request) (any, string, error) {
 		return nil, "", err
 	}
 	out := stateJSON{Title: s.Hub.Title, Now: p.Now, Autopilot: p.Autopilot, Correction: p.Correction, ChatRead: p.ChatRead, ChatDraft: p.ChatDraft,
-		Tasks: []taskJSON{}, Journal: []journalJSON{}}
+		Tasks: []taskJSON{}, Journal: []journalJSON{}, Pulls: s.pullsJSON(p.Pulls)}
 	for _, card := range p.Tasks {
 		task, err := s.taskJSON(card)
 		if err != nil {
@@ -201,7 +203,7 @@ func (s *Server) taskJSON(c store.TaskCard) (taskJSON, error) {
 		Autopilot: c.Autopilot, Result: c.Result, ResultKind: c.ResultKind, Unread: c.Unread, Draft: c.Draft, DraftFor: c.DraftQuestion,
 		CreatedAt: c.CreatedAt, FinishedAt: c.FinishedAt, ClosedAt: c.ClosedAt, WaitedMS: c.Waited, LeftWaited: c.LeftWaited, WaitingText: c.Texts,
 		Run:       runJSON{ID: c.Run.ID, State: c.Run.State, Turn: c.Run.Turn, TurnNo: c.Run.TurnNo, Session: c.Session},
-		Questions: []questionJSON{}, Offers: []offerJSON{}}
+		Questions: []questionJSON{}, Offers: []offerJSON{}, Pulls: s.pullsJSON(c.Pulls)}
 	var err error
 	if t.ResultHTML, err = toHTML(c.Result); err != nil {
 		return t, err

@@ -589,3 +589,17 @@ func TestOutputFails(t *testing.T) {
 		t.Errorf("err = %v, want the write error", err)
 	}
 }
+
+func TestPR(t *testing.T) {
+	s := newSession(t, false)
+	s.refused("not the address of a pull request", "pr", "https://example.com/o/r/pull/7")
+	s.refused("something is missing", "pr")
+	if out := s.ok("pr", "https://github.com/o/r/pull/7/files"); !strings.Contains(out, "Saved") {
+		t.Errorf("answer = %q", out)
+	}
+	pulls, err := s.store.DuePulls(t.Context(), 0)
+	if err != nil || len(pulls) != 1 || pulls[0].URL != "https://github.com/o/r/pull/7" || pulls[0].TaskID != 1 {
+		t.Errorf("pulls = %+v, %v", pulls, err)
+	}
+	newSession(t, true).refused("Only the agent of a task", "pr", "https://github.com/o/r/pull/7")
+}

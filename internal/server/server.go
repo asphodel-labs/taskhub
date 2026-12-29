@@ -16,10 +16,12 @@ import (
 	"os"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/asphodel-labs/taskhub/internal/agterm"
 	"github.com/asphodel-labs/taskhub/internal/config"
+	"github.com/asphodel-labs/taskhub/internal/github"
 	"github.com/asphodel-labs/taskhub/internal/images"
 	"github.com/asphodel-labs/taskhub/internal/store"
 	"github.com/asphodel-labs/taskhub/web"
@@ -47,8 +49,9 @@ type Options struct {
 	Store   *store.Store
 	DataDir string
 	Window  *agterm.Window
-	Wake    func()      // starts a pass of the engine
-	Report  func(error) // gets the failures that the user only sees as "failed"
+	Wake    func()        // starts a pass of the engine
+	Report  func(error)   // gets the failures that the user only sees as "failed"
+	GitHub  github.Client // without a Runner no pull request is checked
 }
 
 // Server is the HTTP server of one hub.
@@ -58,6 +61,8 @@ type Server struct {
 	page     []byte
 	// uploadAge is replaced in tests.
 	uploadAge time.Duration
+	refresh   chan struct{} // asks for a check of the pull requests now
+	lastRead  atomic.Int64  // when a page asked last, in Unix milliseconds
 
 	mu    sync.Mutex
 	stops map[turn]time.Time // when Esc was pressed, or may have been
@@ -82,7 +87,7 @@ func New(o Options, l net.Listener) (*Server, error) {
 	if err := t.Execute(&page, o.Hub); err != nil {
 		return nil, fmt.Errorf("prepare the page: %w", err)
 	}
-	return &Server{Options: o, listener: l, page: page.Bytes(), uploadAge: uploadAge, stops: map[turn]time.Time{}}, nil
+	return &Server{Options: o, listener: l, page: page.Bytes(), uploadAge: uploadAge, refresh: make(chan struct{}, 1), stops: map[turn]time.Time{}}, nil
 }
 
 // Run answers requests until the context ends or the listener fails, and closes the listener.
@@ -91,6 +96,9 @@ func (s *Server) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	wg.Go(func() { s.cleanUp(ctx) })
+	if s.GitHub.Runner != nil {
+		wg.Go(func() { s.followPulls(ctx) })
+	}
 	stopped := make(chan error, 1)
 	wg.Go(func() {
 		<-ctx.Done()
@@ -154,6 +162,8 @@ func (s *Server) handler() http.Handler {
 		"/api/messages/{id}/arrived": s.arrived,
 		"/api/messages/{id}/discard": s.discard,
 		"/api/messages/{id}/dismiss": s.dismiss,
+		"/api/pulls/refresh":         s.refreshPulls,
+		"/api/pulls/{id}/fix":        s.fixPull,
 		"/api/tasks/{id}/stop":       s.stop,
 		"/api/tasks/{id}/restart":    s.restart,
 		"/api/tasks/{id}/close":      s.close,
@@ -226,6 +236,7 @@ func (s *Server) api(do action) http.HandlerFunc {
 func (s *Server) read(do func(r *http.Request) (any, string, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		s.api(func(r *http.Request) (any, error) {
+			s.lastRead.Store(time.Now().UnixMilli())
 			if known := r.Header.Get("If-None-Match"); known != "" {
 				revision, err := s.Store.Revision(r.Context())
 				if err != nil {

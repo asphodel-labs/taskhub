@@ -39,7 +39,7 @@ func (l Launcher) Router(ctx context.Context, runID string) error {
 // "dontAsk" refuses every call that no rule allows. The settings, hooks and MCP servers of the user
 // and of the projects are not loaded.
 func (l Launcher) startRouter(runID string) error {
-	env := l.environ(runID)
+	env := l.environ(runID, l.Hub.Env)
 	program, err := findProgram(l.Hub.RouterCommand[0], env)
 	if err != nil {
 		return fmt.Errorf("find the router's program: %w", err)

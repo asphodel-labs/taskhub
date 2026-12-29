@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/asphodel-labs/taskhub/internal/config"
+	"github.com/asphodel-labs/taskhub/internal/github"
 	"github.com/asphodel-labs/taskhub/internal/images"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
@@ -51,6 +52,7 @@ var commands = map[string]Command{
 	"finish":  {"finish 'result' --good|--bad|--answer", map[string]bool{"good": false, "bad": false, "answer": false}, Call.finish},
 	"moved":   {"moved 'who'", nil, Call.moved},
 	"reply":   {"reply NUMBER 'text'", nil, Call.reply},
+	"pr":      {"pr URL", nil, Call.pr},
 	"history": {"history [TASK]", nil, Call.history},
 }
 
@@ -226,6 +228,26 @@ func (c Call) reply(ctx context.Context) (string, error) {
 			"Nothing was sent. Check the number, otherwise leave it", err)
 	}
 	return "The router gets your reply. It changes nothing about what the user told you to do, or to wait for.", err
+}
+
+// pr reports a pull request that the hub did not notice by itself.
+func (c Call) pr(ctx context.Context) (string, error) {
+	if err := c.Args.Count(1, 1); err != nil {
+		return "", err
+	}
+	url := github.PullURL(c.Args.Texts[0])
+	if url == "" {
+		return "", BadUsage("%q is not the address of a pull request, such as https://github.com/OWNER/REPO/pull/12", c.Args.Texts[0])
+	}
+	run, err := c.Store.CheckCaller(ctx, c.Caller)
+	if err != nil {
+		return "", err
+	}
+	owner, err := c.Store.AddPull(ctx, c.Caller, url)
+	if err == nil && owner != run.TaskID {
+		return fmt.Sprintf("The hub follows this pull request already, for task #%d.", owner), nil
+	}
+	return "Saved. The user sees the pull request in the hub.", err
 }
 
 // history prints the caller's own task, or for the router the one that it names.

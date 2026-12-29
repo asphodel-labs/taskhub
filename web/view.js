@@ -57,6 +57,29 @@ export function doneRow(task, { time, readAt, selected }) {
     openButton(task));
 }
 
+/** Makes the lines about a pull request: its address and state, and the buttons for its agent. */
+function pullLines(pull, time) {
+  const fixes = logic.pullFixes(pull);
+  return [
+    h('div', { class: 'line pull' }, h('a', { href: pull.url, target: '_blank', rel: 'noopener noreferrer' }, logic.pullName(pull.url)),
+      ...logic.pullLabels(pull).map(({ text, tone }) => h('span', { class: `chip ${tone}` }, text)),
+      pull.checked_at ? h('span', { class: 'time' }, `checked ${logic.duration(time - pull.checked_at)} ago`) : null),
+    pull.error ? h('p', { class: 'help' }, `GitHub could not be read: ${pull.error}`) : null,
+    fixes.length === 0 ? null : h('div', { class: 'tools' }, ...fixes.map(({ what, label }) => button(label, 'fix', { pull: pull.id, what, task: pull.task },
+      { 'data-key': what, title: 'Sends this to the agent of the task, which may then push to the branch of this pull request' }))),
+  ];
+}
+
+/** Makes the row of a pull request. task is its task, if the page has it. */
+export function pullRow(pull, task, { time, selected }) {
+  const { key, label } = task ? logic.status(task, time) : {};
+  return h('li', { class: `row${selected ? ' selected' : ''}`, 'data-key': `pr${pull.id}`, 'data-do': 'show', 'data-task': pull.task },
+    h('div', { class: 'what' },
+      h('div', { class: 'line' }, h('h3', { title: pull.title }, rowButton({ id: pull.task, title: pull.title || pull.task_title }, selected)), number(pull.task),
+        task ? h('span', { class: `chip ${key}`, title: 'The task' }, label) : null, projectName('span', pull.project)),
+      ...pullLines(pull, time)));
+}
+
 const rowButton = (task, selected) => h('button', { type: 'button', class: 'link', 'data-do': 'show', 'data-task': task.id, 'aria-current': selected ? 'true' : null }, task.title);
 
 const openButton = (task) => (task.run.session ? h('button', { type: 'button', class: 'open', 'data-do': 'open', 'data-task': task.id,
@@ -124,6 +147,7 @@ export function taskHead({ task, messages, time, autopilot }) {
     h('div', { class: 'line facts' }, projectName('span', task.project), number(task.id), h('span', { class: `chip ${key}` }, label),
       reported ? h('span', { class: 'time' }, `reported ${logic.duration(time - reported)} ago`) : null),
     h('p', { class: 'step' }, logic.headline(task, queued)),
+    ...logic.pullOrder(task.pulls).map((pull) => h('div', { class: 'pulls', 'data-key': `pr${pull.id}` }, ...pullLines(pull, time))),
   ];
 }
 

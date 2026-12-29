@@ -408,3 +408,17 @@ func TestExpandHomeKeepsParent(t *testing.T) {
 		}
 	}
 }
+
+func TestGitHubUser(t *testing.T) {
+	testHome(t, "work")
+	body := func(user string) string {
+		return "[hubs.work]\ntitle = 'W'\nroot = '~/work'\nwindow = 'w'\nport = 1\ngithub_user = '" + user + "'\n"
+	}
+	if cfg, err := load(t, body("me_corp-1")); err != nil || cfg.Hubs["work"].GitHubUser != "me_corp-1" {
+		t.Errorf("config = %+v, %v", cfg, err)
+	}
+	for _, user := range []string{"--hostname", "a b", "me@example.com"} {
+		_, err := load(t, body(user))
+		wantError(t, err, "is not the name of a GitHub account")
+	}
+}

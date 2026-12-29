@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/asphodel-labs/taskhub/internal/agterm"
+	"github.com/asphodel-labs/taskhub/internal/github"
 	"github.com/asphodel-labs/taskhub/internal/launch"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
@@ -264,16 +265,24 @@ func (e *Engine) openSecond(ctx context.Context, session agterm.Session) (ready 
 			return false, nil
 		}
 	}
-	return true, e.window.Restart(ctx, session.ID, right, secondLine(e.Hub.SecondCommand, e.Hub.Env))
+	// the line cannot stop when it gets no token, and gh would use another account
+	if _, err := (github.Client{Runner: e.Runner, Env: e.Hub.Env, User: e.Hub.GitHubUser}).Environ(ctx); err != nil {
+		return false, err
+	}
+	return true, e.window.Restart(ctx, session.ID, right, secondLine(e.Hub.SecondCommand, e.Hub.Env, e.Hub.GitHubUser))
 }
 
 // secondLine returns the shell line of the second agent. It gets the hub's environment, but not the
-// run: it has no reports to make.
-func secondLine(command []string, env map[string]string) string {
-	words := []string{"exec", "env"}
+// run: it has no reports to make. The shell itself asks for the token of the GitHub account, so that it is not in the line.
+func secondLine(command []string, env map[string]string, githubUser string) string {
+	words := []string{"env"}
 	for _, name := range slices.Sorted(maps.Keys(env)) {
 		words = append(words, quote(name+"="+env[name]))
 	}
+	if githubUser != "" {
+		words = append(words, github.TokenEnv+`="$(`+strings.Join(words, " ")+" gh auth token --hostname github.com --user "+quote(githubUser)+`)"`)
+	}
+	words = append([]string{"exec"}, words...)
 	for _, word := range command {
 		words = append(words, quote(word))
 	}

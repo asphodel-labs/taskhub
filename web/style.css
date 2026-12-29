@@ -126,6 +126,11 @@ h3, .text, .title { overflow: hidden; text-overflow: ellipsis; white-space: nowr
 .open { flex: none; width: 28px; padding: 5px; background: none; color: var(--dim); }
 .open .icon { display: block; }
 
+.pull { flex-wrap: wrap; row-gap: 4px; }
+.pull a { font-family: var(--mono); font-size: 12.5px; }
+.pulls { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.row .tools button { background: var(--raised); }
+
 /* the bar is cut into pieces, so that it does not look like a line under the text */
 .bar { height: 3px; margin-top: 4px; background: var(--line); --cut: repeating-linear-gradient(90deg, #000 0 13px, transparent 13px 16px); -webkit-mask: var(--cut); mask: var(--cut); }
 .bar span { display: block; height: 100%; width: var(--share, 0); background: var(--blue); }

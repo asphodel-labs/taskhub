@@ -32,6 +32,8 @@ type Page struct {
 	Chat       []Entry   // the oldest first
 	ChatRead   int64     // the last message in Chat that the user has seen
 	ChatDraft  string    // what the user has typed for the router and not sent
+	// Pulls are the pull requests of all tasks, without those that were closed more than a day ago.
+	Pulls []Pull
 }
 
 // TaskCard is a task with what the page shows about it.
@@ -42,8 +44,9 @@ type TaskCard struct {
 	Session   bool
 	Questions []Question // open, to the user
 	Offers    []Offer    // open
-	Texts     int        // texts of the user that no agent is proven to have read
-	ClosedAt  int64      // when the task was closed or lost, 0 if it is open
+	Pulls     []Pull
+	Texts     int   // texts of the user that no agent is proven to have read
+	ClosedAt  int64 // when the task was closed or lost, 0 if it is open
 	// Waited is the time in which nobody worked on the task, in milliseconds.
 	Waited int64
 	// LeftWaited is the part of Waited since the agent gave its estimate.
@@ -121,6 +124,14 @@ func (s *Store) Page(ctx context.Context, all bool) (p Page, revision int64, err
 			p.Tasks = append(p.Tasks, card)
 			if (card.State == TaskDone || card.State == TaskMoved) && !card.NeedsUser() {
 				p.lastsFor(card.FinishedAt)
+			}
+		}
+		if p.Pulls, err = readPulls(ctx, tx, `closed_at IS NULL OR closed_at >= ?`, since); err != nil {
+			return err
+		}
+		for _, pull := range p.Pulls {
+			if pull.ClosedAt != 0 {
+				p.lastsFor(pull.ClosedAt)
 			}
 		}
 		journal, err := queryInts(ctx, tx, `SELECT id FROM messages WHERE task_id IS NOT NULL AND created_at >= ?
@@ -203,6 +214,9 @@ func taskCard(ctx context.Context, tx *sql.Tx, id, now int64) (c TaskCard, err e
 	}
 	c.Session = session != ""
 	if c.Offers, err = openOffers(ctx, tx, id); err != nil {
+		return c, err
+	}
+	if c.Pulls, err = readPulls(ctx, tx, `task_id = ?`, id); err != nil {
 		return c, err
 	}
 	err = tx.QueryRowContext(ctx, `SELECT

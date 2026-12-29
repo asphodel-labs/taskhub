@@ -50,6 +50,8 @@ type input struct {
 	Crons       []json.RawMessage `json:"session_crons"`    // scheduled work, which ends with the session
 	Tool        string            `json:"tool_name"`
 	ToolInput   json.RawMessage   `json:"tool_input"`
+	ToolResult  json.RawMessage   `json:"tool_response"` // of PostToolUse
+	Error       string            `json:"error"`         // of PostToolUseFailure
 	Suggestions []json.RawMessage `json:"permission_suggestions"`
 }
 

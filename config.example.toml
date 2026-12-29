@@ -7,6 +7,7 @@ title = "Work"
 root = "~/sources/work"
 window = "work"            # agterm window name, created if missing
 port = 7801
+# github_user = "octocat"  # account of gh for the hub and its agents, default: the active one
 scan_depth = 1             # look for git repos this deep under root
 # exclude = ["old-repo"]   # paths relative to root
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/asphodel-labs/taskhub/internal/github"
 	"github.com/asphodel-labs/taskhub/internal/prompts"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
@@ -32,7 +33,27 @@ func (c call) tool(ctx context.Context) (int, error) {
 	if notMine(err) {
 		return 0, nil
 	}
-	return 0, errors.Join(err, c.giveText(ctx))
+	return 0, errors.Join(err, c.savePull(ctx), c.giveText(ctx))
+}
+
+// savePull saves the pull request that the tool call has created. gh prints its address last. It also does so if it
+// fails because the branch has one already, or because an attachment could not be uploaded.
+func (c call) savePull(ctx context.Context) error {
+	var bash struct {
+		Command string `json:"command"`
+	}
+	if c.in.Tool != "Bash" || json.Unmarshal(c.in.ToolInput, &bash) != nil || !github.Creates(bash.Command) {
+		return nil
+	}
+	url := github.LastPull(string(c.in.ToolResult) + c.in.Error)
+	if url == "" {
+		return nil
+	}
+	_, err := c.store.AddPull(ctx, c.caller, url)
+	if notMine(err) || errors.Is(err, store.ErrNotTask) {
+		return nil
+	}
+	return err
 }
 
 func (c call) giveText(ctx context.Context) error {

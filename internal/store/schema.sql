@@ -1,5 +1,5 @@
--- Schema of a hub's database, version 1. store.go runs it once, when it creates the file,
--- and then adds the revision triggers to every table.
+-- Schema of a hub's database, version 1. store.go runs it once, when it creates the file, then the
+-- files of the later versions, such as pulls.sql, and then adds the revision triggers to every table.
 --
 -- Times are Unix milliseconds. A number that is not set is NULL, a text that is not set is ''.
 

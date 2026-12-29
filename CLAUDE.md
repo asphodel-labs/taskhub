@@ -21,6 +21,7 @@ See `README.md` for its use, `docs/plans/` for the design, `docs/checks.md` for 
 - `internal/engine`: the pass every 1.5 s: open sessions, read logs, paste the user's texts, end runs. Only the process that holds `engine.Lock` may use it. `binding.go` keeps which window and root each hub uses, so that no other hub takes them.
 - `internal/demo`: the sample data of `serve --demo`. It goes through the store like real work, and is then moved into the past.
 - `internal/server`: the HTTP API and the page of one hub, on 127.0.0.1. Agent text becomes HTML here.
+- `internal/github`: read pull requests with `gh`, and get the token of the hub's account.
 - `internal/images`: save the images of a hub.
 - `internal/e2e`: tests that run two hubs with the real `taskhub` program, a fake agterm and a fake Claude.
 - `web`: the page, plain HTML, CSS and JavaScript without a build step. `logic.js` has no DOM access and is tested with node; `dom.js` makes and changes elements, `view.js` builds the parts of the page, `app.js` holds the state and sends. A new file goes into `embed.go`.
@@ -34,9 +35,10 @@ See `README.md` for its use, `docs/plans/` for the design, `docs/checks.md` for 
 
 ## Rules
 
-- `agtermctl`, `claude` and `git` go through `execx.Runner`. Tests give a fake runner and never call the real programs. Two exceptions: `internal/e2e` uses the real runner with fake programs in its `PATH`, and the routing check behind `TASKHUB_EVAL=1` calls the real Claude.
+- `agtermctl`, `claude`, `gh` and `git` go through `execx.Runner`. Tests give a fake runner and never call the real programs. Two exceptions: `internal/e2e` uses the real runner with fake programs in its `PATH`, and the routing check behind `TASKHUB_EVAL=1` calls the real Claude.
 - `Runner.Run` returns an error only when the command cannot start or the context ends. A non-zero exit gives the exit code and a nil error.
 - A command serves exactly one hub, from `--hub` or `TASKHUB_HUB`. Only `up --all`, `status` and `serve --demo` run without one.
+- A new version of the database needs its own SQL file and a step in `upgrade` in `internal/store/store.go`. Hooks of running agents upgrade it as soon as the program is replaced.
 - Database tests use a real SQLite file in `t.TempDir()`, never `~/.local/share/taskhub`.
 - No personal path, name or company in tracked files.
 - Every change needs new or updated tests. Run `make test` and `make lint` before a commit.

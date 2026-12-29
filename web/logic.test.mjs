@@ -1080,3 +1080,9 @@ test('drafts with other keys than numbers stay apart after a reload', async () =
   assert.deepEqual([again.all(), kept.size], [[], 0]);
   [offline, again].forEach((one) => ['1a-b', '2a-b'].forEach(one.forget)); // ends the timers
 });
+
+test('lines that go to the hub with a note', () => {
+  const long = 'x'.repeat(2_000_000);
+  assert.deepEqual([{ seen: 0, quote: null }, { seen: 0, quote: '' }, { seen: 2, quote: long }].map(logic.quoteToSend), [null, '', null]);
+  assert.equal(logic.quoteToSend({ seen: 0, quote: long }).length, 10_000);
+});

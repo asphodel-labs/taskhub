@@ -1121,7 +1121,7 @@ const pullNoteDrafts = logic.drafts(sessionStorage, pullNotesKey, async ({ task:
     }
   };
   try {
-    const body = JSON.stringify(rest);
+    const body = JSON.stringify({ ...rest, quote: logic.quoteToSend(note) });
     const { version } = await (await call('POST', `${api}/changes/note`, body, {}, body.length < maxKeepalive)).json();
     changes.saved(id, version);
     return true;

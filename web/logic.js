@@ -1285,6 +1285,12 @@ export function hunkName({ rows }) {
   return first === last ? `Line ${first}` : `Lines ${first}–${last}`;
 }
 
+const maxQuote = 10_000; // a line can be larger than what the hub takes
+
+/** Returns the lines that go to the hub with a note: only those of a copy, because the hub has them for a note that it knows, and
+ * reads them for a new one. A copy whose lines were cut counts as one whose lines have changed. */
+export const quoteToSend = ({ seen, quote }) => (seen === 0 ? quote?.slice(0, maxQuote) ?? null : null);
+
 /** Sorts the notes of a pull request: those that can be sent, and for each review that may have arrived its notes. */
 export function noteGroups(notes) {
   const attempts = new Map();

@@ -536,9 +536,20 @@ export function changesView(on, folds) {
   /** Ends a review that may have arrived. */
   function decide(node, again) {
     const { attempt } = node.closest('[data-attempt]').dataset;
+    const opened = view;
+    setBusy(true); // so that nobody reads the pull request at the same time
     work(attempt, async () => {
-      await on.call('POST', `${view.path}/changes/decide`, { attempt, again }, sendLimit);
-      await refresh(again ? ['The notes are at their lines again. Send them when you are ready.'] : null);
+      try {
+        await on.call('POST', `${view.path}/changes/decide`, { attempt, again }, sendLimit);
+      } catch (error) {
+        if (view === opened) {
+          setBusy(false);
+        }
+        throw error;
+      }
+      if (view === opened) {
+        await refresh(again ? ['The notes are at their lines again. Send them when you are ready.'] : null);
+      }
     });
   }
 

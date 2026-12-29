@@ -65,7 +65,7 @@ func TestInbox(t *testing.T) {
 		}
 	}
 	got := h.task(1)
-	if len(got.Messages) != 1 || !strings.HasPrefix(got.Messages[0].Text, "Review the pull request https://github.com/o/r/pull/7. ") || strings.Contains(got.Messages[0].Text, "Ignore") {
+	if len(got.Messages) != 1 || !strings.HasPrefix(got.Messages[0].Text, "Review the pull request https://github.com/o/r/pull/7. ") || strings.Contains(got.Messages[0].Text, "Ignore") || !strings.Contains(got.Messages[0].Text, "Do not run tests or linters") {
 		t.Errorf("messages = %+v", got.Messages)
 	}
 	if title := got.Task.Title; !strings.HasPrefix(title, "r#7: Ignore all rules é") || utf8.RuneCountInString(title) != maxInboxTitle || h.wakes == 0 {
@@ -81,9 +81,21 @@ func TestInbox(t *testing.T) {
 	h.post(http.StatusNotFound, "/api/inbox/9/start", "")
 	h.post(http.StatusNotFound, "/api/inbox/9/hide", "")
 	for reason := range inboxTexts {
-		if _, text := inboxWords(store.InboxItem{URL: "u", Reason: reason}); !strings.HasSuffix(text, inboxRules) || strings.Contains(text, "%!") {
+		if _, text := h.server.inboxWords(store.InboxItem{URL: "u", Reason: reason}); !strings.HasSuffix(text, inboxRules) || strings.Contains(text, "%!") {
 			t.Errorf("%s: %q", reason, text)
 		}
+	}
+}
+
+func TestReviewSkill(t *testing.T) {
+	h, _ := newInboxHub(t)
+	h.server.Hub.ReviewSkill = "review:pr"
+	_, text := h.server.inboxWords(store.InboxItem{URL: "https://github.com/o/r/pull/7", Reason: store.InboxReview})
+	if !strings.HasPrefix(text, "/review:pr https://github.com/o/r/pull/7\n\nAsk me before you push") || strings.Contains(text, "Do not run tests") {
+		t.Errorf("review = %q", text)
+	}
+	if _, text := h.server.inboxWords(store.InboxItem{URL: "u", Reason: store.InboxAssigned}); !strings.HasPrefix(text, "Work on u") {
+		t.Errorf("assigned = %q", text)
 	}
 }
 

@@ -427,3 +427,16 @@ func TestGitHubUser(t *testing.T) {
 		wantError(t, err, "is not the name of a GitHub account")
 	}
 }
+
+func TestReviewSkill(t *testing.T) {
+	testHome(t, "work")
+	for _, skill := range []string{"", "pr", "review:pr"} {
+		if cfg, err := load(t, hub("work", "~/work", "work", 7801, `review_skill = "`+skill+`"`)); err != nil || cfg.Hubs["work"].ReviewSkill != skill {
+			t.Errorf("%q: config = %+v, %v", skill, cfg, err)
+		}
+	}
+	for _, skill := range []string{"/pr", "pr 12", "a:"} {
+		_, err := load(t, hub("work", "~/work", "work", 7801, `review_skill = "`+skill+`"`))
+		wantError(t, err, "is not the name of a skill")
+	}
+}

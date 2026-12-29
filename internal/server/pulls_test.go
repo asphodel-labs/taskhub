@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -76,6 +77,39 @@ func TestRefreshPulls(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+func TestOwnPulls(t *testing.T) {
+	h, _, _ := newPullHub(t)
+	gh := &reviewGH{}
+	h.server.GitHub.Runner = gh
+	h.must(h.store.SaveInbox(t.Context(), []store.InboxItem{
+		{URL: "https://github.com/o/r/pull/8", Kind: store.InboxPull, Reason: store.InboxOpen, Title: "Mine", Draft: true, Checks: "SUCCESS", Own: true, ProjectPath: "/p"}}, ""))
+	got := h.state()
+	if len(got.Inbox.Items) != 0 || len(got.Pulls) != 2 || got.Pulls[0].Task != 1 {
+		t.Fatalf("pulls = %+v, inbox = %+v", got.Pulls, got.Inbox.Items)
+	}
+	if p := got.Pulls[1]; p.ID != 1 || p.Task != 0 || p.State != store.PullOpen || !p.Draft || p.Title != "Mine" || p.Checks != "SUCCESS" || p.CheckedAt == 0 {
+		t.Errorf("own = %+v", p)
+	}
+	for _, path := range []string{"/api/pulls/1", "/api/inbox/1"} { // the numbers are the same, the pull requests are not
+		h.post(http.StatusNoContent, path+"/browser", "")
+		h.post(http.StatusNoContent, path+"/draft", `{"draft":false}`)
+	}
+	h.post(http.StatusNoContent, "/api/pulls/1/draft", `{"draft":true}`)
+	if want := []string{"https://github.com/o/r/pull/7", "https://github.com/o/r/pull/8"}; !slices.Equal(gh.opened, want) {
+		t.Errorf("opened = %q, want %q", gh.opened, want)
+	}
+	const ready = "pr ready https://github.com/o/r/pull/"
+	if want := []string{ready + "7", ready + "8", ready + "7 --undo"}; !slices.Equal(gh.sent, want) {
+		t.Errorf("sent = %q, want %q", gh.sent, want)
+	}
+	if len(h.server.refresh) != 1 {
+		t.Error("GitHub is not asked again after the change")
+	}
+	h.post(http.StatusBadRequest, "/api/pulls/1/draft", `{}`)
+	h.post(http.StatusNotFound, "/api/pulls/9/draft", `{"draft":true}`)
+	h.post(http.StatusNotFound, "/api/pulls/9/browser", "")
 }
 
 func TestFixPull(t *testing.T) {

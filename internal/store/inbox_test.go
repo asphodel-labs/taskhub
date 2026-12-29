@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -83,10 +84,33 @@ func TestInbox(t *testing.T) {
 	if box := inbox(pullA, pullB); box.Items[0].TaskID != 0 || box.Items[0].ID == a {
 		t.Errorf("an item that came back = %+v, want a new one", box.Items[0])
 	}
+	own := item(pullB, 3)
+	own.Own = true
+	save("", item(pullA, 6), own)
+	if box := inbox(pullA); len(box.Own) != 1 || box.Own[0].URL != pullB {
+		t.Errorf("own = %+v, want the pull request of the user", box.Own)
+	}
 	if _, err := s.AddPull(ctx, activeRun(t, s, first), pullB); err != nil {
 		t.Fatal(err)
 	}
-	inbox(pullA)
+	if box := inbox(pullA); len(box.Own) != 0 {
+		t.Errorf("own = %+v, want none that a task has created", box.Own)
+	}
+	if err := s.SavePull(ctx, 1, PullStatus{State: "CLOSED", ClosedAt: 1}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if due, err := s.DuePulls(ctx, nowMS()); err != nil || len(due) != 1 {
+		t.Errorf("due = %+v, %v, want the pull request that was opened again", due, err)
+	}
+	own.URL = strings.ToUpper(pullB)
+	save("", item(pullA, 6), own)
+	if box := inbox(pullA); len(box.Own) != 0 {
+		t.Errorf("own = %+v, want none whose address differs only in case", box.Own)
+	}
+	save("", item(pullA, 6))
+	if due, err := s.DuePulls(ctx, nowMS()); err != nil || len(due) != 0 {
+		t.Errorf("due = %+v, %v, want no closed pull request", due, err)
+	}
 	_, err = s.StartInboxTask(ctx, a, words)
 	if hidden := s.HideInboxItem(ctx, 99); !errors.Is(err, ErrNotFound) || !errors.Is(hidden, ErrNotFound) {
 		t.Errorf("unknown items: %v, %v", err, hidden)

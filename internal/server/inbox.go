@@ -177,13 +177,19 @@ func (s *Server) pullItem(r *http.Request) (store.InboxItem, error) {
 	return item, err
 }
 
-// openBrowser opens a pull request in the browser of this Mac. For a link agterm would ask the user each time.
-func (s *Server) openBrowser(r *http.Request) (any, error) {
+// inboxAddress returns the address of the pull request in the inbox that a request names.
+func (s *Server) inboxAddress(r *http.Request) (string, error) {
 	item, err := s.pullItem(r)
+	return item.URL, err
+}
+
+// openBrowser opens a pull request in the browser of this Mac. For a link agterm would ask the user each time.
+func (s *Server) openBrowser(r *http.Request, find func(*http.Request) (string, error)) (any, error) {
+	found, err := find(r)
 	if err != nil {
 		return nil, err
 	}
-	address := github.PullURL(item.URL)
+	address := github.PullURL(found)
 	if address == "" || s.GitHub.Runner == nil {
 		return nil, status(http.StatusConflict, "this address cannot be opened")
 	}
@@ -314,7 +320,7 @@ func (s *Server) changeMerge(r *http.Request, change func(ctx context.Context, e
 }
 
 // setDraft makes a pull request a draft, or marks it as ready for review.
-func (s *Server) setDraft(r *http.Request) (any, error) {
+func (s *Server) setDraft(r *http.Request, find func(*http.Request) (string, error)) (any, error) {
 	var in struct {
 		Draft *bool `json:"draft"`
 	}
@@ -324,7 +330,7 @@ func (s *Server) setDraft(r *http.Request) (any, error) {
 	if in.Draft == nil {
 		return nil, status(http.StatusBadRequest, "draft is missing")
 	}
-	item, err := s.pullItem(r)
+	address, err := find(r)
 	if err != nil {
 		return nil, err
 	}
@@ -333,7 +339,7 @@ func (s *Server) setDraft(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := s.GitHub.SetDraft(ctx, env, item.URL, *in.Draft); err != nil {
+	if err := s.GitHub.SetDraft(ctx, env, address, *in.Draft); err != nil {
 		return nil, status(http.StatusBadGateway, err.Error())
 	}
 	return s.refreshGitHub(r)

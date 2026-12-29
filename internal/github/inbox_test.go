@@ -69,9 +69,11 @@ func TestInbox(t *testing.T) {
 	want := []store.InboxItem{
 		{URL: "u1", Kind: store.InboxPull, Reason: store.InboxReview, Title: "T", Author: "renovate", Bot: true, Labels: []string{"Bug", "ui"}, ProjectPath: "/p", UpdatedAt: at},
 		{URL: "u2", Kind: store.InboxIssue, Reason: store.InboxAssigned, Title: "T", Author: "mira", ProjectPath: "/p", UpdatedAt: at},
+		{URL: "u6", Kind: store.InboxPull, Reason: store.InboxAssigned, Title: "T", Author: "Me", ProjectPath: "/p", UpdatedAt: at, Own: true},
 		{URL: "u7", Kind: store.InboxIssue, Reason: store.InboxAssigned, Title: "T", Author: "Me", ProjectPath: "/p", UpdatedAt: at},
 		{URL: "u4", Kind: store.InboxDiscussion, Reason: store.InboxMentioned, Title: "T", ProjectPath: "/p", UpdatedAt: at},
 		{URL: "u5", Kind: store.InboxPull, Reason: store.InboxOpen, Title: "T", Author: "mira", Draft: true, Mergeable: "CONFLICTING", Review: "APPROVED", Checks: "FAILURE", Queued: true, ProjectPath: "/p", UpdatedAt: at},
+		{URL: "u8", Kind: store.InboxPull, Reason: store.InboxOpen, Title: "T", Author: "Me", ProjectPath: "/p", UpdatedAt: at, Own: true},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("inbox = %+v, %v\nwant %+v", got, err, want)

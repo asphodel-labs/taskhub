@@ -835,6 +835,7 @@ test('labels and buttons of a pull request', () => {
     [{ state: 'MERGED', checks: 'FAILURE', unresolved: 1 }, ['Merged'], []],
     [{ state: 'CLOSED', mergeable: 'CONFLICTING' }, ['Closed'], []],
     [{ draft: true, mergeable: 'CONFLICTING', checks: 'ERROR', review: 'CHANGES_REQUESTED' }, ['Draft', 'Conflicts', 'Checks failed', 'Changes requested'], ['conflicts', 'comments', 'checks']],
+    [{ task: 0, mergeable: 'CONFLICTING', checks: 'FAILURE', review: 'CHANGES_REQUESTED' }, ['Conflicts', 'Checks failed', 'Changes requested'], []],
     [{ mergeable: 'UNKNOWN', checks: 'PENDING', review: 'APPROVED', unresolved: 1, comments: 2 }, ['Checks running', 'Approved', '1 open review comment', '2 comments'], ['comments']],
   ]) {
     assert.deepEqual(logic.pullLabels(pull(change)).map(({ text }) => text), labels);
@@ -845,6 +846,9 @@ test('labels and buttons of a pull request', () => {
 test('name, order and search of pull requests', () => {
   assert.equal(logic.pullName(pull().url), 'shop#12');
   assert.deepEqual(logic.pullOrder([pull(), pull({ id: 2 }), pull({ id: 3, state: 'MERGED' }), pull({ id: 4, state: '' })]).map(({ id }) => id), [4, 2, 1, 3]);
+  const own = (id) => pull({ id, task: 0, task_title: '' });
+  assert.deepEqual(logic.pullOrder([pull({ id: 3, state: 'MERGED' }), pull(), pull({ id: 2 }), own(5), own(9)]).map(({ id }) => id), [2, 1, 5, 9, 3]);
+  assert.deepEqual([logic.pullPath(pull()), logic.pullPath(own(5))], ['/api/pulls/1', '/api/inbox/5']);
   for (const [search, found] of [['', true], ['faster SHOP', true], ['shop#12', true], ['#4', true], ['#12', false], ['fix', true], ['draft', false]]) {
     assert.equal(logic.matchesPull(pull(), search), found, search);
   }

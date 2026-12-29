@@ -16,7 +16,7 @@ func (f *filler) inbox() error {
 		return store.InboxItem{URL: "https://github.com/example/" + address, Kind: kind, Reason: reason, Title: title, Author: author, Bot: author == "renovate", Labels: labels,
 			ProjectPath: filepath.Join(f.root, project), UpdatedAt: time.Now().Add(-ago).UnixMilli()}
 	}
-	draft := item(50*time.Minute, "web/shop", "shop/pull/223", store.InboxPull, store.InboxOpen, User, "Remember the last delivery address", "feature")
+	draft := item(50*time.Minute, "web/shop", "shop/pull/223", store.InboxPull, store.InboxOpen, "lena", "Remember the last delivery address", "feature")
 	draft.Draft = true
 	return f.store.SaveInbox(f.ctx, []store.InboxItem{
 		draft,

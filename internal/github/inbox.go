@@ -56,8 +56,7 @@ type found struct {
 var kinds = map[string]store.InboxKind{"PullRequest": store.InboxPull, "Issue": store.InboxIssue, "Discussion": store.InboxDiscussion}
 
 // Inbox returns the open items in the given repositories that wait for the user of the account, and the other open pull
-// requests there. repositories comes from
-// Repositories, env from Environ.
+// requests there, but no pull request of that user. repositories comes from Repositories, env from Environ.
 func (c Client) Inbox(ctx context.Context, env, repositories map[string]string) ([]store.InboxItem, error) {
 	var who struct {
 		Data struct{ Viewer struct{ Login string } }
@@ -98,6 +97,9 @@ func (c Client) Inbox(ctx context.Context, env, repositories map[string]string) 
 				continue
 			}
 			seen[n.URL] = true
+			if n.Typename == "PullRequest" && n.Author != nil && strings.EqualFold(n.Author.Login, login) {
+				continue
+			}
 			item := store.InboxItem{URL: n.URL, Kind: kinds[n.Typename], Reason: search.reason, Title: n.Title, ProjectPath: project, UpdatedAt: n.UpdatedAt.UnixMilli(), Draft: n.IsDraft}
 			if n.Author != nil {
 				item.Author, item.Bot = n.Author.Login, n.Author.Typename == "Bot"

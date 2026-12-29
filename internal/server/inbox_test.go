@@ -187,9 +187,9 @@ func TestDraft(t *testing.T) {
 	gh := &reviewGH{}
 	h.server.GitHub = github.Client{Runner: gh, User: "Me"}
 	h.must(h.store.SaveInbox(t.Context(), []store.InboxItem{
-		{URL: "https://github.com/o/r/pull/7", Kind: store.InboxPull, Reason: store.InboxOpen, Author: "me", Draft: true, ProjectPath: "/p"}}, ""))
-	if got := h.state().Inbox.Items[0]; !got.Mine || !got.Draft || got.Reason != store.InboxOpen {
-		t.Errorf("item = %+v, want an own draft", got)
+		{URL: "https://github.com/o/r/pull/7", Kind: store.InboxPull, Reason: store.InboxOpen, Author: "mira", Draft: true, ProjectPath: "/p"}}, ""))
+	if got := h.state().Inbox.Items[0]; !got.Draft || got.Reason != store.InboxOpen {
+		t.Errorf("item = %+v, want an open draft", got)
 	}
 	h.post(http.StatusBadRequest, "/api/inbox/1/draft", `{}`)
 	h.post(http.StatusNoContent, "/api/inbox/1/draft", `{"draft":false}`)

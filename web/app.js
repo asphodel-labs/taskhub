@@ -486,7 +486,7 @@ const actions = {
     const item = state.inbox.items.find((one) => one.id === Number(id));
     const name = logic.pullName(item.url);
     const [what, done] = draft === 'true' ? ['Make draft', 'a draft'] : ['Mark ready', 'ready for review'];
-    if (item.mine || await confirm(`${what}: ${name}?`, `This pull request is from ${item.author || 'somebody else'}. GitHub shows the change to everyone who can see it.`, what, 'Cancel')) {
+    if (await confirm(`${what}: ${name}?`, `This pull request is from ${item.author || 'somebody else'}. GitHub shows the change to everyone who can see it.`, what, 'Cancel')) {
       await post(`/api/inbox/${id}/draft`, { draft: draft === 'true' });
       say(`${name} is ${done}.`);
     }

@@ -30,7 +30,6 @@ type inboxItemJSON struct {
 	Title     string            `json:"title"`
 	Author    string            `json:"author"`
 	Bot       bool              `json:"bot"`
-	Mine      bool              `json:"mine"` // the author is the account of the hub
 	Draft     bool              `json:"draft"`
 	Labels    []labelJSON       `json:"labels"`
 	Project   string            `json:"project"`
@@ -51,7 +50,6 @@ func (s *Server) inboxJSON(box store.Inbox) inboxJSON {
 			labels = append(labels, labelJSON{Name: name, Color: box.Colors[strings.ToLower(name)]})
 		}
 		out.Items = append(out.Items, inboxItemJSON{ID: i.ID, URL: i.URL, Kind: i.Kind, Reason: i.Reason, Title: i.Title, Author: i.Author, Bot: i.Bot, Draft: i.Draft, Labels: labels,
-			Mine:    i.Author != "" && strings.EqualFold(i.Author, s.GitHub.User),
 			Project: s.project(i.ProjectPath), UpdatedAt: i.UpdatedAt, Task: i.TaskID})
 	}
 	return out

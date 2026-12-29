@@ -845,7 +845,7 @@ const reasons = { review: 'Review requested', assigned: 'Assigned to you', menti
 const kinds = { pull: 'Pull request', issue: 'Issue', discussion: 'Discussion' };
 
 /** Says what an item of the inbox is, why it waits for the user, and what the button for a new task is called. */
-export const inboxLabels = ({ kind, reason, mine }) => ({ kind: kinds[kind], reason: reason === 'open' && mine ? 'Yours' : reasons[reason], start: ['review', 'open'].includes(reason) ? 'Start review' : 'Start task' });
+export const inboxLabels = ({ kind, reason }) => ({ kind: kinds[kind], reason: reasons[reason], start: ['review', 'open'].includes(reason) ? 'Start review' : 'Start task' });
 
 /** Says whether an item waits for the user. The others are open pull requests to look through. */
 export const waitsForUser = ({ reason }) => reason !== 'open';

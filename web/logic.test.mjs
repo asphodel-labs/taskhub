@@ -846,13 +846,12 @@ test('name, order and search of pull requests', () => {
   }
 });
 
-const item = (change = {}) => ({ id: 1, url: 'https://github.com/o/shop/issues/7', kind: 'issue', reason: 'assigned', title: 'Slow list', author: 'mira', project: 'web/shop', updated_at: 5, task: 0, bot: false, mine: false, draft: false, labels: [{ name: 'Bug', color: 3 }], ...change });
+const item = (change = {}) => ({ id: 1, url: 'https://github.com/o/shop/issues/7', kind: 'issue', reason: 'assigned', title: 'Slow list', author: 'mira', project: 'web/shop', updated_at: 5, task: 0, bot: false, draft: false, labels: [{ name: 'Bug', color: 3 }], ...change });
 
 test('labels, number and search of the inbox', () => {
   assert.deepEqual(logic.inboxLabels(item()), { kind: 'Issue', reason: 'Assigned to you', start: 'Start task' });
   assert.deepEqual(logic.inboxLabels(item({ kind: 'pull', reason: 'review' })), { kind: 'Pull request', reason: 'Review requested', start: 'Start review' });
   assert.deepEqual(logic.inboxLabels(item({ kind: 'pull', reason: 'open' })), { kind: 'Pull request', reason: 'Open', start: 'Start review' });
-  assert.equal(logic.inboxLabels(item({ kind: 'pull', reason: 'open', mine: true })).reason, 'Yours');
   assert.equal(logic.inboxCount({ items: [item(), item({ task: 3 }), item({ reason: 'open' }), item()] }), 2);
   assert.equal(logic.matchesInbox(item({ draft: true }), 'draft'), true);
   assert.equal(logic.pullName('https://github.com/o/docs/discussions/40'), 'docs#40');

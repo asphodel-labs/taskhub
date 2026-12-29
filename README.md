@@ -207,10 +207,10 @@ The agent names its branch with the result, and is told to ask you before that w
 - **Revdiff** shows the changes of a pull request in the program `revdiff`, over the page in agterm. Write notes there and quit. The hub lists them and asks. After `y` they go to GitHub as one review with comments, from the account of `github_user`. It neither approves nor asks for changes. A note at a line that GitHub does not show in its diff goes into the text of the review. Notes that you did not send are there again the next time. Your clone keeps its files and branches: only commits are fetched.
 - **Approve…** reads how the pull request is now, shows its last commit, checks and conflicts, and asks. Then it approves exactly that commit, from the account of `github_user`. No agent takes part.
 - **Browser** opens the pull request on the Mac without a question of agterm.
-- **Other PRs** lists the other open pull requests of the same repositories, also your own: the 500 that changed last. They do not count in the number on the tab.
-- **Mark ready** and **Make draft** change that on GitHub, for the pull request of somebody else after a question. **Hide drafts** leaves drafts out of the list.
+- **Other PRs** lists the other open pull requests among the 500 of the same repositories that changed last. They do not count in the number on the tab.
+- **Mark ready** and **Make draft** change that on GitHub, after a question. **Hide drafts** leaves drafts out of the list.
 - **Hide** removes an item until something changes in it on GitHub. An item that no longer waits disappears by itself.
-- Pull requests that your tasks created are in the tab PRs instead.
+- Your own pull requests are never in the Inbox. Those that your tasks created are in the tab PRs.
 - The hub asks GitHub as for the pull requests, with the account of `github_user`, and reads the last 100 items for each reason.
 
 **Stats.** The tab Stats shows the last day on which a task was finished: how many were done, the hours of work, what ran at the same time, the stages that took the time, and how much code changed. When nothing is open, the tab Tasks shows it too.

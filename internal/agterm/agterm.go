@@ -281,6 +281,16 @@ func (w *Window) OpenFile(ctx context.Context, session, path string, line int) e
 			args = append(args, "--line", strconv.Itoa(line))
 		}
 	}
+	return w.openPanel(ctx, session, args...)
+}
+
+// OpenProgram runs a line of sh in a panel over a session. The panel closes when the program ends. agterm refuses it while
+// another panel is open.
+func (w *Window) OpenProgram(ctx context.Context, session, line string) error {
+	return w.openPanel(ctx, session, "session", "overlay", "open", line)
+}
+
+func (w *Window) openPanel(ctx context.Context, session string, args ...string) error {
 	_, err := w.onSession(ctx, "", session, append(args, "--size-percent", "95")...)
 	if errors.Is(err, ErrRefused) && strings.HasSuffix(err.Error(), ": "+ErrOverlayOpen.Error()) {
 		return errors.Join(ErrOverlayOpen, err)

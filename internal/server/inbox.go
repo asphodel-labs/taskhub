@@ -2,11 +2,15 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 
+	"github.com/asphodel-labs/taskhub/internal/agterm"
 	"github.com/asphodel-labs/taskhub/internal/github"
+	"github.com/asphodel-labs/taskhub/internal/prompts"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
@@ -128,4 +132,32 @@ func (s *Server) hideInbox(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return nil, s.Store.HideInboxItem(r.Context(), id)
+}
+
+// openRevdiff shows a pull request in revdiff over the page. taskhub itself runs there and sends the notes afterwards.
+func (s *Server) openRevdiff(r *http.Request) (any, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return nil, err
+	}
+	item, err := s.Store.InboxItem(r.Context(), id)
+	if err != nil {
+		return nil, err
+	}
+	if item.Kind != store.InboxPull {
+		return nil, status(http.StatusBadRequest, "this is not a pull request")
+	}
+	session, err := s.hubSession(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := agtermContext(r)
+	defer cancel()
+	// a program in a panel gets the PATH of agterm, which can lack gh and revdiff
+	path := "PATH='" + strings.ReplaceAll(os.Getenv("PATH"), "'", `'\''`) + "'"
+	err = s.Window.OpenProgram(ctx, session, fmt.Sprintf("env %s %s revdiff %d", path, prompts.QuotedCommand(s.Binary, s.Hub.Name), id))
+	if errors.Is(err, agterm.ErrOverlayOpen) {
+		return nil, status(http.StatusConflict, "another file or program is open over the hub's page in agterm; close it first")
+	}
+	return nil, s.agtermFailed(err)
 }

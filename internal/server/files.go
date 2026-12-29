@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -152,12 +153,9 @@ func (s *Server) openFile(r *http.Request) (any, error) {
 	if !ok {
 		return nil, status(http.StatusNotFound, "this file is not in the hub's folder any more")
 	}
-	session, err := s.Store.LastSession(r.Context(), 0)
+	session, err := s.hubSession(r.Context())
 	if err != nil {
 		return nil, err
-	}
-	if session == "" {
-		return nil, status(http.StatusConflict, "the hub has no session in agterm; run taskhub up")
 	}
 	ctx, cancel := agtermContext(r)
 	defer cancel()
@@ -170,4 +168,13 @@ func (s *Server) openFile(r *http.Request) (any, error) {
 		return nil, status(http.StatusUnsupportedMediaType, "agterm cannot show this file")
 	}
 	return nil, s.agtermFailed(err)
+}
+
+// hubSession returns the session of agterm that shows the hub's page.
+func (s *Server) hubSession(ctx context.Context) (string, error) {
+	session, err := s.Store.LastSession(ctx, 0)
+	if err == nil && session == "" {
+		err = status(http.StatusConflict, "the hub has no session in agterm; run taskhub up")
+	}
+	return session, err
 }

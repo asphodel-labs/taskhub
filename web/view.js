@@ -95,6 +95,7 @@ export function inboxRow(item, task, { time, selected }) {
       item.task ? h('div', { class: 'line' }, show(item.task, 'Task'), number(item.task), task ? h('span', { class: `chip ${key}` }, label) : null) : null,
       h('div', { class: 'tools' },
         item.task ? null : button(start, 'inbox-start', { id: item.id }, { title: 'Starts a task in this project. The agent asks before it pushes or writes on GitHub.' }),
+        item.kind === 'pull' ? button('Open in revdiff', 'inbox-revdiff', { id: item.id }, { title: 'Shows the changes in agterm. Your notes go to GitHub as comments after you confirm it.' }) : null,
         button('Hide', 'inbox-hide', { id: item.id }, { title: 'Hides this until something changes in it on GitHub' }))));
 }
 

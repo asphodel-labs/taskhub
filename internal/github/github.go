@@ -138,9 +138,13 @@ func (c Client) Pull(ctx context.Context, env map[string]string, address string)
 
 // run returns what gh prints. An error has the reason that gh gives.
 func (c Client) run(ctx context.Context, env map[string]string, args ...string) (string, error) {
+	return c.runWith(ctx, env, "", args...)
+}
+
+func (c Client) runWith(ctx context.Context, env map[string]string, stdin string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	stdout, stderr, code, err := c.Runner.Run(execx.WithEnv(ctx, env), "", "gh", args...)
+	stdout, stderr, code, err := c.Runner.Run(execx.WithEnv(ctx, env), stdin, "gh", args...)
 	if err != nil {
 		return "", err
 	}

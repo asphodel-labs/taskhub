@@ -103,7 +103,7 @@ func serve(ctx context.Context, hubName string, runner execx.Runner, listen func
 	}
 
 	e := engine.New(engine.Options{Hub: hub, Store: db, Runner: runner, WindowID: window.ID, Binary: binary, Report: report})
-	srv, err := server.New(server.Options{Hub: hub, Store: db, DataDir: dir, Window: window, Wake: e.Wake, Report: report,
+	srv, err := server.New(server.Options{Hub: hub, Store: db, DataDir: dir, Binary: binary, Window: window, Wake: e.Wake, Report: report,
 		GitHub: github.Client{Runner: runner, Env: hub.Env, User: hub.GitHubUser},
 		Skills: skills.Client{Runner: runner, Command: hub.AgentCommand, Env: hub.Env}.List, Git: runner}, listener)
 	if err != nil {

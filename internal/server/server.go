@@ -50,6 +50,7 @@ type Options struct {
 	Hub     config.Hub
 	Store   *store.Store
 	DataDir string
+	Binary  string // full path of taskhub, checked by prompts.CheckBinary
 	Window  *agterm.Window
 	Wake    func()        // starts a pass of the engine
 	Report  func(error)   // gets the failures that the user only sees as "failed"
@@ -182,6 +183,7 @@ func (s *Server) handler() http.Handler {
 		"/api/pulls/{id}/fix":        s.fixPull,
 		"/api/inbox/{id}/start":      s.startInbox,
 		"/api/inbox/{id}/hide":       s.hideInbox,
+		"/api/inbox/{id}/revdiff":    s.openRevdiff,
 		"/api/tasks/{id}/stop":       s.stop,
 		"/api/tasks/{id}/restart":    s.restart,
 		"/api/tasks/{id}/close":      s.close,

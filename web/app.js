@@ -452,6 +452,7 @@ const actions = {
     drawTasks();
   },
   'inbox-hide': ({ id }) => post(`/api/inbox/${id}/hide`),
+  'inbox-revdiff': ({ id }) => post(`/api/inbox/${id}/revdiff`),
   open: ({ task }) => post(`/api/tasks/${task}/open`),
   stop: async ({ task, run, turnNo }) => {
     await post(`/api/tasks/${task}/stop`, { run, turn_no: Number(turnNo) });

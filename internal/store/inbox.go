@@ -104,6 +104,21 @@ func (s *Store) HideInboxItem(ctx context.Context, id int64) error {
 	})
 }
 
+// InboxItem returns an item of the inbox.
+func (s *Store) InboxItem(ctx context.Context, id int64) (item InboxItem, err error) {
+	_, err = s.Read(ctx, func(tx *sql.Tx) error {
+		items, err := readInbox(ctx, tx, `id = ?`, id)
+		if err == nil && len(items) == 0 {
+			err = fmt.Errorf("item %d of the inbox: %w", id, ErrNotFound)
+		}
+		if err == nil {
+			item = items[0]
+		}
+		return err
+	})
+	return item, err
+}
+
 // StartInboxTask creates the task for an item, with a text of the user, and returns its number. If the item has a task
 // already, it changes nothing.
 func (s *Store) StartInboxTask(ctx context.Context, id int64, words func(InboxItem) (title, text string)) (taskID int64, err error) {

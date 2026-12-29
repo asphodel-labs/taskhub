@@ -518,6 +518,18 @@ Run on 2026-12-29 with Claude Code 2.1.358 and agterm 0.49.1, in one hub with a 
 - The first launch in a new project waited at Claude's trust question, as in "One task from start to end".
 - **Not checked:** real key presses and mouse clicks, how the document looks in agterm (the window was minimized, so there is no picture), scrolling, a diff, and a hub in which autopilot is on.
 
+### Questions at lines of a document: pass
+
+Run on 2026-12-29 with Claude Code 2.1.358.
+
+| Check | Observed |
+|---|---|
+| `claude -p` with Haiku, in the default permission mode, with a script in place of `taskhub` and the rule for `review` in a settings file: one `review` with two `--at`, the first with two answers on lines of their own | Ran without a refusal, and the script got all texts |
+| The same with an answer line that starts with `#` | Refused, as for other reports |
+| Page of the demo in headless Chromium: pick by click and by arrow and Space, own words, Esc, reload, "Send answers", open again | All three answers were there after the reload and in the message to the agent. Esc kept the document open. After sending, the cards could only be read. No error in the console. Light and dark themes looked right |
+
+- **Not checked:** an agent that chooses `--at` by itself, and the page inside agterm.
+
 ### Database of version 1: pass
 
 On 2026-12-29 a copy of a real database of version 1 was opened with the new program. It became version 3. Its 3 tasks, 89 messages, 7 questions and 19 deliveries were there before and after, all 3 conversations could be read, and `integrity_check` was `ok`.

@@ -91,7 +91,7 @@ func TestOpenCreates(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "hub.db")); err != nil {
 		t.Error(err)
 	}
-	for key, want := range map[string]string{metaHub: "work", metaVersion: "4", "autopilot": "0"} {
+	for key, want := range map[string]string{metaHub: "work", metaVersion: "5", "autopilot": "0"} {
 		if got, err := getMeta(t.Context(), s.db, key); err != nil || got != want {
 			t.Errorf("meta %s = %q, %v, want %q", key, got, err, want)
 		}
@@ -146,9 +146,10 @@ func TestOpenAtOnce(t *testing.T) {
 
 func TestUpgrade(t *testing.T) {
 	for version, undo := range map[string][]string{
-		"1": {`DROP TABLE note_saves`, `DROP TABLE documents`, `DROP TABLE pulls`},
-		"2": {`DROP TABLE note_saves`, `DROP TABLE documents`},
-		"3": {`DROP TABLE note_saves`},
+		"1": {`DROP TABLE document_questions`, `DROP TABLE note_saves`, `DROP TABLE documents`, `DROP TABLE pulls`},
+		"2": {`DROP TABLE document_questions`, `DROP TABLE note_saves`, `DROP TABLE documents`},
+		"3": {`DROP TABLE document_questions`, `DROP TABLE note_saves`},
+		"4": {`DROP TABLE document_questions`},
 	} {
 		t.Run("from version "+version, func(t *testing.T) {
 			dir := t.TempDir()
@@ -173,7 +174,7 @@ func TestUpgrade(t *testing.T) {
 			}
 			wg.Wait()
 			s = open(t, dir)
-			if got, err := getMeta(t.Context(), s.db, metaVersion); err != nil || got != "4" {
+			if got, err := getMeta(t.Context(), s.db, metaVersion); err != nil || got != "5" {
 				t.Errorf("version = %q, %v", got, err)
 			}
 			if got := task(t, s, 1); got.Title != "t" {
@@ -187,7 +188,7 @@ func TestUpgrade(t *testing.T) {
 					t.Errorf("pull request = %+v, %v", got, err)
 				}
 			}
-			if version == "3" {
+			if version >= "3" {
 				if got, err := s.Document(t.Context(), 2); err != nil || got.Name != "old" || len(got.Notes) != 1 {
 					t.Errorf("document = %+v, %v", got, err)
 				}
@@ -197,6 +198,7 @@ func TestUpgrade(t *testing.T) {
 				`INSERT INTO documents (question_id, name, kind, body) VALUES (1, 'a', 'text', 'a')`,
 				`UPDATE documents SET notes = '[]' WHERE question_id = 1`,
 				`INSERT INTO note_saves (question_id, page, number, notes) VALUES (1, 'p', 1, '[]')`,
+				`INSERT INTO document_questions (question_id, number, line_from, line_to, text, options) VALUES (1, 1, 1, 1, 'q', '[]')`,
 			} {
 				before := revision(t, s)
 				mustExec(t, s, query)
@@ -215,7 +217,7 @@ func TestOpenRefuses(t *testing.T) {
 	if _, err := Open(t.Context(), dir, "personal"); !errors.Is(err, ErrMismatch) {
 		t.Errorf("open as another hub: %v, want ErrMismatch", err)
 	}
-	mustExec(t, s, `UPDATE meta SET value = '5' WHERE key = 'schema_version'`)
+	mustExec(t, s, `UPDATE meta SET value = '6' WHERE key = 'schema_version'`)
 	if _, err := Open(t.Context(), dir, "work"); err == nil || !strings.Contains(err.Error(), "newer") {
 		t.Errorf("open a newer version: %v, want an error", err)
 	}
@@ -388,6 +390,7 @@ func TestEveryChangeRaisesRevision(t *testing.T) {
 	mustExec(t, s, `INSERT INTO pulls (task_id, url) VALUES (1, 'u')`)
 	mustExec(t, s, `INSERT INTO documents (question_id, name, kind, body) VALUES (1, 'a', 'text', 'a')`)
 	mustExec(t, s, `INSERT INTO note_saves (question_id, page, number, notes) VALUES (1, 'p', 1, '[]')`)
+	mustExec(t, s, `INSERT INTO document_questions (question_id, number, line_from, line_to, text, options) VALUES (1, 1, 1, 1, 'q', '[]')`)
 
 	var tables []string
 	_, err := s.Read(t.Context(), func(tx *sql.Tx) (err error) {
@@ -397,8 +400,8 @@ func TestEveryChangeRaisesRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tables) != 14 {
-		t.Fatalf("tables = %v, want 14", tables)
+	if len(tables) != 15 {
+		t.Fatalf("tables = %v, want 15", tables)
 	}
 
 	conn, err := s.db.Conn(t.Context()) // the pragma below is per connection

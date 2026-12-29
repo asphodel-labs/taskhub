@@ -534,7 +534,7 @@ func TestDocument(t *testing.T) {
 	plain := h.need(c)
 	id := h.review(c)
 	got := h.document(id)
-	want := documentJSON{Name: "plan.md", Kind: store.DocumentMarkdown, Notes: []store.Note{}, Open: true,
+	want := documentJSON{Name: "plan.md", Kind: store.DocumentMarkdown, Notes: []store.Note{}, Open: true, Questions: []placeJSON{},
 		HTML: "<h1 data-from=\"1\" data-to=\"1\">Secret</h1>\n<p data-from=\"2\" data-to=\"2\">&lt;b&gt;text&lt;/b&gt;</p>\n"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("document = %+v, want %+v", got, want)
@@ -570,6 +570,32 @@ func TestDocument(t *testing.T) {
 	h.post(404, "/api/documents/99/notes", "%s", notesBody(`[]`))
 	if h.revision() != before {
 		t.Error("refused notes have changed the database")
+	}
+}
+
+func TestQuestionsInDocument(t *testing.T) {
+	h := newHub(t, "work")
+	task := h.newTask()
+	first := 0
+	id, err := h.store.OpenQuestion(t.Context(), h.active(task), store.Question{Source: store.SourceNeed, Text: "Right?", Options: []string{"Approve (Recommended)"}, Recommended: &first,
+		Document: &store.Document{Name: "plan.md", Kind: store.DocumentMarkdown, Body: "a\n", Questions: []store.DocumentQuestion{
+			{From: 1, To: 1, Text: "<b>Keep</b> *it*?", Options: []string{"Yes (Recommended)"}, Recommended: &first}}}})
+	h.must(err)
+	got := h.document(id)
+	if len(got.Questions) != 1 || !reflect.DeepEqual(got.Questions[0].Options, []string{"Yes (Recommended)"}) || *got.Questions[0].Recommended != 0 ||
+		strings.Contains(got.Questions[0].HTML, "<b>") || !strings.Contains(got.Questions[0].HTML, "<em>it</em>") {
+		t.Errorf("questions = %+v", got.Questions)
+	}
+	counts := func(want string) {
+		t.Helper()
+		if body := h.do("GET", fmt.Sprintf("/api/tasks/%d", task), "").body; !strings.Contains(body, want) {
+			t.Errorf("task = %s, want %s", body, want)
+		}
+	}
+	counts(`"notes":0,"asked":1,"replied":0`)
+	h.must(h.store.Answer(t.Context(), id, store.AuthorAutopilot, "Approve (Recommended)"))
+	if got := h.document(id); len(got.Notes) != 1 || got.Notes[0] != (store.Note{From: 1, To: 1, Text: "Yes", Question: 1}) {
+		t.Errorf("notes = %+v, want the answer of autopilot", got.Notes)
 	}
 }
 

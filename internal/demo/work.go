@@ -150,7 +150,11 @@ var steps = []step{
 	lose(14, 12),
 	failedStart(13, 12, "keep the logs of failed backups, whatever their age"),
 	start(13, "web/shop", "Sell gift cards", "we want to sell gift cards, make a plan first"),
-	review(12, 14, store.Document{Name: "docs/plans/gift-cards.md", Kind: store.DocumentMarkdown, Body: planDocument}, "Is this plan right? I start with the table when you approve it.", "Approve"),
+	review(12, 14, store.Document{Name: "docs/plans/gift-cards.md", Kind: store.DocumentMarkdown, Body: planDocument, Questions: []store.DocumentQuestion{
+		{From: 13, To: 13, Text: "Are these the right amounts?", Options: []string{"Yes (Recommended)", "Add 10 as well"}, Recommended: &first},
+		{From: 28, To: 28, Text: "What happens with the rest if a card pays **only a part**?", Options: []string{"It stays on the card (Recommended)", "It is lost"}, Recommended: &first},
+		{From: 41, To: 41, Text: "What should the shop call such a card?"},
+	}}, "Is this plan right? I start with the table when you approve it.", "Approve"),
 	start(12, "tools/backup", "Show the age of each backup", "list should also show how old a backup is"),
 	review(12, 15, store.Document{Name: "age.diff", Kind: store.DocumentDiff, Body: diffDocument}, "May I push this change to a branch and open a pull request?", "Yes, push it", "No, change it first"),
 	plan(12, 9, 2, "find the wrong date", "use the time of the warehouse", "show it to you", "pull request"),

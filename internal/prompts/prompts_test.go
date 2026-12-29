@@ -33,7 +33,7 @@ func TestAgent(t *testing.T) {
 // The user does not see a page that opens in the session.
 func TestAgentUsesReview(t *testing.T) {
 	got := Agent(command)
-	for _, want := range []string{"give it with `review`", "Do not open webrev, revdiff or another page", "`need` and `review` end your turn",
+	for _, want := range []string{"give it with `review`", "Do not open webrev, revdiff or another page", "ask it there with `--at`", "without answering each question", "`need` and `review` end your turn",
 		"line numbers of the file as you gave it", "Ask for it with `need` or `review` and without a recommended answer"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("agent.md does not say %q", want)

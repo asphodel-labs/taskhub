@@ -365,7 +365,11 @@ Agents started in **auto mode** on this machine, where the classifier decides mo
 - `git` was refused inside the root too (`git -C proj log`, `cd proj && git log`). With the wildcard rule it worked, but `git -C proj log --output=written.txt` then **wrote a file**.
 - **Conclusion:** the router may keep `Bash` with the `route` rule alone. It gets no rule for `git`, so it cannot read git history.
 
-### Routing cases: 25 of 25
+### Routing cases: 27 of 27
+
+- Ran on 2026-12-29 with Claude Code 2.1.358, after `router.md` got a rule for a text that starts with a slash: 27 of 27 (76 s, 2.62 USD). The two added cases are `/worktree-cleanup in shop-web`, which became a form, and `/worktree-cleanup`, for which the router asked for the project.
+
+The run before that, with 25 cases:
 
 - Ran on 2026-12-29, after `start` got a form and `--detail` in place of a task and `--note`: `TASKHUB_EVAL=1 go test -v -count=1 -parallel 6 -timeout 9m -run TestRouting ./internal/route/eval`, 25 of 25 (48 s, 2.43 USD). The check compares the user's words in the form and what must not be in its description. It does not judge how good the detailed description is.
 
@@ -622,7 +626,7 @@ Run on 2026-12-29 with Claude Code 2.1.358.
 
 - `claude --print` with `--input-format stream-json` and only the control request `initialize` listed 117 commands and ended with 0. It wrote no `assistant` or `result` line. Without hooks and MCP servers one call took 0.8 s and another 1.3 s; `internal/skills` with the real program took 1.3 s and returned 62 skills, without the 55 entries with `builtin: true`.
 - `builtin` is set for `/compact` and also for `/code-review` and `/simplify`. No other field in the entries that were compared tells commands and skills apart.
-- With `--setting-sources ""`, as for the router, the list had no entry without `builtin`. **Not checked:** what the router does with a text that starts with a skill's name.
+- With `--setting-sources ""`, as for the router, the list had no entry without `builtin`. A text that starts with a skill's name got `Unknown command: /worktree-cleanup` in the router's log, 4 of 4 times, and no hook call, so the hub could not confirm it. The hub now puts `The user wrote: ` before such a text for the router.
 - The page of `serve --demo` in headless Chrome: opening, search, ↑ ↓, Enter, Tab, Esc, a click, sending a whole name, no list for a new task or an open question.
 
 ### Tests of the separation rules

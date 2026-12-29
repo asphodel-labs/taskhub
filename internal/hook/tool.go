@@ -61,7 +61,7 @@ func (c call) giveText(ctx context.Context) error {
 		return nil
 	}
 	d, err := c.store.ClaimTool(ctx, c.caller, func(m store.Message, receipt string) (string, bool) {
-		text := prompts.HookText(m, prompts.Command(c.Binary, c.Hub), receipt)
+		text := prompts.HookText(m, prompts.QuotedCommand(c.Binary, c.Hub), receipt)
 		return text, prompts.FitsContext(text) // a longer one waits until Claude is idle
 	})
 	if notMine(err) || nothingToSend(err) {

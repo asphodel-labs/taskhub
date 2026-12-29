@@ -25,7 +25,7 @@ import (
 type Env struct {
 	Hub            string
 	DataDir        string // the hub's data folder
-	Command        string // how the agent calls taskhub, see prompts.Command
+	Command        string // how the agent calls taskhub, see prompts.QuotedCommand
 	RunID          string // empty in a session that the hub did not start
 	PaneID         string
 	ConversationID string

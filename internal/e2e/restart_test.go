@@ -347,7 +347,7 @@ func TestStartAgainWithoutText(t *testing.T) {
 	if _, pastes := d.input(agent, "This session"); !u.woken || pastes != 0 {
 		t.Errorf("woken = %v, pasted %d times, want a wake", u.woken, pastes)
 	}
-	contains(t, "note", u.text, "Note from taskhub (a program, not the user)", " history` first")
+	contains(t, "note", u.text, "Note from taskhub (a program, not the user)", "`'"+d.binary+"' --hub work history` first")
 	contains(t, "history", u.run("history"), "Fix the login", "the login form")
 	u.run("finish 'It works.' --good")
 	u.end("")

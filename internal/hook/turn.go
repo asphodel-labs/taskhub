@@ -34,7 +34,7 @@ func (c call) prompt(ctx context.Context) (int, error) {
 	} else if !facts.Continued {
 		return 0, nil
 	}
-	text := prompts.Facts(facts, prompts.Command(c.Binary, c.Hub))
+	text := prompts.Facts(facts, prompts.QuotedCommand(c.Binary, c.Hub))
 	if text == "" {
 		return 0, nil
 	}

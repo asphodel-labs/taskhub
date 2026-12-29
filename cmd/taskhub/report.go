@@ -51,7 +51,7 @@ func sessionEnv(inv invocation) (report.Env, error) {
 		return report.Env{}, err
 	}
 	return report.Env{
-		Hub: inv.hub, DataDir: dir, Command: prompts.Command(binary, inv.hub),
+		Hub: inv.hub, DataDir: dir, Command: prompts.QuotedCommand(binary, inv.hub),
 		RunID: os.Getenv("TASKHUB_RUN"), PaneID: os.Getenv("AGTERM_PANE_ID"),
 		ConversationID: os.Getenv("CLAUDE_CODE_SESSION_ID"), Stdout: inv.stdout,
 	}, nil

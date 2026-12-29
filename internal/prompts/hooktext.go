@@ -9,7 +9,7 @@ import (
 
 // HookText returns the complete text that a hook gives to Claude for a message. It names the
 // author, because Claude Code labels every hook text as not from the user, and ends with the receipt.
-// command is the result of Command.
+// command is the result of QuotedCommand.
 func HookText(m store.Message, command, receipt string) string {
 	return authored(m, command) + "\n(taskhub receipt " + receipt + ")"
 }
@@ -65,7 +65,7 @@ func about(m store.Message) string {
 	return line
 }
 
-// StopNotice asks the router what the last stop of a task's agent means. command is the result of Command.
+// StopNotice asks the router what the last stop of a task's agent means. command is the result of QuotedCommand.
 func StopNotice(t store.Task, r store.Run, command string) string {
 	words := "It left no last words."
 	if strings.TrimSpace(r.LastWords) != "" {

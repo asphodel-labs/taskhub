@@ -213,6 +213,15 @@ func TestCommand(t *testing.T) {
 	}
 }
 
+// A session of an older taskhub has rules with quotes, and they refuse a command without them (docs/checks.md).
+func TestQuotedCommand(t *testing.T) {
+	for _, path := range []string{"/home/a-b/.local/bin/taskhub", "/opt/bin dir/taskhub"} {
+		if got, want := QuotedCommand(path, "work"), "'"+path+"' --hub work"; got != want {
+			t.Errorf("QuotedCommand(%q) = %s, want %s", path, got, want)
+		}
+	}
+}
+
 func TestCheckBinary(t *testing.T) {
 	if err := CheckBinary(binary); err != nil {
 		t.Errorf("a path with a space: %v", err)

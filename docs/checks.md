@@ -486,7 +486,17 @@ A probe with a script in place of `taskhub`, `claude --print --model sonnet --pe
 | Path without a space, rule without quotes, command with quotes | Passed | Passed |
 
 - With a rule without quotes, these were still refused, each with a text of several lines: `&& touch`, `; touch`, a newline and `touch`, `"$(touch x)"`, `>` to a file outside the project, another `--hub`, and `launch`.
-- `prompts.Command` now writes quotes only if the path has a character other than `A-Z a-z 0-9 _ . / -`. Checked in the hub with manual mode: `stage` with two lines and `review` with a question of three lines, `é`, `"`, `;` and `|` ran without a question.
+- `prompts.Command` writes quotes only if the path has a character other than `A-Z a-z 0-9 _ . / -`. It is for the rules and the system prompt of a new session. Checked in the hub with manual mode: `stage` with two lines and `review` with a question of three lines, `é`, `"`, `;` and `|` ran without a question.
+- The other direction, on 2026-12-29 with the same version, `--model haiku`, `--setting-sources project` and a path without a space (0.02 USD by Claude's own count):
+
+  | Rule and command | One line | Several lines |
+  |---|---|---|
+  | Rule with quotes, command without | **Refused** | **Refused** |
+  | Rule with quotes, command with quotes | Passed | **Refused** |
+  | Rule without quotes, command with quotes | Passed | Passed |
+
+  Also passed: the rule for `history`, which has no `*`, without quotes, and the command with quotes.
+- So a session that an older program has started refuses a command without quotes. All texts that a session gets while it runs have the form with quotes, `prompts.QuotedCommand`: from hooks, the engine, and the answers of commands. The rules of old and new sessions allow it. In an old session a report with several lines still asks.
 - **Not checked:** a path with another special character than a space, such as `é` or `+`, and the router's commands in a hub with the new form.
 
 ### Review of a document: pass

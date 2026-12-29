@@ -37,15 +37,21 @@ func CheckBinary(path string) error {
 	return nil
 }
 
-// Command returns the start of every shell command that calls taskhub for a hub. An agent must write
-// it in exactly this form, because its permission rules compare the text of the command. The path
-// must have passed CheckBinary; the name of a hub needs no quotes. The path has quotes only if the shell needs them:
-// with others, Claude Code 2.1.358 asks for permission if an argument has several lines. See docs/checks.md.
+// Command returns the start of every shell command that calls taskhub for a hub, for permission rules and system
+// prompts. An agent must write it in exactly this form, because its permission rules compare the text of the command.
+// The path must have passed CheckBinary; the name of a hub needs no quotes. The path has quotes only if the shell needs
+// them: with others, Claude Code 2.1.358 asks for permission if an argument has several lines. See docs/checks.md.
 func Command(binary, hub string) string {
-	if !plainPath.MatchString(binary) {
-		binary = "'" + binary + "'"
+	if plainPath.MatchString(binary) {
+		return binary + " --hub " + hub
 	}
-	return binary + " --hub " + hub
+	return QuotedCommand(binary, hub)
+}
+
+// QuotedCommand is Command for texts that a session gets while it runs. A session that an older taskhub has started
+// has rules with quotes, and these refuse a command without them. Rules without quotes allow both. See docs/checks.md.
+func QuotedCommand(binary, hub string) string {
+	return "'" + binary + "' --hub " + hub
 }
 
 // Agent returns the system prompt of a task's agent. command is the result of Command.
@@ -60,7 +66,7 @@ func Router(command string) string {
 
 // Facts returns the text that "hook prompt" adds to a prompt, or "" if there is nothing to
 // say. It always fits into the limit of Claude Code: a list that is too long is cut. The rest is
-// short: the router's note has at most 2,000 characters. command is the result of Command.
+// short: the router's note has at most 2,000 characters. command is the result of QuotedCommand.
 func Facts(f store.PromptFacts, command string) string {
 	if f.Run.TaskID == 0 {
 		return routerFacts(f)

@@ -72,6 +72,27 @@ func TestToolGivesTextsInOrder(t *testing.T) {
 	}
 }
 
+// The session can be from an older taskhub, whose rules allow the command only with quotes.
+func TestHooksQuoteCommand(t *testing.T) {
+	const want = "`'/opt/taskhub' --hub work reply "
+	ask := func() session {
+		s := newSession(t)
+		s.busy()
+		id, err := s.store.OpenQuestion(t.Context(), s.caller, store.Question{Source: store.SourceNeed, Text: "q"}) // stands for one of the router
+		s.must(err)
+		s.message(store.Message{Author: store.AuthorRouter, Kind: store.KindQuestion, QuestionID: id, Body: "Why?"})
+		return s
+	}
+	if text := ask().tool(); !strings.Contains(text, want) {
+		t.Errorf("tool: %q, want %q", text, want)
+	}
+	s := ask()
+	s.idle()
+	if text := s.wake(); !strings.Contains(text, want) {
+		t.Errorf("wait: %q, want %q", text, want)
+	}
+}
+
 func receipt(t *testing.T, text string) string {
 	t.Helper()
 	_, end, found := strings.Cut(text, "\n(taskhub receipt ")

@@ -14,6 +14,6 @@ const settleTimeout = 60 * time.Second
 // silence asks the router about a stop of a task's agent, and then the user.
 func (e *Engine) silence(ctx context.Context, run store.Run) error {
 	return e.Store.HandleSilence(ctx, run.TaskID, e.now(), settleTimeout, func(t store.Task, r store.Run) string {
-		return prompts.StopNotice(t, r, prompts.Command(e.Binary, e.Hub.Name))
+		return prompts.StopNotice(t, r, prompts.QuotedCommand(e.Binary, e.Hub.Name))
 	})
 }

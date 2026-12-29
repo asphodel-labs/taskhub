@@ -42,13 +42,14 @@ func (w *world) wantQuestions(taskID int64, want string) {
 
 func TestSilentStop(t *testing.T) {
 	w := newWorld(t, "")
+	w.engine.Binary = "/opt/taskhub"
 	router := w.active(0)
 	id, run := w.silent("Red or blue?", 0)
 	w.pass()
 	w.pass() // asks once
 	notice := w.message(w.run(id).NoticeID)
 	if notice.Recipient != store.ToRouter || notice.Author != store.AuthorSystem || !strings.Contains(notice.Body, "Red or blue?") ||
-		!strings.Contains(notice.Body, fmt.Sprintf("settle %d %s ", id, run.Stop())) {
+		!strings.Contains(notice.Body, fmt.Sprintf("`'/opt/taskhub' --hub work settle %d %s ", id, run.Stop())) {
 		t.Errorf("notice = %+v", notice)
 	}
 	if got := w.wake(router); !strings.HasPrefix(got, notice.Body) {

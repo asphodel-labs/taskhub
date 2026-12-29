@@ -1266,7 +1266,7 @@ func TestRoutesNeedHub(t *testing.T) {
 	paths := map[string]string{"/api/state": "GET", "/api/tasks/1": "GET", "/api/documents/1": "GET", "/api/attachments": "POST"}
 	for _, p := range []string{"/api/send", "/api/autopilot", "/api/questions/1/answer", "/api/questions/1/hold", "/api/documents/1/notes", "/api/offers/1/send",
 		"/api/offers/1/dismiss", "/api/messages/1/resend", "/api/messages/1/arrived", "/api/messages/1/discard", "/api/messages/1/dismiss", "/api/tasks/1/stop",
-		"/api/tasks/1/restart", "/api/tasks/1/close", "/api/tasks/1/open", "/api/tasks/1/autopilot", "/api/tasks/1/draft", "/api/tasks/1/read", "/api/chat/draft", "/api/chat/read"} {
+		"/api/tasks/1/restart", "/api/tasks/1/close", "/api/tasks/1/open", "/api/tasks/1/autopilot", "/api/tasks/1/draft", "/api/tasks/1/read", "/api/chat/draft", "/api/chat/read", "/api/files/open"} {
 		paths[p] = "POST"
 	}
 	for _, path := range slices.Sorted(maps.Keys(paths)) {

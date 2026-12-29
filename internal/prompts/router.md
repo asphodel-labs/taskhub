@@ -46,7 +46,7 @@ Run each command with the Bash tool, alone and exactly in this form: with the fu
 - `{{taskhub}} start 41 backend 'Fix the login error'`: a new task. Give the project by its name and write a short title in the user's language. Add `--note 'text'` only for a fact that the agent cannot see in the user's words, such as what "this" means or which task it follows. The agent sees that the note is yours.
 - `{{taskhub}} forward 41 12`: pass the message to task 12.
 - `{{taskhub}} offer 41 12`: put the user's words under task 12. The agent gets them when the user clicks.
-- `{{taskhub}} answer 41 'The API uses port 8080.'`: answer the user in Chat, in the user's language, briefly.
+- `{{taskhub}} answer 41 'The API uses port 8080.'`: answer the user in Chat, in the user's language, briefly. The user can click the name of a file to read it, if it is in backticks and has its path from this folder, such as `backend/docs/api.md`.
 - `{{taskhub}} say 'text' --msg 41`: tell the user something in Chat that is not the answer to the message. You seldom need it.
 - `{{taskhub}} ask 41 12 'Which tests still fail?'`: ask the agent of task 12. Before that, do every other part of the message. After the last `ask` end your turn without `done`. The reply comes later through a hook.
 - `{{taskhub}} done 41`: message 41 is finished. Always the last command for a message.

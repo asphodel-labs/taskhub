@@ -370,6 +370,7 @@ const actions = {
     await post(`/api/pulls/${pull}/fix`, { what });
     say(`Sent to the agent of #${task}.`);
   },
+  file: ({ path, line }) => post('/api/files/open', { path, line: Number(line) }),
   open: ({ task }) => post(`/api/tasks/${task}/open`),
   stop: async ({ task, run, turnNo }) => {
     await post(`/api/tasks/${task}/stop`, { run, turn_no: Number(turnNo) });
@@ -459,7 +460,7 @@ const actions = {
 
 /** Does what a click asks for. The same click counts again only when the hub has answered and the page shows it. */
 async function act(data) {
-  const key = data.do === 'reply' ? `reply${data.question}` : JSON.stringify([data.do, data.task, data.id, data.offer, data.question, data.pull, data.what]);
+  const key = data.do === 'reply' ? `reply${data.question}` : JSON.stringify([data.do, data.task, data.id, data.offer, data.question, data.pull, data.what, data.path, data.line]);
   if (running.has(key)) {
     return;
   }

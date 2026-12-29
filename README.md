@@ -157,6 +157,12 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 - The hub shows a copy from the moment of the question. The file must be text in UTF-8 of at most 512 KB.
 - The agents are told to use this instead of webrev or revdiff. If one opens such a page itself, you see it only in its session: click Open session.
 
+**Read a file.** If an agent or the router names a file in backticks or in a link, and the file exists, its name is a link. A click opens the file in an agterm panel over the page, at the line if the name has one, as in `src/list.go:42`.
+
+- Only files inside the hub's root open. A relative name starts in the folder of the task's project, and in Chat in the root. The agents are told to give the full path for a file in a worktree; if one does not, you see the file of the project folder, which can differ.
+- Markdown is shown rendered, from its start. Pictures and PDFs open too. agterm decides by the name which other files it shows: not HTML, SVG or `go.mod`, for example. The page then says "Agterm cannot show this file".
+- Close the open file before you open another one.
+
 **Chat** has what you wrote to the hub, and the router's answers. Ask there about your tasks.
 
 **Autopilot**, for one task or for all, gives the recommended answer after 10 seconds, unless you take over or write to the agent, on the page or in its terminal. If you write before the agent has the answer of autopilot, that answer is withdrawn and the question is open again. It does not answer permission requests or questions without a recommended answer. The agents are told to ask for push, merge and publishing without one.

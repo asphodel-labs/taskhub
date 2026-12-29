@@ -187,7 +187,7 @@ func (s *Server) state(r *http.Request) (any, string, error) {
 		out.Journal = append(out.Journal, journalJSON{ID: m.ID, Task: m.TaskID, Author: m.Author, Kind: m.Kind, Text: m.Body, At: m.CreatedAt,
 			NotSent: m.State == store.MessageUnsent && !m.Discarded()})
 	}
-	out.Chat, err = s.entriesJSON(p.Chat)
+	out.Chat, err = s.entriesJSON(p.Chat, s.Hub.Root)
 	return out, etag(revision, p.Until), err
 }
 
@@ -208,7 +208,7 @@ func (s *Server) task(r *http.Request) (any, string, error) {
 	if out.Task, err = s.taskJSON(card); err != nil {
 		return nil, "", err
 	}
-	out.Messages, err = s.entriesJSON(entries)
+	out.Messages, err = s.entriesJSON(entries, card.ProjectPath)
 	return out, etag(revision, 0), err
 }
 
@@ -220,11 +220,11 @@ func (s *Server) taskJSON(c store.TaskCard) (taskJSON, error) {
 		Run:       runJSON{ID: c.Run.ID, State: c.Run.State, Turn: c.Run.Turn, TurnNo: c.Run.TurnNo, Session: c.Session},
 		Questions: []questionJSON{}, Offers: []offerJSON{}, Pulls: s.pullsJSON(c.Pulls)}
 	var err error
-	if t.ResultHTML, err = toHTML(c.Result); err != nil {
+	if t.ResultHTML, err = toHTML(c.Result, s.folder(c.ProjectPath)); err != nil {
 		return t, err
 	}
 	for _, q := range c.Questions {
-		question, err := newQuestionJSON(q)
+		question, err := s.questionJSON(q, c.ProjectPath)
 		if err != nil {
 			return t, err
 		}
@@ -236,8 +236,8 @@ func (s *Server) taskJSON(c store.TaskCard) (taskJSON, error) {
 	return t, nil
 }
 
-func newQuestionJSON(q store.Question) (questionJSON, error) {
-	text, err := toHTML(q.Text)
+func (s *Server) questionJSON(q store.Question, project string) (questionJSON, error) {
+	text, err := toHTML(q.Text, s.folder(project))
 	out := questionJSON{ID: q.ID, Source: q.Source, Text: q.Text, HTML: text, Options: q.Options, Recommended: q.Recommended,
 		AutoAt: q.AutoAt, Held: q.Held, OpenedAt: q.OpenedAt, Document: q.DocumentName, Notes: q.Notes, Second: q.Pane != ""}
 	if q.Held {
@@ -246,7 +246,8 @@ func newQuestionJSON(q store.Question) (questionJSON, error) {
 	return out, err
 }
 
-func (s *Server) entriesJSON(entries []store.Entry) ([]entryJSON, error) {
+// entriesJSON makes the entries of a conversation. path is where the names of files in it start.
+func (s *Server) entriesJSON(entries []store.Entry, path string) ([]entryJSON, error) {
 	list := []entryJSON{}
 	for _, e := range entries {
 		out := entryJSON{ID: e.ID, Task: e.TaskID, Recipient: e.Recipient, Author: e.Author, Kind: e.Kind, Text: e.Body, At: e.CreatedAt,
@@ -255,7 +256,7 @@ func (s *Server) entriesJSON(entries []store.Entry) ([]entryJSON, error) {
 			WaitsFor: append([]int64{}, e.WaitsFor...), Actions: []actionJSON{}}
 		if e.Author == store.AuthorAgent || e.Author == store.AuthorRouter {
 			var err error
-			if out.HTML, err = toHTML(e.Body); err != nil {
+			if out.HTML, err = toHTML(e.Body, s.folder(path)); err != nil {
 				return nil, err
 			}
 		}
@@ -278,6 +279,8 @@ func (s *Server) entriesJSON(entries []store.Entry) ([]entryJSON, error) {
 func (s *Server) imageJSON(id int64, name string) imageJSON {
 	return imageJSON{ID: id, Name: name, URL: fmt.Sprintf("/attachments/%s/%d", s.Hub.Name, id)}
 }
+
+func (s *Server) folder(path string) folder { return folder{s.Hub, path} }
 
 // project returns the name of a project, which is its path below the hub's root.
 func (s *Server) project(path string) string {

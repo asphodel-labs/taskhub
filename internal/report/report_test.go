@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/asphodel-labs/taskhub/internal/claudelog"
+	"github.com/asphodel-labs/taskhub/internal/images"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
@@ -142,7 +143,7 @@ func (s session) file(name, content string) string {
 
 func (s session) copies() int {
 	s.Helper()
-	files, err := filepath.Glob(filepath.Join(s.env.DataDir, imageDir, "*"))
+	files, err := filepath.Glob(filepath.Join(s.env.DataDir, images.Folder, "*"))
 	if err != nil {
 		s.Fatal(err)
 	}
@@ -262,7 +263,7 @@ func TestNeed(t *testing.T) {
 	}
 	for _, image := range m.Images {
 		data, err := os.ReadFile(image.Path)
-		if err != nil || string(data) != png || image.Name != "a b.png" || image.MIME != "image/png" || filepath.Dir(image.Path) != filepath.Join(s.env.DataDir, imageDir) {
+		if err != nil || string(data) != png || image.Name != "a b.png" || image.MIME != "image/png" || filepath.Dir(image.Path) != filepath.Join(s.env.DataDir, images.Folder) {
 			t.Errorf("image = %+v, %v", image, err)
 		}
 	}
@@ -285,12 +286,12 @@ func TestNeedRefusesImageOfOtherHub(t *testing.T) {
 	s := newSession(t, false)
 	hubs := filepath.Dir(s.env.DataDir)
 	elsewhere, project := t.TempDir(), t.TempDir()
-	for _, dir := range []string{filepath.Join(hubs, "personal", imageDir), filepath.Join(elsewhere, imageDir), filepath.Join(s.env.DataDir, imageDir)} {
+	for _, dir := range []string{filepath.Join(hubs, "personal", images.Folder), filepath.Join(elsewhere, images.Folder), filepath.Join(s.env.DataDir, images.Folder)} {
 		if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, "a.png"), []byte(png), 0o600)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	foreign := filepath.Join(hubs, "personal", imageDir, "a.png")
+	foreign := filepath.Join(hubs, "personal", images.Folder, "a.png")
 	if err := errors.Join(
 		os.Symlink(foreign, filepath.Join(project, "file.png")),
 		os.Symlink(filepath.Join(hubs, "personal"), filepath.Join(project, "folder")),
@@ -300,14 +301,14 @@ func TestNeedRefusesImageOfOtherHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := s.revision()
-	for _, path := range []string{foreign, filepath.Join(project, "file.png"), filepath.Join(project, "folder", imageDir, "a.png"),
-		filepath.Join(elsewhere, imageDir, "a.png")} {
+	for _, path := range []string{foreign, filepath.Join(project, "file.png"), filepath.Join(project, "folder", images.Folder, "a.png"),
+		filepath.Join(elsewhere, images.Folder, "a.png")} {
 		s.refused("belongs to another hub", "need", "q", "--image", path)
 	}
 	if s.revision() != before || s.copies() != 1 {
 		t.Errorf("a refused command left a change or %d images, want 1", s.copies())
 	}
-	s.ok("need", "q", "--image", filepath.Join(s.env.DataDir, imageDir, "a.png")) // its own hub's
+	s.ok("need", "q", "--image", filepath.Join(s.env.DataDir, images.Folder, "a.png")) // its own hub's
 }
 
 func TestEndClosesNeed(t *testing.T) {
@@ -330,7 +331,7 @@ func TestHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.store.SendText(t.Context(), 1, "fix\nthis", []int64{image}); err != nil {
+	if _, err := s.store.SendText(t.Context(), "", 1, "fix\nthis", []int64{image}); err != nil {
 		t.Fatal(err)
 	}
 	d, err := s.store.ClaimPaste(t.Context(), s.env.RunID)
@@ -404,7 +405,7 @@ func TestHistoryHidesUnprovenTexts(t *testing.T) {
 		return d
 	}
 
-	if _, err := s.store.SendText(ctx, 1, "push it", []int64{image}); err != nil {
+	if _, err := s.store.SendText(ctx, "", 1, "push it", []int64{image}); err != nil {
 		t.Fatal(err)
 	}
 	d := paste()
@@ -498,7 +499,7 @@ func TestRefusedArguments(t *testing.T) {
 	s := newSession(t, false)
 	before := s.revision()
 	big := s.file("big.png", png)
-	if err := os.Truncate(big, maxImageSize+1); err != nil {
+	if err := os.Truncate(big, images.MaxSize+1); err != nil {
 		t.Fatal(err)
 	}
 	image := s.file("a.png", png)

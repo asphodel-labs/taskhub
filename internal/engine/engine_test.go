@@ -304,7 +304,7 @@ func prompted(kind, text string) map[string]any {
 
 func (w *world) send(taskID int64, text string) int64 {
 	w.t.Helper()
-	id, err := w.store.SendText(w.t.Context(), taskID, text, nil)
+	id, err := w.store.SendText(w.t.Context(), "", taskID, text, nil)
 	w.must(err)
 	return id
 }
@@ -474,6 +474,26 @@ func TestUnreadableLog(t *testing.T) {
 	if got := w.task(badTask).State; got != store.TaskLost {
 		t.Errorf("task = %s, want lost after the end of its session", got)
 	}
+}
+
+// The hook of a subagent's permission request was ended after the stop. Its question must not hold up the
+// handling of the stop, also without the log.
+func TestDeadHookAndUnreadableLog(t *testing.T) {
+	w := newWorld(t, "")
+	id, run := w.silent("Red or blue?", 0)
+	w.ask(run, store.Question{Source: store.SourcePermission, Options: []string{"Yes", "No"},
+		Permission: store.Permission{Hook: deadProcess(t), Request: store.Request{AgentID: "a1"}}})
+	w.must(os.Mkdir(run.LogPath, 0o700))
+	if err := w.engine.Pass(t.Context()); err == nil {
+		t.Error("pass without an error")
+	}
+	w.wantQuestions(id, "")
+	if w.run(id).NoticeID == 0 {
+		t.Error("the router was not asked about the stop")
+	}
+	w.clock += settleTimeout
+	_ = w.engine.Pass(t.Context())
+	w.wantQuestions(id, "silence: Red or blue?")
 }
 
 // Somebody else has saved lines of the log after the pass has read the run.

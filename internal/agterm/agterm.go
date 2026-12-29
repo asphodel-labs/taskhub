@@ -15,6 +15,8 @@ import (
 var (
 	// ErrNoSession means that agterm answered that the window has no such session.
 	ErrNoSession = errors.New("no such session")
+	// ErrRefused means that agterm answered that it did not do what it was asked.
+	ErrRefused = errors.New("refused")
 	// ErrDuplicateWindow means that several windows have the hub's window name.
 	ErrDuplicateWindow = errors.New("more than one agterm window has this name")
 	// ErrRemoteWindow means that the window with the hub's name shows the sessions of another host.
@@ -228,7 +230,7 @@ func run(ctx context.Context, r execx.Runner, stdin string, args ...string) (res
 	case strings.HasPrefix(reply.Error, ErrNoSession.Error()+":"):
 		return result{}, fmt.Errorf("agtermctl %s: %w%s", name, ErrNoSession, strings.TrimPrefix(reply.Error, ErrNoSession.Error()))
 	case reply.Error != "":
-		return result{}, fmt.Errorf("agtermctl %s: %s", name, reply.Error)
+		return result{}, fmt.Errorf("agtermctl %s: %w: %s", name, ErrRefused, reply.Error)
 	case code != 0:
 		return result{}, fmt.Errorf("agtermctl %s: exit code %d: %s", name, code, strings.TrimSpace(stderr))
 	case jsonErr != nil:

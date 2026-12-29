@@ -150,7 +150,7 @@ func (s session) deliver() {
 // user gives the router a message of the user and returns its number as an argument.
 func (s session) user(text string) string {
 	s.Helper()
-	id, err := s.store.SendText(s.Context(), 0, text, nil)
+	id, err := s.store.SendText(s.Context(), "", 0, text, nil)
 	s.must(err)
 	s.deliver()
 	return fmt.Sprint(id)
@@ -272,7 +272,7 @@ func TestStartedTaskGetsFacts(t *testing.T) {
 	s := newSession(t)
 	image, err := s.store.AddAttachment(t.Context(), "a.png", "image/png", "/data/a.png")
 	s.must(err)
-	id, err := s.store.SendText(t.Context(), 0, "fix this", []int64{image})
+	id, err := s.store.SendText(t.Context(), "", 0, "fix this", []int64{image})
 	s.must(err)
 	s.deliver()
 	s.ok("created", "start", fmt.Sprint(id), "api", "Fix", "--note", "a note")
@@ -324,7 +324,13 @@ func TestCrashAfterFirstPart(t *testing.T) {
 // sendAgain is the user's click on Send again under a message that the router did not finish.
 func (s session) sendAgain(number string) {
 	s.Helper()
-	s.exec(`UPDATE messages SET state = 'queued' WHERE handled = 'no' AND id = ?`, number)
+	p, _, err := s.store.Page(s.Context(), false)
+	s.must(err)
+	for _, e := range p.Chat {
+		if fmt.Sprint(e.ID) == number {
+			s.must(s.store.SendAgain(s.Context(), e.ID, e.Delivery))
+		}
+	}
 }
 
 // The hook text has no list of the actions already done, so a message that is sent again waits for the
@@ -339,7 +345,7 @@ func TestSendAgainWhileBusy(t *testing.T) {
 	_, err := s.store.StartTurn(t.Context(), s.caller(), "typed", "prompt")
 	s.must(err)
 	s.sendAgain(msg)
-	later, err := s.store.SendText(t.Context(), 0, "later", nil)
+	later, err := s.store.SendText(t.Context(), "", 0, "later", nil)
 	s.must(err)
 	compose := func(m store.Message, receipt string) (string, bool) { return m.Body + receipt, true }
 	if d, err := s.store.ClaimTool(t.Context(), s.caller(), compose); !errors.Is(err, store.ErrNoMessage) {
@@ -783,7 +789,7 @@ func TestSendAgain(t *testing.T) {
 // The router can have read a text whose proof is missing. After Resend it comes again.
 func TestDoneWhileResendWaits(t *testing.T) {
 	s := newSession(t)
-	id, err := s.store.SendText(t.Context(), 0, "fix it", nil)
+	id, err := s.store.SendText(t.Context(), "", 0, "fix it", nil)
 	s.must(err)
 	msg := fmt.Sprint(id)
 	d, err := s.store.ClaimPaste(t.Context(), s.env.RunID)
@@ -801,7 +807,7 @@ func TestActionBeforeReturn(t *testing.T) {
 		s := newSession(t)
 		_, err := s.store.CreateTask(t.Context(), "Fix", filepath.Join(s.hub.Root, "api"))
 		s.must(err)
-		_, err = s.store.SendText(t.Context(), 0, "fix it", nil)
+		_, err = s.store.SendText(t.Context(), "", 0, "fix it", nil)
 		s.must(err)
 		d, err := s.store.ClaimPaste(t.Context(), s.env.RunID)
 		s.must(err)
@@ -916,7 +922,7 @@ func TestSettleTooLate(t *testing.T) {
 			agent.must(err)
 		}, "waits for an answer"},
 		"gets another text": {func(s, _ session) {
-			_, err := s.store.SendText(s.Context(), 1, "go on", nil)
+			_, err := s.store.SendText(s.Context(), "", 1, "go on", nil)
 			s.must(err)
 		}, "on the way"},
 		"session ended": {func(_, agent session) { agent.end() }, "its state is lost"},
@@ -932,7 +938,7 @@ func TestSettleTooLate(t *testing.T) {
 		}, "work in the background"},
 		"same turn of the next session": {func(s, agent session) {
 			agent.end()
-			_, err := s.store.SendText(s.Context(), 1, "go on", nil)
+			_, err := s.store.SendText(s.Context(), "", 1, "go on", nil)
 			s.must(err)
 			next := s.as(s.startRun(1))
 			next.deliver()
@@ -1005,7 +1011,7 @@ func TestRefused(t *testing.T) {
 	id, err := s.store.CreateTask(t.Context(), "Other", "/x")
 	s.must(err)
 	agent := s.as(s.startRun(id))
-	unsent, err := s.store.SendText(t.Context(), 0, "later", nil)
+	unsent, err := s.store.SendText(t.Context(), "", 0, "later", nil)
 	s.must(err)
 	s.ok("", "say", "hello") // message 3, by the router
 	typed, err := s.store.StartTurn(t.Context(), s.caller(), "typed", "p")

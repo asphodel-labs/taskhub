@@ -213,7 +213,7 @@ func (h *hub) addTask(t *testing.T, title, project, text string) store.Caller {
 	ctx, db := t.Context(), h.Store
 	id, err := db.CreateTask(ctx, title, filepath.Join(h.Hub.Root, project))
 	must(t, err)
-	_, err = db.SendText(ctx, id, text, nil)
+	_, err = db.SendText(ctx, "", id, text, nil)
 	must(t, err)
 	run, err := db.StartRun(ctx, id)
 	must(t, err)
@@ -240,7 +240,7 @@ func environ() []string {
 
 // route gives the router the message of a case, and compares what it did.
 func (h *hub) route(t *testing.T, c routingCase) {
-	message, err := h.Store.SendText(t.Context(), 0, c.Message, nil)
+	message, err := h.Store.SendText(t.Context(), "", 0, c.Message, nil)
 	must(t, err)
 	var later int64
 	finished := errors.New("the router has finished")
@@ -250,7 +250,7 @@ func (h *hub) route(t *testing.T, c routingCase) {
 			return err
 		}
 		if c.Later != "" { // "hook tool" gives it to the router after its first command
-			if later, err = h.Store.SendText(t.Context(), 0, c.Later, nil); err != nil {
+			if later, err = h.Store.SendText(t.Context(), "", 0, c.Later, nil); err != nil {
 				return err
 			}
 		}

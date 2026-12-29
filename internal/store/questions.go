@@ -45,6 +45,7 @@ const (
 	reasonNewTurn     = "The agent started to work on something else before this was sent."
 	reasonExpired     = "What this was meant for is over."
 	reasonStopOver    = "The stop of the agent no longer waits for a decision."
+	reasonDiscarded   = "You discarded this. The agent may have read it."
 	noteAlreadyRun    = "It was already allowed in the terminal."
 )
 

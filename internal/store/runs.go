@@ -156,6 +156,17 @@ func (s *Store) LastSession(ctx context.Context, taskID int64) (string, error) {
 	return id, nil
 }
 
+// ForgetSession forgets a session of a task that agterm no longer has, and the older ones of the task. A
+// session of a later run stays, and so does that of a run that has not ended.
+func (s *Store) ForgetSession(ctx context.Context, taskID int64, sessionID string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		_, err := change(ctx, tx, "forget session", `UPDATE runs SET session_id = '' WHERE task_id = ?1 AND state = 'ended' AND session_id <> ''
+			AND (started_at, rowid) <= (SELECT started_at, rowid FROM runs WHERE task_id = ?1 AND session_id = ?2 ORDER BY started_at DESC, rowid DESC LIMIT 1)`,
+			taskID, sessionID)
+		return err
+	})
+}
+
 // SetRunSession saves the agterm session of a run that waits for its launch, and the pane, or "" as
 // long as it is not known. LaunchRun works only in a saved pane.
 func (s *Store) SetRunSession(ctx context.Context, runID, sessionID, paneID string) error {

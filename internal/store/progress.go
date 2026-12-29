@@ -15,45 +15,24 @@ const (
 	minCorrected = 5
 )
 
-// Waiting returns how long a task has waited for the user, in milliseconds, up to its end or now.
-// Questions that are open at the same time count once.
-func (s *Store) Waiting(ctx context.Context, taskID int64) (ms int64, err error) {
-	_, err = s.Read(ctx, func(tx *sql.Tx) error {
-		t, err := getTask(ctx, tx, taskID)
-		if err != nil {
-			return err
-		}
-		to := t.FinishedAt
-		if to == 0 {
-			to = nowMS()
-		}
-		ms, err = waiting(ctx, tx, taskID, t.CreatedAt, to)
-		return err
-	})
-	return ms, err
-}
-
-// Correction returns the number by which an estimate of an agent must be multiplied: the median of
+// correction returns the number by which an estimate of an agent must be multiplied: the median of
 // real ÷ estimated time of the last finished tasks, or 1 while there are too few. A task counts with
 // its first estimate, up to the first result after it, so time after a result does not count.
-func (s *Store) Correction(ctx context.Context) (factor float64, err error) {
+func correction(ctx context.Context, tx *sql.Tx) (factor float64, err error) {
 	var ratios []float64
-	_, err = s.Read(ctx, func(tx *sql.Tx) error {
-		estimates, err := firstEstimates(ctx, tx)
+	estimates, err := firstEstimates(ctx, tx)
+	if err != nil {
+		return 0, err
+	}
+	for _, e := range estimates {
+		waited, err := waiting(ctx, tx, e.taskID, e.GivenAt, e.end)
 		if err != nil {
-			return err
+			return 0, err
 		}
-		for _, e := range estimates {
-			waited, err := waiting(ctx, tx, e.taskID, e.GivenAt, e.end)
-			if err != nil {
-				return err
-			}
-			ratios = append(ratios, float64(e.end-e.GivenAt-waited)/float64(e.GivenMin*60_000))
-		}
-		return nil
-	})
-	if err != nil || len(ratios) < minCorrected {
-		return 1, err
+		ratios = append(ratios, float64(e.end-e.GivenAt-waited)/float64(e.GivenMin*60_000))
+	}
+	if len(ratios) < minCorrected {
+		return 1, nil
 	}
 	slices.Sort(ratios)
 	middle := len(ratios) / 2
@@ -91,11 +70,12 @@ func firstEstimates(ctx context.Context, tx *sql.Tx) (estimates []finishedEstima
 	return estimates, rows.Err()
 }
 
-// waiting returns for how many milliseconds between two times at least one question of a task to the
-// user was open. An "ask" of the router is for the agent and does not count.
+// waiting returns for how many milliseconds between two times nobody worked on a task: at least one of its
+// questions to the user was open, or it was closed. An "ask" of the router is for the agent and does not count.
 func waiting(ctx context.Context, tx *sql.Tx, taskID, from, to int64) (ms int64, err error) {
-	rows, err := tx.QueryContext(ctx, `SELECT opened_at, coalesce(resolved_at, ?) FROM questions
-		WHERE task_id = ? AND source <> 'router' ORDER BY opened_at`, to, taskID)
+	rows, err := tx.QueryContext(ctx, `SELECT opened_at, coalesce(resolved_at, ?1) FROM questions
+		WHERE task_id = ?2 AND source <> 'router'
+		UNION ALL SELECT started_at, coalesce(ended_at, ?1) FROM pauses WHERE task_id = ?2 ORDER BY 1`, to, taskID)
 	if err != nil {
 		return 0, fmt.Errorf("read questions: %w", err)
 	}

@@ -1,0 +1,262 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"path/filepath"
+
+	"github.com/asphodel-labs/taskhub/internal/store"
+)
+
+// Times in all answers are Unix milliseconds, 0 if not set.
+
+type stateJSON struct {
+	Title string `json:"title"`
+	// Now is when the state was read. The page counts on from here: waited_ms of a task that waits for the
+	// user, or is closed, grows with the time, and that of another one stays.
+	Now       int64 `json:"now"`
+	Autopilot bool  `json:"autopilot"`
+	// Correction multiplies left_min of each task.
+	Correction float64       `json:"correction"`
+	Counts     countsJSON    `json:"counts"`
+	Tasks      []taskJSON    `json:"tasks"`
+	Journal    []journalJSON `json:"journal"`
+	Chat       []entryJSON   `json:"chat"`
+}
+
+type countsJSON struct {
+	NeedYou int `json:"need_you"` // tasks that wait for the user
+	Open    int `json:"open"`
+}
+
+type taskJSON struct {
+	ID          int64            `json:"id"`
+	Title       string           `json:"title"`
+	Project     string           `json:"project"` // relative to the hub's root
+	State       store.TaskState  `json:"state"`
+	NeedsYou    bool             `json:"needs_you"`
+	Stage       string           `json:"stage"`
+	Phrase      string           `json:"phrase"`
+	Steps       []string         `json:"steps"`
+	StepsDone   int              `json:"steps_done"`
+	LeftMin     *int64           `json:"left_min"` // as the agent said, null without an estimate
+	LeftAt      int64            `json:"left_at"`
+	Autopilot   bool             `json:"autopilot"`
+	Result      string           `json:"result"`
+	ResultHTML  string           `json:"result_html"`
+	ResultKind  store.ResultKind `json:"result_kind"`
+	Unread      bool             `json:"unread"`
+	Draft       string           `json:"draft"`
+	CreatedAt   int64            `json:"created_at"`
+	FinishedAt  int64            `json:"finished_at"`
+	ClosedAt    int64            `json:"closed_at"` // also set for a lost task
+	WaitedMS    int64            `json:"waited_ms"` // nobody worked on the task
+	WaitingText int              `json:"waiting_texts"`
+	Run         runJSON          `json:"run"`
+	Questions   []questionJSON   `json:"questions"`
+	Offers      []offerJSON      `json:"offers"`
+}
+
+// runJSON is the last run of a task. A click on Stop, Start again or Close names it.
+type runJSON struct {
+	ID      string         `json:"id"`
+	State   store.RunState `json:"state"` // empty if there was none
+	Turn    store.Turn     `json:"turn"`
+	TurnNo  int64          `json:"turn_no"`
+	Session bool           `json:"session"` // agterm may still have the session
+}
+
+type questionJSON struct {
+	ID          int64        `json:"id"`
+	Source      store.Source `json:"source"`
+	Text        string       `json:"text"`
+	HTML        string       `json:"html"`
+	Options     []string     `json:"options"`
+	Recommended *int         `json:"recommended"`
+	AutoAt      int64        `json:"auto_at"` // when autopilot answers, 0 if it does not
+	Held        bool         `json:"held"`
+	OpenedAt    int64        `json:"opened_at"`
+}
+
+type offerJSON struct {
+	ID        int64  `json:"id"`
+	MessageID int64  `json:"message"`
+	Text      string `json:"text"`
+}
+
+type journalJSON struct {
+	ID     int64        `json:"id"`
+	Task   int64        `json:"task"`
+	Author store.Author `json:"author"`
+	Kind   store.Kind   `json:"kind"`
+	Text   string       `json:"text"`
+	At     int64        `json:"at"`
+}
+
+// entryJSON is a message in a conversation or in Chat. The page must show Text as text; HTML is safe, and
+// set only for what an agent wrote.
+type entryJSON struct {
+	ID        int64              `json:"id"`
+	Task      int64              `json:"task"`
+	Recipient store.Recipient    `json:"recipient"`
+	Author    store.Author       `json:"author"`
+	Kind      store.Kind         `json:"kind"`
+	Text      string             `json:"text"`
+	HTML      string             `json:"html"`
+	At        int64              `json:"at"`
+	State     store.MessageState `json:"state"`
+	Reason    string             `json:"reason"` // why it waits or was not sent
+	Images    []imageJSON        `json:"images"`
+	Question  int64              `json:"question"`
+	Offer     int64              `json:"offer"`
+	Source    int64              `json:"source"`      // the message that this one belongs to
+	Whole     string             `json:"source_text"` // the user's whole message, if Text is only a part of it
+
+	Delivery   int64        `json:"delivery"`    // each button below sends it
+	Resending  bool         `json:"resending"`   // the user clicked Resend
+	MayResend  bool         `json:"may_resend"`  // Resend
+	MayArrive  bool         `json:"may_arrive"`  // "It arrived"
+	MayDiscard bool         `json:"may_discard"` // Discard
+	Unfinished bool         `json:"unfinished"`  // Send again and Dismiss
+	WaitsFor   []int64      `json:"waits_for"`   // tasks whose reply is missing; Dismiss
+	Actions    []actionJSON `json:"actions"`     // what the router did for it
+}
+
+type imageJSON struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
+type actionJSON struct {
+	Action string          `json:"action"`
+	Target string          `json:"target"` // a task's number, or a project
+	Text   string          `json:"text"`
+	Result json.RawMessage `json:"result"`
+	Lost   bool            `json:"lost"`
+}
+
+func (s *Server) state(r *http.Request) (any, int64, error) {
+	p, revision, err := s.Store.Page(r.Context(), r.URL.Query().Get("all") == "1")
+	if err != nil {
+		return nil, 0, err
+	}
+	out := stateJSON{Title: s.Hub.Title, Now: p.Now, Autopilot: p.Autopilot, Correction: p.Correction,
+		Tasks: []taskJSON{}, Journal: []journalJSON{}}
+	for _, card := range p.Tasks {
+		task, err := s.taskJSON(card)
+		if err != nil {
+			return nil, 0, err
+		}
+		if task.NeedsYou {
+			out.Counts.NeedYou++
+		}
+		switch card.State {
+		case store.TaskNew, store.TaskOpening, store.TaskRunning:
+			out.Counts.Open++
+		}
+		out.Tasks = append(out.Tasks, task)
+	}
+	for _, m := range p.Journal {
+		out.Journal = append(out.Journal, journalJSON{ID: m.ID, Task: m.TaskID, Author: m.Author, Kind: m.Kind, Text: m.Body, At: m.CreatedAt})
+	}
+	out.Chat, err = s.entriesJSON(p.Chat)
+	return out, revision, err
+}
+
+func (s *Server) task(r *http.Request) (any, int64, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return nil, 0, err
+	}
+	card, entries, now, revision, err := s.Store.Conversation(r.Context(), id)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := struct {
+		Now      int64       `json:"now"` // as in the state
+		Task     taskJSON    `json:"task"`
+		Messages []entryJSON `json:"messages"`
+	}{Now: now}
+	if out.Task, err = s.taskJSON(card); err != nil {
+		return nil, 0, err
+	}
+	out.Messages, err = s.entriesJSON(entries)
+	return out, revision, err
+}
+
+func (s *Server) taskJSON(c store.TaskCard) (taskJSON, error) {
+	t := taskJSON{ID: c.ID, Title: c.Title, Project: s.project(c.ProjectPath), State: c.State, NeedsYou: c.NeedsUser(),
+		Stage: c.Stage, Phrase: c.Phrase, Steps: c.Steps, StepsDone: c.StepsDone, LeftMin: c.LeftMin, LeftAt: c.LeftAt,
+		Autopilot: c.Autopilot, Result: c.Result, ResultKind: c.ResultKind, Unread: c.Unread, Draft: c.Draft,
+		CreatedAt: c.CreatedAt, FinishedAt: c.FinishedAt, ClosedAt: c.ClosedAt, WaitedMS: c.Waited, WaitingText: c.Texts,
+		Run:       runJSON{ID: c.Run.ID, State: c.Run.State, Turn: c.Run.Turn, TurnNo: c.Run.TurnNo, Session: c.Session},
+		Questions: []questionJSON{}, Offers: []offerJSON{}}
+	var err error
+	if t.ResultHTML, err = toHTML(c.Result); err != nil {
+		return t, err
+	}
+	for _, q := range c.Questions {
+		question, err := newQuestionJSON(q)
+		if err != nil {
+			return t, err
+		}
+		t.Questions = append(t.Questions, question)
+	}
+	for _, o := range c.Offers {
+		t.Offers = append(t.Offers, offerJSON(o))
+	}
+	return t, nil
+}
+
+func newQuestionJSON(q store.Question) (questionJSON, error) {
+	text, err := toHTML(q.Text)
+	out := questionJSON{ID: q.ID, Source: q.Source, Text: q.Text, HTML: text, Options: q.Options, Recommended: q.Recommended,
+		AutoAt: q.AutoAt, Held: q.Held, OpenedAt: q.OpenedAt}
+	if q.Held {
+		out.AutoAt = 0 // the engine ends the countdown in its next pass
+	}
+	return out, err
+}
+
+func (s *Server) entriesJSON(entries []store.Entry) ([]entryJSON, error) {
+	list := []entryJSON{}
+	for _, e := range entries {
+		out := entryJSON{ID: e.ID, Task: e.TaskID, Recipient: e.Recipient, Author: e.Author, Kind: e.Kind, Text: e.Body, At: e.CreatedAt,
+			State: e.State, Reason: e.Reason, Images: []imageJSON{}, Question: e.QuestionID, Offer: e.OfferID, Source: e.SourceID, Whole: e.Source,
+			Delivery: e.Delivery, Resending: e.Resend, MayResend: e.MayResend, MayArrive: e.MayArrive, MayDiscard: e.MayDiscard, Unfinished: e.Unfinished(),
+			WaitsFor: append([]int64{}, e.WaitsFor...), Actions: []actionJSON{}}
+		if e.Author == store.AuthorAgent || e.Author == store.AuthorRouter {
+			var err error
+			if out.HTML, err = toHTML(e.Body); err != nil {
+				return nil, err
+			}
+		}
+		for _, image := range e.Images {
+			out.Images = append(out.Images, s.imageJSON(image.ID, image.Name))
+		}
+		for _, a := range e.Actions {
+			target := a.Target
+			if a.Action == "start" {
+				target = s.project(target)
+			}
+			out.Actions = append(out.Actions, actionJSON{Action: a.Action, Target: target, Text: a.Text, Result: json.RawMessage(a.Result), Lost: a.Lost})
+		}
+		list = append(list, out)
+	}
+	return list, nil
+}
+
+// imageJSON holds an address with the hub's name, because an image element cannot send a header.
+func (s *Server) imageJSON(id int64, name string) imageJSON {
+	return imageJSON{ID: id, Name: name, URL: fmt.Sprintf("/attachments/%s/%d", s.Hub.Name, id)}
+}
+
+// project returns the name of a project, which is its path below the hub's root.
+func (s *Server) project(path string) string {
+	if name, err := filepath.Rel(s.Hub.Root, path); err == nil {
+		return name
+	}
+	return filepath.Base(path)
+}

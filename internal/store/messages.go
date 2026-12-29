@@ -69,6 +69,8 @@ var (
 	ErrShellCommand = errors.New("a text that starts with ! would run as a shell command")
 	// ErrAttachment means that an uploaded image is gone or already belongs to a message.
 	ErrAttachment = errors.New("the image is not available")
+	// ErrSendKey means that a key was used before, for another text.
+	ErrSendKey = errors.New("another text was already sent with this key")
 )
 
 // Message is one entry of a task's conversation or of Chat.
@@ -151,9 +153,16 @@ func isEmoji(r rune) bool {
 }
 
 // SendText queues a text of the user, with uploaded images in the given order, for a task or for
-// the router if taskID is 0. It reopens a closed task, and clears the task's draft.
-func (s *Store) SendText(ctx context.Context, taskID int64, text string, images []int64) (id int64, err error) {
+// the router if taskID is 0. It reopens a closed task, and clears the task's draft. key names the
+// request: a second one with the same key and text returns the first message and changes nothing. An
+// empty key names none.
+func (s *Store) SendText(ctx context.Context, key string, taskID int64, text string, images []int64) (id int64, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
+		if key != "" {
+			if id, err = sentWith(ctx, tx, key, taskID, text); err != nil || id != 0 {
+				return err
+			}
+		}
 		m := Message{TaskID: taskID, Recipient: ToRouter, Author: AuthorUser, Kind: KindText, Body: text, State: MessageQueued}
 		if taskID != 0 {
 			m.Recipient = ToTask
@@ -165,6 +174,9 @@ func (s *Store) SendText(ctx context.Context, taskID int64, text string, images 
 			}
 		}
 		if id, err = addMessage(ctx, tx, m); err != nil {
+			return err
+		}
+		if _, err := change(ctx, tx, "save key", `UPDATE messages SET send_key = nullif(?, '') WHERE id = ?`, key, id); err != nil {
 			return err
 		}
 		for i, image := range images {
@@ -180,6 +192,25 @@ func (s *Store) SendText(ctx context.Context, taskID int64, text string, images 
 		return nil
 	})
 	return id, err
+}
+
+// sentWith returns the message that was sent with a key, or 0 if there is none.
+func sentWith(ctx context.Context, tx *sql.Tx, key string, taskID int64, text string) (int64, error) {
+	ids, err := queryInts(ctx, tx, `SELECT id FROM messages WHERE send_key = ?`, key)
+	if err != nil || len(ids) == 0 {
+		return 0, err
+	}
+	m, err := getMessage(ctx, tx, ids[0])
+	if err != nil {
+		return 0, err
+	}
+	if text, err = CleanText(text); err != nil {
+		return 0, err
+	}
+	if m.Body != text || m.TaskID != taskID {
+		return 0, fmt.Errorf("message %d: %w", m.ID, ErrSendKey)
+	}
+	return m.ID, nil
 }
 
 // AddMessage stores a message as given, except that a text of the user that waits is cleaned
@@ -213,6 +244,18 @@ func (s *Store) AddAttachment(ctx context.Context, name, mime, path string) (id 
 		return nil
 	})
 	return id, err
+}
+
+// Attachment returns an uploaded image.
+func (s *Store) Attachment(ctx context.Context, id int64) (a Attachment, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT id, name, mime, path FROM attachments WHERE id = ?`, id).Scan(&a.ID, &a.Name, &a.MIME, &a.Path)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Attachment{}, fmt.Errorf("image %d: %w", id, ErrNotFound)
+	}
+	if err != nil {
+		return Attachment{}, fmt.Errorf("read image %d: %w", id, err)
+	}
+	return a, nil
 }
 
 // DeleteUnsentAttachments forgets the images uploaded before a time that were never sent, and

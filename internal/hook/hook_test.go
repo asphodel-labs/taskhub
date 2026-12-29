@@ -136,7 +136,7 @@ func (s session) idle() {
 
 func (s session) userText(text string) int64 {
 	s.t.Helper()
-	id, err := s.store.SendText(s.t.Context(), s.taskID, text, nil)
+	id, err := s.store.SendText(s.t.Context(), "", s.taskID, text, nil)
 	s.must(err)
 	return id
 }

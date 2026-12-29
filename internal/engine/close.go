@@ -19,7 +19,7 @@ const reasonFinished = "The task is finished, so the hub closes its session."
 // closeFinished closes the session of a run whose task is finished, if nobody needs it any more. Only
 // the session that is saved for the run is closed. Whatever is unclear keeps it open. The run ends before
 // that, in the transaction that checks the task: a text that comes later gets a new session. If the session
-// cannot be closed, or the server stops in between, it stays open for the user to close.
+// is used in the meantime or cannot be closed, or the server stops in between, it stays open for the user to close.
 func (e *Engine) closeFinished(ctx context.Context, run store.Run, tree *agterm.Tree) error {
 	if run.TaskID == 0 || run.State != store.RunActive || !unusedSession(tree, run) {
 		return nil
@@ -47,7 +47,14 @@ func (e *Engine) closeFinished(ctx context.Context, run store.Run, tree *agterm.
 	if err != nil || !ended {
 		return err
 	}
-	return e.window.Close(ctx, run.SessionID)
+	// the transaction can have waited for another writer; the user can still close a session that stays
+	if tree, err = e.window.Tree(ctx); err != nil || !unusedSession(tree, run) {
+		return err
+	}
+	if err := e.window.Close(ctx, run.SessionID); err != nil {
+		return err
+	}
+	return e.Store.ForgetSession(ctx, run.TaskID, run.SessionID)
 }
 
 // unusedSession says whether the tree shows that the user has never opened the session of a run, that no

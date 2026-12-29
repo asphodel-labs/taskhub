@@ -1,0 +1,960 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/asphodel-labs/taskhub/internal/agterm"
+	"github.com/asphodel-labs/taskhub/internal/config"
+	"github.com/asphodel-labs/taskhub/internal/images"
+	"github.com/asphodel-labs/taskhub/internal/store"
+)
+
+const (
+	png          = "\x89PNG\r\n\x1a\nimage"
+	conversation = "conv-1"
+)
+
+// hub is a server with a real database and a fake agtermctl.
+type hub struct {
+	*testing.T
+	store  *store.Store
+	server *Server
+	url    string
+	name   string // that the page sends
+	wakes  int
+	calls  []string // of agtermctl, with what it read from stdin
+	fails  string   // what agtermctl answers instead of ok
+	lost   error    // why agtermctl gives no answer
+	during func()   // happens while agtermctl works
+	failed []string // what the server has reported
+}
+
+func newHub(t *testing.T, name string) *hub {
+	t.Helper()
+	h := &hub{T: t, name: name}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	h.must(err)
+	file := filepath.Join(t.TempDir(), "config.toml")
+	h.must(os.WriteFile(file, fmt.Appendf(nil, "[hubs.%s]\ntitle = 'My <hub>'\nroot = '%s'\nwindow = 'w'\nport = 7801\n", name, root), 0o600))
+	cfg, err := config.Load(file)
+	h.must(err)
+	dir := t.TempDir()
+	h.store, err = store.Open(t.Context(), dir, name)
+	h.must(err)
+	t.Cleanup(func() { _ = h.store.Close() })
+	h.must(h.store.Bind(t.Context(), root, "W"))
+	h.start(Options{Hub: cfg.Hubs[name], Store: h.store, DataDir: dir, Window: agterm.NewWindow(h, "W"),
+		Wake: func() { h.wakes++ }, Report: func(err error) { h.failed = append(h.failed, err.Error()) }})
+	return h
+}
+
+// start puts a server with these options on a new port.
+func (h *hub) start(o Options) {
+	h.Helper()
+	ts := httptest.NewUnstartedServer(nil)
+	var err error
+	h.server, err = New(o, ts.Listener)
+	h.must(err)
+	ts.Config.Handler = h.server.handler()
+	ts.Start()
+	h.Cleanup(ts.Close)
+	h.url = ts.URL
+}
+
+// Run is agtermctl.
+func (h *hub) Run(_ context.Context, stdin, _ string, args ...string) (string, string, int, error) {
+	h.calls = append(h.calls, strings.Join(args, " ")+stdin)
+	if h.during != nil {
+		h.during()
+	}
+	if h.lost != nil {
+		return "", "", -1, h.lost
+	}
+	if h.fails != "" {
+		return `{"ok":false,"error":"` + h.fails + `"}`, "", 1, nil
+	}
+	return `{"ok":true,"result":{}}`, "", 0, nil
+}
+
+func (h *hub) must(err error) {
+	h.Helper()
+	if err != nil {
+		h.Fatal(err)
+	}
+}
+
+type reply struct {
+	code   int
+	body   string
+	header http.Header
+}
+
+// do sends a request of the page. change can edit it.
+func (h *hub) do(method, path, body string, change ...func(*http.Request)) reply {
+	h.Helper()
+	r, err := http.NewRequestWithContext(h.Context(), method, h.url+path, strings.NewReader(body))
+	h.must(err)
+	r.Header.Set(hubHeader, h.name)
+	for _, c := range change {
+		c(r)
+	}
+	res, err := http.DefaultClient.Do(r)
+	h.must(err)
+	defer func() { _ = res.Body.Close() }()
+	data, err := io.ReadAll(res.Body)
+	h.must(err)
+	return reply{res.StatusCode, string(data), res.Header}
+}
+
+func header(name, value string) func(*http.Request) {
+	return func(r *http.Request) {
+		if value == "" {
+			r.Header.Del(name)
+		} else {
+			r.Header.Set(name, value)
+		}
+	}
+}
+
+func (h *hub) post(want int, path, format string, args ...any) reply {
+	h.Helper()
+	got := h.do("POST", path, fmt.Sprintf(format, args...))
+	if got.code != want {
+		h.Errorf("POST %s "+format+" = %d %s, want %d", append(append([]any{path}, args...), got.code, got.body, want)...)
+	}
+	return got
+}
+
+func (h *hub) state() (state stateJSON) {
+	h.Helper()
+	got := h.do("GET", "/api/state", "")
+	h.must(json.Unmarshal([]byte(got.body), &state))
+	return state
+}
+
+type conversationJSON struct {
+	Task     taskJSON    `json:"task"`
+	Messages []entryJSON `json:"messages"`
+}
+
+func (h *hub) task(id int64) (c conversationJSON) {
+	h.Helper()
+	got := h.do("GET", fmt.Sprintf("/api/tasks/%d", id), "")
+	h.must(json.Unmarshal([]byte(got.body), &c))
+	return c
+}
+
+func (h *hub) newTask() int64 {
+	h.Helper()
+	id, err := h.store.CreateTask(h.Context(), "Fix it", filepath.Join(h.server.Hub.Root, "api"))
+	h.must(err)
+	return id
+}
+
+// active returns the run of a task, or of the router for 0, after SessionStart.
+func (h *hub) active(taskID int64) store.Caller {
+	h.Helper()
+	ctx := h.Context()
+	run, err := h.store.StartRun(ctx, taskID)
+	h.must(err)
+	pane := fmt.Sprint("pane-", taskID)
+	h.must(h.store.SetRunSession(ctx, run.ID, fmt.Sprint("session-", taskID), pane))
+	this, err := store.ThisProcess()
+	h.must(err)
+	h.must(h.store.LaunchRun(ctx, run.ID, pane, h.server.Hub.Root, this))
+	c := store.Caller{RunID: run.ID, PaneID: pane, ConversationID: conversation}
+	h.must(h.store.BindRun(ctx, c, filepath.Join(h.TempDir(), "log.jsonl")))
+	return c
+}
+
+// pasted gives the next text of the user to an idle run, up to Return.
+func (h *hub) pasted(c store.Caller) store.Delivery {
+	h.Helper()
+	d, err := h.store.ClaimPaste(h.Context(), c.RunID)
+	h.must(err)
+	h.must(h.store.AdvancePaste(h.Context(), d.ID, store.PhasePasted))
+	h.must(h.store.AdvancePaste(h.Context(), d.ID, store.PhaseReturnPending))
+	return d
+}
+
+func (h *hub) uncertain(c store.Caller) store.Delivery {
+	h.Helper()
+	d := h.pasted(c)
+	h.must(h.store.MarkUncertain(h.Context(), d.ID))
+	return d
+}
+
+func (h *hub) turn(c store.Caller, prompt string) {
+	h.Helper()
+	_, err := h.store.StartTurn(h.Context(), c, prompt, "p1")
+	h.must(err)
+}
+
+func (h *hub) need(c store.Caller, options ...string) int64 {
+	h.Helper()
+	recommended := 0
+	q := store.Question{Source: store.SourceNeed, Text: "Which **one**?", Options: options}
+	if len(options) > 0 {
+		q.Recommended = &recommended
+	}
+	id, err := h.store.OpenQuestion(h.Context(), c, q)
+	h.must(err)
+	return id
+}
+
+// offer puts an offer of the router under task 1.
+func (h *hub) offer(router store.Caller) int64 {
+	h.Helper()
+	h.post(http.StatusOK, "/api/send", `{"key":"offer-%d","text":"push it"}`, time.Now().UnixNano())
+	d := h.pasted(router)
+	r, err := h.store.Offer(h.Context(), router, d.MessageID, 1, nil)
+	h.must(err)
+	h.turn(router, "push it")
+	h.must(h.store.EndTurn(h.Context(), router, "", 0))
+	return r.Offer
+}
+
+func (h *hub) message(id int64) store.Message {
+	h.Helper()
+	m, err := h.store.Message(h.Context(), id)
+	h.must(err)
+	return m
+}
+
+func (h *hub) revision() int64 {
+	h.Helper()
+	n, err := h.store.Revision(h.Context())
+	h.must(err)
+	return n
+}
+
+func TestPageAndHeaders(t *testing.T) {
+	h := newHub(t, "work")
+	got := h.do("GET", "/", "", header(hubHeader, ""))
+	if got.code != http.StatusOK || !strings.Contains(got.body, `data-hub="work"`) || !strings.Contains(got.body, "My &lt;hub&gt;") {
+		t.Errorf("page = %d %s", got.code, got.body)
+	}
+	for name, want := range map[string]string{"X-Taskhub-Hub": "work", "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store",
+		"Content-Type": "text/html; charset=utf-8"} {
+		if v := got.header.Get(name); v != want {
+			t.Errorf("%s = %q, want %q", name, v, want)
+		}
+	}
+	policy := got.header.Get("Content-Security-Policy")
+	if !strings.Contains(policy, "default-src 'none'; script-src 'self';") || strings.Contains(policy, "unsafe") {
+		t.Errorf("policy = %q", policy)
+	}
+	for _, path := range []string{"/index.html", "/embed.go", "/api", "/api/nothing"} {
+		if got := h.do("GET", path, ""); got.code != http.StatusNotFound {
+			t.Errorf("%s = %d, want 404", path, got.code)
+		}
+	}
+}
+
+func TestGuard(t *testing.T) {
+	h := newHub(t, "work")
+	other := newHub(t, "personal")
+	host := strings.TrimPrefix(h.url, "http://")
+	_, port, _ := strings.Cut(host, ":")
+	hostIs := func(name string) func(*http.Request) { return func(r *http.Request) { r.Host = name } }
+	for name, tt := range map[string]struct {
+		change func(*http.Request)
+		want   int
+	}{
+		"the page":              {header("Sec-Fetch-Site", "same-origin"), 200},
+		"own origin":            {header("Origin", h.url), 200},
+		"no hub":                {header(hubHeader, ""), 421},
+		"other hub":             {header(hubHeader, "personal"), 421},
+		"other name of host":    {hostIs("evil.example:" + port), 403},
+		"localhost":             {hostIs("localhost:" + port), 403},
+		"other port":            {hostIs("127.0.0.1:1"), 403},
+		"no port":               {hostIs("127.0.0.1"), 403},
+		"other site":            {header("Sec-Fetch-Site", "cross-site"), 403},
+		"other port, same site": {header("Sec-Fetch-Site", "same-site"), 403},
+		"other origin":          {header("Origin", "https://evil.example"), 403},
+		"page of another hub":   {header("Origin", other.url), 403},
+		"origin null":           {header("Origin", "null"), 403},
+	} {
+		for _, request := range [][3]string{{"GET", "/api/state", ""}, {"POST", "/api/send", `{"key":"k","text":"hello"}`}} {
+			before := h.revision()
+			got := h.do(request[0], request[1], request[2], tt.change)
+			if got.code != tt.want {
+				t.Errorf("%s: %s = %d %s, want %d", name, request[0], got.code, got.body, tt.want)
+			}
+			if tt.want != 200 && h.revision() != before {
+				t.Errorf("%s: a refused request has changed the database", name)
+			}
+		}
+	}
+	if got := h.do("OPTIONS", "/api/send", "", header("Origin", "https://evil.example")); got.code != 403 || got.header.Get("Access-Control-Allow-Origin") != "" {
+		t.Errorf("preflight = %d %v", got.code, got.header)
+	}
+}
+
+// TestRefusesBeforeReading: the body of a request for another hub is not read.
+func TestRefusesBeforeReading(t *testing.T) {
+	h := newHub(t, "work")
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("POST", h.url+"/api/attachments", unreadable{t})
+	r.Header.Set(hubHeader, "personal")
+	h.server.handler().ServeHTTP(w, r)
+	if w.Code != 421 || w.Header().Get(hubHeader) != "work" {
+		t.Errorf("answer = %d %v", w.Code, w.Header())
+	}
+}
+
+type unreadable struct{ t *testing.T }
+
+func (u unreadable) Read([]byte) (int, error) {
+	u.t.Error("the body was read")
+	return 0, io.EOF
+}
+
+func TestStateWithETag(t *testing.T) {
+	h := newHub(t, "work")
+	id := h.newTask()
+	for _, path := range []string{"/api/state", "/api/state?all=1", fmt.Sprintf("/api/tasks/%d", id)} {
+		first := h.do("GET", path, "")
+		tag := first.header.Get("ETag")
+		if first.code != 200 || tag == "" {
+			t.Fatalf("%s = %d, ETag %q", path, first.code, tag)
+		}
+		if got := h.do("GET", path, "", header("If-None-Match", tag)); got.code != 304 || got.body != "" || got.header.Get("ETag") != tag {
+			t.Errorf("%s unchanged = %d %q", path, got.code, got.body)
+		}
+		h.start(h.server.Options) // the revision is in the database
+		if got := h.do("GET", path, "", header("If-None-Match", tag)); got.code != 304 {
+			t.Errorf("%s after a restart = %d, want 304", path, got.code)
+		}
+		if got := h.do("GET", path, "", header("If-None-Match", tag), header(hubHeader, "personal")); got.code != 421 {
+			t.Errorf("%s for another hub = %d, want 421", path, got.code)
+		}
+		h.must(h.store.SetDraft(t.Context(), id, path))
+		h.start(h.server.Options)
+		if got := h.do("GET", path, "", header("If-None-Match", tag)); got.code != 200 || got.header.Get("ETag") == tag {
+			t.Errorf("%s after a change and a restart = %d, ETag %q", path, got.code, got.header.Get("ETag"))
+		}
+	}
+	for _, path := range []string{"/api/tasks/99", "/api/tasks/0", "/api/tasks/x"} {
+		if got := h.do("GET", path, ""); got.code != 404 {
+			t.Errorf("%s = %d, want 404", path, got.code)
+		}
+	}
+}
+
+func TestState(t *testing.T) {
+	h := newHub(t, "work")
+	empty := h.do("GET", "/api/state", "").body
+	for _, list := range []string{`"tasks":[]`, `"journal":[]`, `"chat":[]`} {
+		if !strings.Contains(empty, list) {
+			t.Errorf("empty state = %s, want %s", empty, list)
+		}
+	}
+	id := h.newTask()
+	c := h.active(id)
+	h.newTask()
+	left := int64(5)
+	h.must(h.store.SetStage(t.Context(), c, "planning", "<b>reads</b>", &left))
+	question := h.need(c, "yes (Recommended)", "no")
+	h.post(200, "/api/send", `{"key":"k","text":"<script>"}`)
+
+	got := h.state()
+	if got.Title != "My <hub>" || got.Counts != (countsJSON{NeedYou: 1, Open: 2}) || got.Correction != 1 || got.Now == 0 {
+		t.Errorf("state = %+v", got)
+	}
+	task := got.Tasks[0]
+	if task.Project != "api" || task.Phrase != "<b>reads</b>" || *task.LeftMin != 5 || !task.NeedsYou || task.Run.ID != c.RunID || !task.Run.Session {
+		t.Errorf("task = %+v", task)
+	}
+	if q := task.Questions[0]; q.ID != question || q.HTML != "<p>Which <strong>one</strong>?</p>\n" || *q.Recommended != 0 || len(q.Options) != 2 {
+		t.Errorf("question = %+v", q)
+	}
+	if len(got.Journal) != 2 || len(got.Chat) != 1 || got.Chat[0].Text != "<script>" || got.Chat[0].HTML != "" {
+		t.Errorf("journal = %+v, chat = %+v, want the user's text without HTML", got.Journal, got.Chat)
+	}
+	if body := h.do("GET", "/api/state", "").body; strings.Contains(body, h.server.Hub.Root) || strings.Contains(body, h.server.DataDir) {
+		t.Errorf("state has an absolute path: %s", body)
+	}
+}
+
+func TestAgentTextIsSafe(t *testing.T) {
+	h := newHub(t, "work")
+	c := h.active(h.newTask())
+	h.must(h.store.Finish(t.Context(), c, "ok <script>alert(1)</script>", store.ResultAnswer))
+	got := h.task(1)
+	want := "<p>ok &lt;script&gt;alert(1)&lt;/script&gt;</p>\n"
+	if got.Task.ResultHTML != want || got.Messages[len(got.Messages)-1].HTML != want {
+		t.Errorf("html = %q and %+v, want %q", got.Task.ResultHTML, got.Messages, want)
+	}
+}
+
+func TestSend(t *testing.T) {
+	h := newHub(t, "work")
+	id := h.newTask()
+	h.must(h.store.SetDraft(t.Context(), id, "draft"))
+	var first, again struct{ ID int64 }
+	h.must(json.Unmarshal([]byte(h.post(200, "/api/send", `{"key":"a","task":%d,"text":"a\r\n\tb \n"}`, id).body), &first))
+	h.must(json.Unmarshal([]byte(h.post(200, "/api/send", `{"key":"a","task":%d,"text":"a\r\n\tb \n"}`, id).body), &again))
+	if first.ID == 0 || again != first {
+		t.Errorf("a repeated request made message %d after %d", again.ID, first.ID)
+	}
+	if m := h.message(first.ID); m.Body != "a\n    b" || m.Recipient != store.ToTask || m.Author != store.AuthorUser {
+		t.Errorf("message = %+v", m)
+	}
+	if got := h.task(id); got.Task.Draft != "" || got.Task.WaitingText != 1 || len(got.Messages) != 1 {
+		t.Errorf("task = %+v", got)
+	}
+	if h.wakes == 0 {
+		t.Error("the engine was not woken")
+	}
+	before := h.revision()
+	if got := h.post(400, "/api/send", `{"key":"b","text":"!ls"}`); !strings.Contains(got.body, "shell command") {
+		t.Errorf("answer = %s, want the reason", got.body)
+	}
+	h.post(409, "/api/send", `{"key":"a","text":"other"}`)
+	h.post(400, "/api/send", `{"key":"b","text":" "}`)
+	h.post(400, "/api/send", `{"text":"no key"}`)
+	h.post(400, "/api/send", `{"key":"b","text":"x","to":1}`)
+	h.post(400, "/api/send", `not JSON`)
+	h.post(404, "/api/send", `{"key":"b","task":99,"text":"x"}`)
+	h.post(409, "/api/send", `{"key":"b","text":"x","images":[7]}`)
+	h.post(413, "/api/send", `{"key":"b","text":"%s"}`, strings.Repeat("x", maxJSON))
+	if h.revision() != before {
+		t.Error("a refused text has changed the database")
+	}
+}
+
+func TestAnswer(t *testing.T) {
+	h := newHub(t, "work")
+	c := h.active(h.newTask())
+	old := h.need(c)
+	h.must(h.store.SetDraft(t.Context(), 1, "my words"))
+	current := h.need(c, "yes (Recommended)", "no")
+
+	path := fmt.Sprintf("/api/questions/%d/answer", old)
+	var refused struct {
+		Error    string
+		Question *questionJSON
+	}
+	h.must(json.Unmarshal([]byte(h.post(409, path, `{"text":"my words"}`).body), &refused))
+	if refused.Question == nil || refused.Question.ID != current || refused.Error == "" {
+		t.Errorf("answer = %+v, want question %d", refused, current)
+	}
+	if got := h.task(1); got.Task.Draft != "my words" || got.Task.WaitingText != 0 {
+		t.Errorf("task = %+v, want the draft and no text", got.Task)
+	}
+	path = fmt.Sprintf("/api/questions/%d/answer", current)
+	h.post(400, path, `{"text":"!ls"}`)
+	h.post(204, path, `{"text":"yes (Recommended)"}`)
+	if got := h.post(409, path, `{"text":"no"}`); strings.Contains(got.body, `"question"`) {
+		t.Errorf("second answer = %s, want no question", got.body)
+	}
+	got := h.task(1)
+	if last := got.Messages[len(got.Messages)-1]; last.Text != "yes" || last.Author != store.AuthorUser || got.Task.WaitingText != 1 {
+		t.Errorf("last message = %+v", last)
+	}
+	h.post(404, "/api/questions/99/answer", `{"text":"a"}`)
+}
+
+func TestHoldAndAutopilot(t *testing.T) {
+	h := newHub(t, "work")
+	c := h.active(h.newTask())
+	id := h.need(c, "yes (Recommended)", "no")
+	h.post(204, "/api/tasks/1/autopilot", `{"on":true}`)
+	h.must(h.store.RunAutopilot(t.Context(), 1, time.Now(), time.Minute))
+	if got := h.state().Tasks[0]; !got.Autopilot || got.Questions[0].AutoAt == 0 {
+		t.Errorf("task = %+v, want a countdown", got)
+	}
+	h.post(204, fmt.Sprintf("/api/questions/%d/hold", id), "")
+	if got := h.state().Tasks[0].Questions[0]; !got.Held || got.AutoAt != 0 {
+		t.Errorf("question = %+v, want it held", got)
+	}
+	h.post(204, "/api/tasks/1/autopilot", `{"on":false}`)
+	h.post(204, "/api/autopilot", `{"on":true}`)
+	if got := h.state(); !got.Autopilot || got.Tasks[0].Autopilot {
+		t.Errorf("autopilot = %v, of the task %v, want only the hub's", got.Autopilot, got.Tasks[0].Autopilot)
+	}
+	h.post(204, fmt.Sprintf("/api/questions/%d/answer", id), `{"text":"no"}`)
+	h.post(409, fmt.Sprintf("/api/questions/%d/hold", id), "")
+	h.post(404, "/api/questions/99/hold", "")
+	h.post(400, "/api/autopilot", `{}`)
+	h.post(404, "/api/tasks/99/autopilot", `{"on":true}`)
+	h.post(404, "/api/tasks/0/autopilot", `{"on":false}`) // 0 is the hub in the store
+	if !h.state().Autopilot {
+		t.Error("task 0 has switched the hub")
+	}
+}
+
+func TestOffers(t *testing.T) {
+	h := newHub(t, "work")
+	h.active(h.newTask())
+	router := h.active(0)
+	first, second := h.offer(router), h.offer(router)
+	if got := h.state().Tasks[0].Offers; len(got) != 2 || got[0].Text != "push it" {
+		t.Errorf("offers = %+v", got)
+	}
+	h.post(204, fmt.Sprintf("/api/offers/%d/send", first), "")
+	h.post(409, fmt.Sprintf("/api/offers/%d/send", first), "")
+	h.post(204, fmt.Sprintf("/api/offers/%d/dismiss", second), "")
+	h.post(409, fmt.Sprintf("/api/offers/%d/send", second), "")
+	h.post(409, "/api/offers/99/dismiss", "")
+	got := h.task(1)
+	if len(got.Task.Offers) != 0 || got.Task.WaitingText != 1 || len(got.Messages) != 1 {
+		t.Errorf("task = %+v, want one text", got)
+	}
+}
+
+func TestResendAndArrived(t *testing.T) {
+	h := newHub(t, "work")
+	c := h.active(h.newTask())
+	h.post(200, "/api/send", `{"key":"a","task":1,"text":"a"}`)
+	first := h.uncertain(c)
+	path := fmt.Sprintf("/api/messages/%d/", first.MessageID)
+	if got := h.task(1).Messages[0]; got.Delivery != first.ID || !got.MayResend || !got.MayArrive || got.MayDiscard {
+		t.Errorf("message = %+v, want Resend and It arrived", got)
+	}
+	h.post(409, path+"discard", `{"delivery":%d}`, first.ID) // Resend is still possible
+	h.post(409, path+"resend", `{"delivery":%d,"unfinished":true}`, first.ID)
+	h.post(204, path+"resend", `{"delivery":%d}`, first.ID)
+	second := h.uncertain(c)
+	// the first request arrives again
+	h.post(409, path+"resend", `{"delivery":%d}`, first.ID)
+	h.post(409, path+"arrived", `{"delivery":%d}`, first.ID)
+	if m := h.message(first.MessageID); m.Resend || m.State != store.MessageUncertain {
+		t.Errorf("message = %+v, want it as before the repeated request", m)
+	}
+	h.post(204, path+"arrived", `{"delivery":%d}`, second.ID)
+	h.post(409, path+"arrived", `{"delivery":%d}`, second.ID)
+	h.post(409, path+"resend", `{"delivery":%d}`, second.ID)
+	for _, button := range []string{"resend", "arrived", "discard", "dismiss"} {
+		h.post(404, "/api/messages/99/"+button, `{"delivery":1}`)
+	}
+}
+
+func TestDiscard(t *testing.T) {
+	h := newHub(t, "work")
+	c := h.active(h.newTask())
+	h.must(h.store.Answer(t.Context(), h.need(c), store.AuthorUser, "yes"))
+	d := h.uncertain(c)
+	h.need(c) // the answer is not for this question
+	button := func() bool {
+		t.Helper()
+		for _, m := range h.task(1).Messages {
+			if m.ID == d.MessageID {
+				return m.MayDiscard && !m.MayResend
+			}
+		}
+		return false
+	}
+	if !button() {
+		t.Error("the answer has no Discard")
+	}
+	path := fmt.Sprintf("/api/messages/%d/discard", d.MessageID)
+	h.post(409, path, `{"delivery":%d}`, d.ID+1)
+	h.post(204, path, `{"delivery":%d}`, d.ID)
+	h.post(409, path, `{"delivery":%d}`, d.ID)
+	if m := h.message(d.MessageID); m.State != store.MessageUnsent || button() {
+		t.Errorf("message = %+v, want unsent without the button", m)
+	}
+}
+
+func TestSendAgainAndDismiss(t *testing.T) {
+	h := newHub(t, "work")
+	router := h.active(0)
+	h.post(200, "/api/send", `{"key":"a","text":"a"}`)
+	read := func() store.Delivery {
+		t.Helper()
+		d := h.pasted(router)
+		h.turn(router, "a")
+		h.must(h.store.EndTurn(t.Context(), router, "", 0))
+		return d
+	}
+	first := read()
+	path := fmt.Sprintf("/api/messages/%d/", first.MessageID)
+	if got := h.state().Chat[0]; !got.Unfinished || got.Delivery != first.ID {
+		t.Errorf("message = %+v, want it unfinished", got)
+	}
+	h.post(409, path+"resend", `{"delivery":%d}`, first.ID) // Resend was for the state before
+	h.post(204, path+"resend", `{"delivery":%d,"unfinished":true}`, first.ID)
+	h.post(409, path+"resend", `{"delivery":%d,"unfinished":true}`, first.ID)
+	second := read()
+	h.post(409, path+"resend", `{"delivery":%d,"unfinished":true}`, first.ID)
+	h.post(409, path+"dismiss", `{"delivery":%d}`, first.ID)
+	h.post(204, path+"dismiss", `{"delivery":%d}`, second.ID)
+	h.post(409, path+"dismiss", `{"delivery":%d}`, second.ID)
+	if got := h.state().Chat[0]; got.Unfinished {
+		t.Errorf("message = %+v, want no mark", got)
+	}
+}
+
+func TestDraftAndRead(t *testing.T) {
+	h := newHub(t, "work")
+	c := h.active(h.newTask())
+	h.post(204, "/api/tasks/1/draft", `{"text":"!half"}`)
+	if got := h.task(1).Task.Draft; got != "!half" {
+		t.Errorf("draft = %q", got)
+	}
+	h.post(404, "/api/tasks/99/draft", `{"text":"a"}`)
+	h.must(h.store.Finish(t.Context(), c, "42", store.ResultAnswer))
+	finished := h.task(1).Task.FinishedAt
+	h.post(409, "/api/tasks/1/read", `{"finished_at":1}`)
+	if !h.task(1).Task.Unread {
+		t.Error("another result was marked as read")
+	}
+	h.post(204, "/api/tasks/1/read", `{"finished_at":%d}`, finished)
+	if h.task(1).Task.Unread {
+		t.Error("the result is still unread")
+	}
+	h.post(404, "/api/tasks/99/read", `{"finished_at":1}`)
+}
+
+func TestOpen(t *testing.T) {
+	h := newHub(t, "work")
+	c := h.active(h.newTask())
+	h.post(204, "/api/tasks/1/open", "")
+	if want := []string{"session select --target session-1 --window W --json"}; !slices.Equal(h.calls, want) {
+		t.Errorf("calls = %q, want %q", h.calls, want)
+	}
+	h.fails = "agterm has a problem with /some/path"
+	if got := h.post(502, "/api/tasks/1/open", ""); strings.Contains(got.body, "/some/path") || len(h.failed) != 1 {
+		t.Errorf("answer = %s, reported %q", got.body, h.failed)
+	}
+	h.must(h.store.EndRun(t.Context(), c.RunID, "", h.unread(c)))
+	h.fails = "no such session: session-1"
+	h.post(409, "/api/tasks/1/open", "")
+	if h.task(1).Task.Run.Session {
+		t.Error("the page still offers the session")
+	}
+	h.post(409, "/api/tasks/1/open", "")
+	h.post(404, "/api/tasks/99/open", "")
+}
+
+func (h *hub) unread(c store.Caller) store.LogRead {
+	h.Helper()
+	run, err := h.store.Run(h.Context(), c.RunID)
+	h.must(err)
+	return store.LogRead{Path: run.LogPath, From: run.LogOffset, Offset: run.LogOffset}
+}
+
+func TestStop(t *testing.T) {
+	h := newHub(t, "work")
+	c := h.active(h.newTask())
+	stop := func(want int, turn int) {
+		t.Helper()
+		h.post(want, "/api/tasks/1/stop", `{"run":"%s","turn_no":%d}`, c.RunID, turn)
+	}
+	stop(409, 0) // idle
+	h.turn(c, "a")
+	stop(409, 0)
+	h.fails = "broken"
+	stop(502, 1)
+	h.fails, h.calls = "", nil
+	stop(204, 1)
+	stop(204, 1) // the same click again
+	if want := []string{"session type --stdin --pane-id pane-1 --target session-1 --window W --json\x1b"}; !slices.Equal(h.calls, want) {
+		t.Errorf("calls = %q, want one Esc", h.calls)
+	}
+	h.must(h.store.EndTurn(t.Context(), c, "", 0))
+	h.turn(c, "b")
+	stop(409, 1)
+	stop(204, 2)
+	again := func(want int) {
+		t.Helper()
+		h.calls = nil
+		stop(204, 2)
+		if len(h.calls) != want {
+			t.Errorf("calls = %q, want %d", h.calls, want)
+		}
+	}
+	other := h.active(h.newTask())
+	h.turn(other, "c")
+	h.post(204, "/api/tasks/2/stop", `{"run":"%s","turn_no":1}`, other.RunID)
+	again(0) // the Stop of the other task changes nothing
+	key := turn{c.RunID, 2}
+	h.server.stops[key] = time.Now().Add(-stopAgain)
+	again(1) // the first Esc can have closed only a menu
+	h.server.stops[key] = time.Now().Add(-stopAgain)
+	h.lost = context.DeadlineExceeded
+	stop(502, 2)
+	h.lost = nil
+	again(0) // Esc can have been pressed before agtermctl gave up
+	h.post(409, "/api/tasks/2/stop", `{"run":"%s","turn_no":2}`, c.RunID)
+	h.post(409, "/api/tasks/1/stop", `{"run":"x","turn_no":2}`)
+	h.post(404, "/api/tasks/99/stop", `{"run":"x","turn_no":2}`)
+}
+
+func TestRestart(t *testing.T) {
+	h := newHub(t, "work")
+	c := h.active(h.newTask())
+	h.must(h.store.EndRun(t.Context(), c.RunID, "", h.unread(c)))
+	h.wakes = 0
+	h.post(204, "/api/tasks/1/restart", `{"run":"%s","turn":"idle","turn_no":0,"state":"lost"}`, c.RunID)
+	h.post(409, "/api/tasks/1/restart", `{"run":"%s","turn":"idle","turn_no":0,"state":"lost"}`, c.RunID)
+	if got := h.task(1).Task.State; got != store.TaskNew || h.wakes != 1 {
+		t.Errorf("state = %s after %d wakes, want new after 1", got, h.wakes)
+	}
+	h.post(404, "/api/tasks/99/restart", `{"run":"","state":"lost"}`)
+}
+
+func TestClose(t *testing.T) {
+	h := newHub(t, "work")
+	c := h.active(h.newTask())
+	h.must(h.store.Finish(t.Context(), c, "ok", store.ResultGood))
+	run, err := h.store.Run(t.Context(), c.RunID)
+	h.must(err)
+	// not read by the engine yet
+	h.must(os.WriteFile(run.LogPath, []byte(`{"type":"assistant","sessionId":"conv-1","message":{"content":"last words"}}`+"\n"), 0o600))
+	h.post(409, "/api/tasks/1/close", `{"run":"%s","turn":"idle","turn_no":0,"state":"running"}`, c.RunID)
+	if len(h.calls) != 0 {
+		t.Errorf("calls = %q, want none", h.calls)
+	}
+	h.fails = "broken"
+	h.post(502, "/api/tasks/1/close", `{"run":"%s","turn":"idle","turn_no":0,"state":"done"}`, c.RunID)
+	got := h.task(1)
+	if got.Task.Run.State != store.RunEnded || !got.Task.Run.Session || got.Task.State != store.TaskDone {
+		t.Errorf("task = %+v, want an ended run whose session can still be closed", got.Task)
+	}
+	if !slices.ContainsFunc(got.Messages, func(e entryJSON) bool { return e.Text == "last words" }) {
+		t.Errorf("messages = %+v, want the last words", got.Messages)
+	}
+	h.fails, h.calls = "", nil
+	h.post(204, "/api/tasks/1/close", `{"run":"%s","turn":"idle","turn_no":0,"state":"done"}`, c.RunID)
+	h.post(409, "/api/tasks/1/close", `{"run":"%s","turn":"idle","turn_no":0,"state":"done"}`, c.RunID)
+	if want := []string{"session close --undoable --target session-1 --window W --json"}; !slices.Equal(h.calls, want) {
+		t.Errorf("calls = %q, want %q", h.calls, want)
+	}
+	h.post(404, "/api/tasks/99/close", `{"run":"","state":"done"}`)
+}
+
+// TestLateClose: a click counts for the turn that the page showed, not for a later one of the same run.
+func TestLateClose(t *testing.T) {
+	h := newHub(t, "work")
+	c := h.active(h.newTask())
+	closeAs := func(want int, turn string, no int) {
+		t.Helper()
+		h.post(want, "/api/tasks/1/close", `{"run":"%s","turn":"%s","turn_no":%d,"state":"running"}`, c.RunID, turn, no)
+	}
+	h.turn(c, "a")
+	closeAs(409, "idle", 0)
+	h.must(h.store.EndTurn(t.Context(), c, "", 0))
+	closeAs(409, "busy", 1)
+	h.turn(c, "b")
+	closeAs(409, "idle", 1)
+	closeAs(409, "busy", 1)
+	if got := h.task(1).Task; got.State != store.TaskRunning || len(h.calls) != 0 {
+		t.Errorf("task = %+v, calls = %q, want it running and none", got, h.calls)
+	}
+	closeAs(204, "busy", 2) // the page showed that the agent works
+}
+
+// TestLateCleanup: a click on the session of an old run must not forget the session of a later one.
+func TestLateCleanup(t *testing.T) {
+	for _, button := range []string{"close", "open"} {
+		t.Run(button, func(t *testing.T) {
+			h := newHub(t, "work")
+			first := h.active(h.newTask())
+			if button == "open" {
+				h.must(h.store.EndRun(t.Context(), first.RunID, "", h.unread(first)))
+			}
+			h.fails = "no such session: session-1"
+			h.during = func() { // a follow-up opens another session, whose run ends too
+				h.post(200, "/api/send", `{"key":"k","task":1,"text":"more"}`)
+				run, err := h.store.StartRun(t.Context(), 1)
+				h.must(err)
+				h.must(h.store.SetRunSession(t.Context(), run.ID, "session-new", "pane-new"))
+				h.must(h.store.EndStart(t.Context(), run, ""))
+			}
+			if button == "open" {
+				h.post(409, "/api/tasks/1/open", "")
+			} else {
+				h.post(204, "/api/tasks/1/close", `{"run":"%s","turn":"idle","turn_no":0,"state":"running"}`, first.RunID)
+			}
+			if got, err := h.store.OpenSession(t.Context(), 1); err != nil || got != "session-new" {
+				t.Errorf("session = %q, %v, want session-new", got, err)
+			}
+			if run, err := h.store.Run(t.Context(), first.RunID); err != nil || run.SessionID != "" {
+				t.Errorf("first run = %+v, %v, want no session", run, err)
+			}
+		})
+	}
+}
+
+// TestCloseWithoutReadableLog: a broken log is reported and does not keep the session open.
+func TestCloseWithoutReadableLog(t *testing.T) {
+	h := newHub(t, "work")
+	c := h.active(h.newTask())
+	run, err := h.store.Run(t.Context(), c.RunID)
+	h.must(err)
+	h.must(os.Mkdir(run.LogPath, 0o700))
+	h.post(204, "/api/tasks/1/close", `{"run":"%s","turn":"idle","turn_no":0,"state":"running"}`, c.RunID)
+	if len(h.calls) != 1 || len(h.failed) != 1 {
+		t.Errorf("calls = %q, reported %q, want one of each", h.calls, h.failed)
+	}
+}
+
+func (h *hub) upload(name, data string) imageJSON {
+	h.Helper()
+	got := h.do("POST", "/api/attachments?name="+name, data)
+	if got.code != 200 {
+		h.Fatalf("upload = %d %s", got.code, got.body)
+	}
+	var image imageJSON
+	h.must(json.Unmarshal([]byte(got.body), &image))
+	return image
+}
+
+func TestAttachments(t *testing.T) {
+	h := newHub(t, "work")
+	image := h.upload("..%2F..%2Fa%0A.png", png)
+	if image.Name != "../../a.png" || image.URL != fmt.Sprintf("/attachments/work/%d", image.ID) {
+		t.Errorf("image = %+v", image)
+	}
+	got := h.do("GET", image.URL, "", header(hubHeader, "")) // an image element sends no header
+	if got.code != 200 || got.body != png || got.header.Get("Content-Type") != "image/png" {
+		t.Errorf("GET = %d %q %v", got.code, got.body, got.header)
+	}
+	if got := h.do("GET", image.URL, "", header("Sec-Fetch-Site", "cross-site")); got.code != 403 {
+		t.Errorf("for another site = %d, want 403", got.code)
+	}
+	h.post(200, "/api/send", `{"key":"a","text":"see","images":[%d]}`, image.ID)
+	if images := h.state().Chat[0].Images; len(images) != 1 || images[0] != image {
+		t.Errorf("images = %+v, want %+v", images, image)
+	}
+	h.post(409, "/api/send", `{"key":"b","text":"again","images":[%d]}`, image.ID)
+
+	files := func() int {
+		entries, err := os.ReadDir(filepath.Join(h.server.DataDir, images.Folder))
+		h.must(err)
+		return len(entries)
+	}
+	for name, tt := range map[string]struct {
+		data string
+		want int
+	}{
+		"svg":       {`<svg xmlns="http://www.w3.org/2000/svg"/>`, 415},
+		"empty":     {"", 415},
+		"oversized": {png + strings.Repeat("x", images.MaxSize), 413},
+	} {
+		if got := h.do("POST", "/api/attachments?name=a.png", tt.data); got.code != tt.want {
+			t.Errorf("%s = %d %s, want %d", name, got.code, got.body, tt.want)
+		}
+	}
+	if files() != 1 {
+		t.Errorf("%d files, want only the first image", files())
+	}
+	for _, path := range []string{"/attachments/work/99", "/attachments/work/..%2Fhub.db", "/attachments/work/0"} {
+		if got := h.do("GET", path, ""); got.code != 404 {
+			t.Errorf("%s = %d, want 404", path, got.code)
+		}
+	}
+	h.must(os.RemoveAll(filepath.Join(h.server.DataDir, images.Folder)))
+	if got := h.do("GET", image.URL, ""); got.code != 500 || strings.Contains(got.body, h.server.DataDir) {
+		t.Errorf("without its file = %d %s, want no path", got.code, got.body)
+	}
+}
+
+// TestSwappedPorts: the page of one hub is still open when the other hub has its port.
+func TestSwappedPorts(t *testing.T) {
+	work, personal := newHub(t, "work"), newHub(t, "personal")
+	image := work.upload("a.png", png)
+	if other := personal.upload("a.png", png+"personal"); other.ID != image.ID {
+		t.Fatalf("images %d and %d, want the same number", image.ID, other.ID)
+	}
+	work.url = personal.url // the page keeps its hub and its address
+	got := work.do("GET", image.URL, "")
+	if got.code != 421 || strings.Contains(got.body, "PNG") || got.header.Get(hubHeader) != "personal" {
+		t.Errorf("image = %d %q, want 421 without the image", got.code, got.body)
+	}
+	if got := work.do("GET", "/api/state", ""); got.code != 421 {
+		t.Errorf("state = %d, want 421", got.code)
+	}
+}
+
+func TestOldUploadIsDeleted(t *testing.T) {
+	h := newHub(t, "work")
+	ctx := t.Context()
+	h.must(os.Mkdir(filepath.Join(h.server.DataDir, images.Folder), 0o700))
+	old, err := images.Save(h.server.DataDir, "old", []byte(png))
+	h.must(err)
+	oldID, err := h.store.AddAttachment(ctx, old.Name, old.MIME, old.Path)
+	h.must(err)
+
+	l, err := Listen(0)
+	h.must(err)
+	if !strings.HasPrefix(l.Addr().String(), "127.0.0.1:") {
+		t.Fatalf("listens on %s", l.Addr())
+	}
+	s, err := New(h.server.Options, l)
+	h.must(err)
+	s.uploadAge = -time.Minute // each image is old
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan error)
+	go func() { done <- s.Run(ctx) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(old.Path); errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the old upload is still there")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if _, err := h.store.Attachment(ctx, oldID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("attachment = %v, want ErrNotFound", err)
+	}
+	cancel()
+	h.must(<-done)
+}
+
+func TestUnexpectedFailure(t *testing.T) {
+	h := newHub(t, "work")
+	h.must(h.store.Close())
+	got := h.do("GET", "/api/state", "")
+	if got.code != 500 || strings.Contains(got.body, "sql") || len(h.failed) != 1 {
+		t.Errorf("answer = %d %s, reported %q, want a general text and one report", got.code, got.body, h.failed)
+	}
+}
+
+// TestRoutesNeedHub finds a new route that forgets the check.
+func TestRoutesNeedHub(t *testing.T) {
+	h := newHub(t, "work")
+	paths := map[string]string{"/api/state": "GET", "/api/tasks/1": "GET", "/api/attachments": "POST"}
+	for _, p := range []string{"/api/send", "/api/autopilot", "/api/questions/1/answer", "/api/questions/1/hold", "/api/offers/1/send",
+		"/api/offers/1/dismiss", "/api/messages/1/resend", "/api/messages/1/arrived", "/api/messages/1/discard", "/api/messages/1/dismiss", "/api/tasks/1/stop",
+		"/api/tasks/1/restart", "/api/tasks/1/close", "/api/tasks/1/open", "/api/tasks/1/autopilot", "/api/tasks/1/draft", "/api/tasks/1/read"} {
+		paths[p] = "POST"
+	}
+	for _, path := range slices.Sorted(maps.Keys(paths)) {
+		if got := h.do(paths[path], path, "{}", header(hubHeader, "personal")); got.code != 421 {
+			t.Errorf("%s = %d, want 421", path, got.code)
+		}
+		if got := h.do("PUT", path, "{}"); got.code != 405 {
+			t.Errorf("PUT %s = %d, want 405", path, got.code)
+		}
+	}
+}
+
+func TestListenOnTakenPort(t *testing.T) {
+	h := newHub(t, "work")
+	var port int
+	if _, err := fmt.Sscanf(h.url, "http://127.0.0.1:%d", &port); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := Listen(port); err == nil {
+		t.Errorf("listens on %s too", l.Addr())
+	}
+}

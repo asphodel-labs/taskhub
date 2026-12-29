@@ -8,6 +8,16 @@ import (
 
 const minute = 60_000
 
+// waited returns how long nobody worked on task 1.
+func waited(t *testing.T, s *Store) int64 {
+	t.Helper()
+	card, _, _, _, err := s.Conversation(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return card.Waited
+}
+
 func TestWaiting(t *testing.T) {
 	question := func(source Source, opened int, resolved string) string {
 		state := "closed"
@@ -38,8 +48,8 @@ func TestWaiting(t *testing.T) {
 			for _, q := range tt.questions {
 				mustExec(t, s, q)
 			}
-			if got, err := s.Waiting(t.Context(), 1); err != nil || got != tt.want {
-				t.Errorf("waiting = %d, %v, want %d", got, err, tt.want)
+			if got := waited(t, s); got != tt.want {
+				t.Errorf("waiting = %d, want %d", got, tt.want)
 			}
 		})
 	}
@@ -55,9 +65,9 @@ func TestWaitingNow(t *testing.T) {
 	mustExec(t, s, `UPDATE questions SET opened_at = opened_at - 50000`)
 	within := func(when string) int64 {
 		t.Helper()
-		got, err := s.Waiting(t.Context(), 1)
-		if err != nil || got < 50_000 || got > 60_000 {
-			t.Errorf("%s: waiting = %d, %v, want about 50000", when, got, err)
+		got := waited(t, s)
+		if got < 50_000 || got > 60_000 {
+			t.Errorf("%s: waiting = %d, want about 50000", when, got)
 		}
 		return got
 	}
@@ -86,8 +96,8 @@ func TestCorrection(t *testing.T) {
 	}
 	want := func(when string, factor float64) {
 		t.Helper()
-		if got, err := s.Correction(t.Context()); err != nil || math.Abs(got-factor) > 1e-9 {
-			t.Errorf("%s: correction = %v, %v, want %v", when, got, err, factor)
+		if got := page(t, s, false).Correction; math.Abs(got-factor) > 1e-9 {
+			t.Errorf("%s: correction = %v, want %v", when, got, factor)
 		}
 	}
 	want("no task", 1)

@@ -454,6 +454,18 @@ func TestStaleTexts(t *testing.T) {
 			if err := s.Resend(t.Context(), msg, d.ID); !errors.Is(err, ErrStale) {
 				t.Errorf("Resend: %v, want ErrStale", err)
 			}
+			wantDiscard(t, s, c, d)
+		})
+		t.Run(name+" after the task was closed", func(t *testing.T) {
+			for _, to := range []TaskState{TaskDone, TaskMoved} {
+				s, c, _ := setup(t)
+				d := paste(t, s, c.RunID)
+				markUncertain(t, s, d.ID)
+				if err := s.SetTaskState(t.Context(), 1, to); err != nil {
+					t.Fatal(err)
+				}
+				wantDiscard(t, s, c, d)
+			}
 		})
 		t.Run(name+" between Resend and the claim", func(t *testing.T) {
 			s, c, msg := setup(t)
@@ -475,8 +487,39 @@ func TestStaleTexts(t *testing.T) {
 			if err := s.Resend(t.Context(), msg, sent.ID); !errors.Is(err, ErrStale) {
 				t.Errorf("Resend: %v, want ErrStale", err)
 			}
+			if err := s.Discard(t.Context(), msg, sent.ID); err != nil {
+				t.Errorf("Discard: %v", err)
+			}
+			wantState(t, s, msg, MessageUnsent)
 		})
 	}
+}
+
+// wantDiscard discards an uncertain text that may no longer be sent, and checks that the next one can go.
+func wantDiscard(t *testing.T, s *Store, c Caller, d Delivery) {
+	t.Helper()
+	next := queue(t, s, 1, "next")
+	if err := claimBy(t, s, c, WayPaste); !errors.Is(err, ErrUnresolved) {
+		t.Errorf("claim before Discard: %v, want ErrUnresolved", err)
+	}
+	if err := s.Discard(t.Context(), d.MessageID, d.ID+1); !errors.Is(err, ErrNotUncertain) {
+		t.Errorf("Discard of another delivery: %v, want ErrNotUncertain", err)
+	}
+	if err := s.Discard(t.Context(), d.MessageID, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	wantState(t, s, d.MessageID, MessageUnsent)
+	if got := delivery(t, s, d.ID).State; got != DeliveryClosed {
+		t.Errorf("delivery = %s, want closed", got)
+	}
+	if err := s.Discard(t.Context(), d.MessageID, d.ID); !errors.Is(err, ErrNotUncertain) {
+		t.Errorf("Discard again: %v, want ErrNotUncertain", err)
+	}
+	if got := pasted(t, s, c.RunID); got.MessageID != next {
+		t.Errorf("claimed message %d, want %d", got.MessageID, next)
+	}
+	startTurn(t, s, c, "next")
+	wantState(t, s, next, MessageDelivered)
 }
 
 func TestUnknownPromptIsChecked(t *testing.T) {
@@ -542,6 +585,20 @@ func TestSilenceAnswerAndNextTurn(t *testing.T) {
 			}
 			startTurn(t, s, c, "push it") // it was in Claude's queue
 			wantState(t, s, msg, MessageDelivered)
+			if err := s.Discard(t.Context(), msg, d.ID); !errors.Is(err, ErrNotUncertain) {
+				t.Errorf("Discard after the proof: %v, want ErrNotUncertain", err)
+			}
+		})
+		t.Run(name+" is discarded", func(t *testing.T) {
+			s, c, msg := setup(t)
+			d := paste(t, s, c.RunID)
+			markUncertain(t, s, d.ID)
+			startTurn(t, s, c, "draft")
+			endTurn(t, s, c)
+			wantDiscard(t, s, c, d)
+			if got := message(t, s, msg).Reason; got != reasonDiscarded {
+				t.Errorf("reason = %q, want %q", got, reasonDiscarded)
+			}
 		})
 		t.Run(name+" waits after Resend", func(t *testing.T) {
 			s, c, msg := setup(t)

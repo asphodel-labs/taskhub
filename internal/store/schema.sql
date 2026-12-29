@@ -79,6 +79,7 @@ CREATE TABLE messages (
     expired     INTEGER NOT NULL DEFAULT 0 CHECK (expired IN (0, 1)), -- idle_only, and what it was meant for is over
     handled     TEXT    NOT NULL DEFAULT '' CHECK (handled IN ('', 'yes', 'no', 'dismissed')),
     reason      TEXT    NOT NULL DEFAULT '',
+    send_key    TEXT UNIQUE,                            -- chosen by the page, so that a repeated request sends nothing
     created_at  INTEGER NOT NULL
 ) STRICT;
 
@@ -160,6 +161,13 @@ CREATE TABLE attachments (
     mime       TEXT    NOT NULL,
     path       TEXT    NOT NULL,                        -- inside the hub's data folder
     created_at INTEGER NOT NULL
+) STRICT;
+
+-- The times in which a task was closed. ended_at is NULL until it is reopened.
+CREATE TABLE pauses (
+    task_id    INTEGER NOT NULL REFERENCES tasks (id),
+    started_at INTEGER NOT NULL,
+    ended_at   INTEGER
 ) STRICT;
 
 CREATE TABLE estimates (

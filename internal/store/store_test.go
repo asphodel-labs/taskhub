@@ -299,6 +299,7 @@ func TestEveryChangeRaisesRevision(t *testing.T) {
 	mustExec(t, s, `INSERT INTO actions (message_id, action, result, created_at) VALUES (1, 'start', '{}', 1)`)
 	mustExec(t, s, `INSERT INTO attachments (name, mime, path, created_at) VALUES ('a', 'image/png', 'a', 1)`)
 	mustExec(t, s, `INSERT INTO estimates (task_id, given_min, given_at) VALUES (1, 5, 1)`)
+	mustExec(t, s, `INSERT INTO pauses (task_id, started_at) VALUES (1, 1)`)
 
 	var tables []string
 	_, err := s.Read(t.Context(), func(tx *sql.Tx) (err error) {
@@ -308,8 +309,8 @@ func TestEveryChangeRaisesRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tables) != 10 {
-		t.Fatalf("tables = %v, want 10", tables)
+	if len(tables) != 11 {
+		t.Fatalf("tables = %v, want 11", tables)
 	}
 
 	conn, err := s.db.Conn(t.Context()) // the pragma below is per connection

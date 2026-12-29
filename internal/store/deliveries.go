@@ -58,6 +58,8 @@ var (
 	// ErrStale means that an answer, an approval or a request of the router was meant for a run or a
 	// question that is over.
 	ErrStale = errors.New("this text may no longer be sent")
+	// ErrNotStale means that the user discarded a text that may still be sent again.
+	ErrNotStale = errors.New("this text can still be sent again")
 	// ErrResending means that Resend has already given the text to the task's next session.
 	ErrResending = errors.New("this text already waits for a new session")
 )
@@ -221,6 +223,39 @@ func (s *Store) Arrived(ctx context.Context, messageID, deliveryID int64) error 
 	})
 }
 
+// Discard gives up an uncertain message that may no longer be sent, so that later texts can go. It says
+// nothing about its arrival, and it returns ErrNotStale if Resend is still possible. deliveryID is the
+// attempt that the user saw.
+func (s *Store) Discard(ctx context.Context, messageID, deliveryID int64) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		d, err := uncertainDelivery(ctx, tx, messageID, deliveryID)
+		if err != nil {
+			return err
+		}
+		m, err := getMessage(ctx, tx, messageID)
+		if err != nil {
+			return err
+		}
+		reason, err := stale(ctx, tx, m)
+		if err != nil {
+			return err
+		}
+		if reason == "" {
+			return fmt.Errorf("message %d: %w", messageID, ErrNotStale)
+		}
+		return giveUp(ctx, tx, d, reasonDiscarded)
+	})
+}
+
+// giveUp closes the uncertain delivery of a message that nobody will send again.
+func giveUp(ctx context.Context, tx *sql.Tx, d Delivery, reason string) error {
+	if err := setDelivery(ctx, tx, d, DeliveryClosed, MessageUnsent); err != nil {
+		return err
+	}
+	_, err := change(ctx, tx, "save reason", `UPDATE messages SET reason = ? WHERE id = ?`, reason, d.MessageID)
+	return err
+}
+
 // waitsForNewSession says whether Resend of the message has reopened its task, and a new session has
 // not taken the text yet.
 func waitsForNewSession(ctx context.Context, tx *sql.Tx, messageID int64) (waits bool, err error) {
@@ -373,10 +408,7 @@ func retireNotice(ctx context.Context, tx *sql.Tx, d Delivery, m Message) (bool,
 	if err != nil || reason == "" {
 		return false, err
 	}
-	if err := setDelivery(ctx, tx, d, DeliveryClosed, MessageUnsent); err != nil {
-		return false, err
-	}
-	_, err = change(ctx, tx, "save reason", `UPDATE messages SET reason = ? WHERE id = ?`, reason, m.ID)
+	err = giveUp(ctx, tx, d, reason)
 	return err == nil, err
 }
 

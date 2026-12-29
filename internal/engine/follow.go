@@ -26,20 +26,21 @@ func (e *Engine) follow(ctx context.Context, run store.Run, sessions []agterm.Se
 	case run.Claude.PID != 0 && !run.Claude.Running():
 		return claudelog.End(ctx, e.Store, run, reasonExited)
 	}
-	if err := errors.Join(e.readLog(ctx, run), e.giveUp(ctx, run, proofTimeout)); err != nil {
-		if run.TaskID != 0 { // the database knows the stop without the log
-			err = errors.Join(err, e.silence(ctx, run))
-		}
-		return err
-	}
+	unclear := errors.Join(e.readLog(ctx, run), e.giveUp(ctx, run, proofTimeout))
 	if run.State == store.RunStarting {
+		if unclear != nil {
+			return unclear
+		}
 		return e.starting(ctx, run, sessions)
 	}
-	err := e.closePermissions(ctx, run)
-	if run.TaskID != 0 {
-		err = errors.Join(err, e.autopilot(ctx, run))
+	// the database knows a stop and the open questions without the log
+	err := errors.Join(unclear, e.closePermissions(ctx, run))
+	if unclear == nil {
+		if run.TaskID != 0 {
+			err = errors.Join(err, e.autopilot(ctx, run))
+		}
+		err = errors.Join(err, e.sendText(ctx, run.ID, session))
 	}
-	err = errors.Join(err, e.sendText(ctx, run.ID, session))
 	if run.TaskID != 0 {
 		err = errors.Join(err, e.silence(ctx, run))
 	}

@@ -48,8 +48,7 @@ func (s *Store) Work(ctx context.Context) (w Work, err error) {
 			WHERE recipient = 'router' AND (state IN ('queued', 'sending', 'checking') OR resend = 1))
 			OR EXISTS (SELECT 1 FROM runs JOIN deliveries AS d ON d.run_id = runs.id WHERE runs.task_id IS NULL
 				AND runs.state <> 'ended' AND d.state IN ('open', 'uncertain') AND d.way IN ('wake', 'tool')),
-			EXISTS (SELECT 1 FROM questions WHERE source <> 'router' AND state = 'open')
-			OR EXISTS (SELECT 1 FROM offers WHERE state = 'open') OR EXISTS (SELECT 1 FROM tasks WHERE unread = 1),
+			EXISTS (SELECT 1 FROM tasks WHERE `+needsUser+`),
 			EXISTS (SELECT 1 FROM tasks WHERE state IN ('new', 'opening', 'running'))`).
 			Scan(&w.RouterWaits, &w.NeedsUser, &w.OpenTasks)
 		if err != nil {

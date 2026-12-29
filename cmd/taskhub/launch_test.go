@@ -78,7 +78,7 @@ func TestLaunchWithoutClaude(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	msg, err := db.SendText(ctx, task, "fix", nil)
+	msg, err := db.SendText(ctx, "", task, "fix", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

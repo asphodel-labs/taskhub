@@ -58,8 +58,8 @@ func TestCloseFinished(t *testing.T) {
 	if !slices.Equal(w.closed, []string{run.SessionID}) {
 		t.Fatalf("closed %q, want %s", w.closed, run.SessionID)
 	}
-	if got, err := w.store.Run(t.Context(), run.ID); err != nil || got.State != store.RunEnded {
-		t.Errorf("run = %+v, %v, want ended", got, err)
+	if got, err := w.store.Run(t.Context(), run.ID); err != nil || got.State != store.RunEnded || got.SessionID != "" {
+		t.Errorf("run = %+v, %v, want ended without a session", got, err)
 	}
 	if got := w.task(run.TaskID); got.State != store.TaskDone || got.Result != "Works." {
 		t.Errorf("task = %+v, want its result", got)
@@ -220,11 +220,56 @@ func TestCheckedRightBeforeClosing(t *testing.T) {
 	}
 }
 
+// Something changes while the transaction that ends the run waits for another writer. The session stays, and
+// the user can close it.
+func TestCheckedAfterTheEndOfTheRun(t *testing.T) {
+	for name, change := range map[string]func(*world, store.Run) error{
+		"selected": func(w *world, run store.Run) error { w.session(run.SessionID).Active = true; return nil },
+		"visited": func(w *world, run store.Run) error {
+			w.session(run.SessionID).LastSelectedAt = 1798495049.5
+			return nil
+		},
+		"second pane": func(w *world, run store.Run) error { addSecond(w, run); return nil },
+		"no answer":   func(*world, store.Run) error { return errors.New("no answer") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, "")
+			run := w.finished()
+			w.clock += logTime
+			changed := false
+			w.before = func(command string) error {
+				if command != "tree" || changed {
+					return nil
+				}
+				got, err := w.store.Run(t.Context(), run.ID)
+				if err != nil || got.State != store.RunEnded {
+					return err
+				}
+				changed = true
+				return change(w, run)
+			}
+			if err := w.engine.Pass(t.Context()); (err != nil) != (name == "no answer") {
+				t.Errorf("pass: %v", err)
+			}
+			if !changed {
+				t.Error("no look after the end of the run")
+			}
+			w.passes()
+			if len(w.closed) > 0 {
+				t.Errorf("closed %q", w.closed)
+			}
+			if got, err := w.store.OpenSession(t.Context(), run.TaskID); err != nil || got != run.SessionID {
+				t.Errorf("session to close = %q, %v, want %s", got, err, run.SessionID)
+			}
+		})
+	}
+}
+
 // The user or the router writes to the task while its session closes. The text gets a new session.
 func TestTextWhileClosing(t *testing.T) {
 	writes := map[string]func(*world, store.Run, int64) error{
 		"user": func(w *world, run store.Run, _ int64) error {
-			_, err := w.store.SendText(w.t.Context(), run.TaskID, "more", nil)
+			_, err := w.store.SendText(w.t.Context(), "", run.TaskID, "more", nil)
 			return err
 		},
 		"forward": func(w *world, run store.Run, source int64) error {

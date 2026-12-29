@@ -3,11 +3,9 @@ package report
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,16 +14,9 @@ import (
 	"time"
 
 	"github.com/asphodel-labs/taskhub/internal/config"
+	"github.com/asphodel-labs/taskhub/internal/images"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
-
-const (
-	imageDir     = "images" // in the hub's data folder
-	maxImageSize = 20 << 20
-)
-
-// imageTypes are the accepted images with the ending of their copies.
-var imageTypes = map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
 
 // Env is what a command gets from its process.
 type Env struct {
@@ -330,27 +321,14 @@ func copyImage(dataDir, path string) (store.Attachment, error) {
 	if !info.Mode().IsRegular() {
 		return store.Attachment{}, errors.New("this is not a file")
 	}
-	if info.Size() > maxImageSize {
-		return store.Attachment{}, fmt.Errorf("the file is larger than %d MB", maxImageSize>>20)
+	if info.Size() > images.MaxSize {
+		return store.Attachment{}, fmt.Errorf("the file is larger than %d MB", images.MaxSize>>20)
 	}
 	data, err := os.ReadFile(source)
 	if err != nil {
 		return store.Attachment{}, err
 	}
-	mime := http.DetectContentType(data)
-	ending, ok := imageTypes[mime]
-	if !ok {
-		return store.Attachment{}, errors.New("this is not a png, jpg, gif or webp image")
-	}
-	dir := filepath.Join(dataDir, imageDir)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return store.Attachment{}, err
-	}
-	target := filepath.Join(dir, rand.Text()+ending)
-	if err := os.WriteFile(target, data, 0o600); err != nil {
-		return store.Attachment{}, errors.Join(err, os.Remove(target))
-	}
-	return store.Attachment{Name: filepath.Base(path), MIME: mime, Path: target}, nil
+	return images.Save(dataDir, filepath.Base(path), data)
 }
 
 // inOtherHub says whether a path without symlinks is in the data folder of another hub. These folders

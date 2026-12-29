@@ -11,7 +11,7 @@ import (
 // queue sends a text of the user to a task, or to the router for 0.
 func queue(t *testing.T, s *Store, taskID int64, text string, images ...int64) int64 {
 	t.Helper()
-	id, err := s.SendText(t.Context(), taskID, text, images)
+	id, err := s.SendText(t.Context(), "", taskID, text, images)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestSendText(t *testing.T) {
 	id := newTask(t, s)
 	mustExec(t, s, `UPDATE tasks SET state = 'done', draft = 'a'`)
 
-	if _, err := s.SendText(ctx, id, "!ls", nil); !errors.Is(err, ErrShellCommand) {
+	if _, err := s.SendText(ctx, "", id, "!ls", nil); !errors.Is(err, ErrShellCommand) {
 		t.Fatalf("shell command: %v, want ErrShellCommand", err)
 	}
 	if got := task(t, s, id); got.State != TaskDone || got.Draft != "a" {
@@ -98,7 +98,7 @@ func TestSendText(t *testing.T) {
 	if got := message(t, s, queue(t, s, 0, "hi")); got.Recipient != ToRouter || got.TaskID != 0 {
 		t.Errorf("message to the router = %+v", got)
 	}
-	if _, err := s.SendText(ctx, 99, "a", nil); !errors.Is(err, ErrNotFound) {
+	if _, err := s.SendText(ctx, "", 99, "a", nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown task: %v, want ErrNotFound", err)
 	}
 	if _, err := s.Message(ctx, 99); !errors.Is(err, ErrNotFound) {
@@ -148,7 +148,7 @@ func TestAttachments(t *testing.T) {
 
 	before := revision(t, s)
 	for _, image := range []int64{a, 99} { // used, unknown
-		if _, err := s.SendText(ctx, 0, "again", []int64{image}); !errors.Is(err, ErrAttachment) {
+		if _, err := s.SendText(ctx, "", 0, "again", []int64{image}); !errors.Is(err, ErrAttachment) {
 			t.Errorf("image %d: %v, want ErrAttachment", image, err)
 		}
 	}
@@ -167,7 +167,7 @@ func TestDeleteUnsentAttachments(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(paths, []string{"files/old"}) {
 		t.Fatalf("deleted %q, %v, want files/old", paths, err)
 	}
-	if _, err := s.SendText(t.Context(), 0, "a", []int64{old}); !errors.Is(err, ErrAttachment) {
+	if _, err := s.SendText(t.Context(), "", 0, "a", []int64{old}); !errors.Is(err, ErrAttachment) {
 		t.Errorf("deleted image: %v, want ErrAttachment", err)
 	}
 	queue(t, s, 0, "b", fresh)

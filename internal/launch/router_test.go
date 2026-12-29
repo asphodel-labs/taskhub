@@ -30,7 +30,7 @@ func newRouterFixture(t *testing.T) *fixture {
 
 func TestRouterStartsClaude(t *testing.T) {
 	f := newRouterFixture(t)
-	msg, err := f.Store.SendText(t.Context(), 0, "fix the login", nil)
+	msg, err := f.Store.SendText(t.Context(), "", 0, "fix the login", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

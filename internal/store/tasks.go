@@ -160,6 +160,9 @@ func setTaskState(ctx context.Context, tx *sql.Tx, id int64, to TaskState) error
 		case RunActive:
 			to = TaskRunning
 		}
+		if _, err := change(ctx, tx, "end pause", `UPDATE pauses SET ended_at = ? WHERE task_id = ? AND ended_at IS NULL`, nowMS(), id); err != nil {
+			return err
+		}
 		if _, err := change(ctx, tx, "reopen task",
 			`UPDATE tasks SET state = ?, result = '', result_kind = '', reported = 0, unread = 0, finished_at = NULL,
 			left_min = NULL, left_at = NULL WHERE id = ?`, to, id); err != nil {
@@ -180,12 +183,26 @@ func setTaskState(ctx context.Context, tx *sql.Tx, id int64, to TaskState) error
 		if _, err := change(ctx, tx, "stop answers and approvals", expireTexts+` AND task_id = ?2`, reasonFinished, id); err != nil {
 			return err
 		}
-		_, err = change(ctx, tx, "finish task", `UPDATE tasks SET state = ?, finished_at = ? WHERE id = ?`, to, nowMS(), id)
-		return err
+		now := nowMS()
+		if _, err := change(ctx, tx, "finish task", `UPDATE tasks SET state = ?, finished_at = ? WHERE id = ?`, to, now, id); err != nil {
+			return err
+		}
+		return startPause(ctx, tx, id, now)
+	case TaskLost:
+		if _, err := change(ctx, tx, "lose task", `UPDATE tasks SET state = ? WHERE id = ?`, to, id); err != nil {
+			return err
+		}
+		return startPause(ctx, tx, id, nowMS())
 	default:
 		_, err = change(ctx, tx, "change task state", `UPDATE tasks SET state = ? WHERE id = ?`, to, id)
 		return err
 	}
+}
+
+// startPause records that nobody works on a task from now on. The time until it is reopened is not work.
+func startPause(ctx context.Context, tx *sql.Tx, id, now int64) error {
+	_, err := change(ctx, tx, "start pause", `INSERT INTO pauses (task_id, started_at) VALUES (?, ?)`, id, now)
+	return err
 }
 
 // reopenClosed gives a done, lost or moved task back to the queue of new work. It returns false

@@ -1,0 +1,474 @@
+package store
+
+import (
+	"errors"
+	"fmt"
+	"reflect"
+	"testing"
+	"time"
+)
+
+func page(t *testing.T, s *Store, all bool) Page {
+	t.Helper()
+	p, revision, err := s.Page(t.Context(), all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if now, err := s.Revision(t.Context()); err != nil || now != revision {
+		t.Errorf("revision = %d, %v, the page has %d", now, err, revision)
+	}
+	return p
+}
+
+func card(t *testing.T, s *Store, id int64) TaskCard {
+	t.Helper()
+	c, _, _, _, err := s.Conversation(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func chatEntry(t *testing.T, s *Store, id int64) Entry {
+	t.Helper()
+	for _, e := range page(t, s, false).Chat {
+		if e.ID == id {
+			return e
+		}
+	}
+	t.Fatalf("Chat has no message %d", id)
+	return Entry{}
+}
+
+// readByRouter gives the router a message, which it leaves without "done".
+func readByRouter(t *testing.T, s *Store, c Caller, text string) (int64, Delivery) {
+	t.Helper()
+	id := queue(t, s, 0, text)
+	d := pasted(t, s, c.RunID)
+	startTurn(t, s, c, text)
+	return id, d
+}
+
+func TestSendAgain(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	c := activeRun(t, s, 0)
+	id, d := readByRouter(t, s, c, "a")
+	if err := s.SendAgain(ctx, id, d.ID); !errors.Is(err, ErrNotUnfinished) {
+		t.Errorf("while the router works: %v, want ErrNotUnfinished", err)
+	}
+	endTurn(t, s, c)
+	if e := chatEntry(t, s, id); !e.Unfinished() || e.Delivery != d.ID {
+		t.Errorf("entry = %+v, want unfinished with delivery %d", e, d.ID)
+	}
+	if err := s.SendAgain(ctx, id, d.ID+1); !errors.Is(err, ErrNotUnfinished) {
+		t.Errorf("another delivery: %v, want ErrNotUnfinished", err)
+	}
+	if err := s.SendAgain(ctx, id, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	wantState(t, s, id, MessageQueued)
+	for name, click := range map[string]func() error{
+		"repeated": func() error { return s.SendAgain(ctx, id, d.ID) },
+		"dismiss":  func() error { return s.Dismiss(ctx, id, d.ID) },
+	} {
+		if err := click(); !errors.Is(err, ErrNotUnfinished) {
+			t.Errorf("%s while it waits: %v, want ErrNotUnfinished", name, err)
+		}
+	}
+	startTurn(t, s, c, "typed")
+	if err := claimBy(t, s, c, WayTool); err == nil {
+		t.Error("a hook took the message")
+	}
+	endTurn(t, s, c)
+
+	second := pasted(t, s, c.RunID)
+	startTurn(t, s, c, "a")
+	endTurn(t, s, c)
+	if err := s.SendAgain(ctx, id, d.ID); !errors.Is(err, ErrNotUnfinished) {
+		t.Errorf("the first delivery after the second: %v, want ErrNotUnfinished", err)
+	}
+	if err := s.Dismiss(ctx, id, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Dismiss(ctx, id, second.ID); !errors.Is(err, ErrNotUnfinished) {
+		t.Errorf("dismissed twice: %v, want ErrNotUnfinished", err)
+	}
+	if got := message(t, s, id); got.Handled != "dismissed" {
+		t.Errorf("handled = %q, want dismissed", got.Handled)
+	}
+}
+
+func TestDismissWaitingForReply(t *testing.T) {
+	s := newStore(t)
+	agent := activeRun(t, s, newTask(t, s))
+	router := activeRun(t, s, 0)
+	id, d := readByRouter(t, s, router, "how far?")
+	if err := s.Dismiss(t.Context(), id, d.ID); !errors.Is(err, ErrNotUnfinished) {
+		t.Errorf("nothing is missing: %v, want ErrNotUnfinished", err)
+	}
+	asked, err := s.Ask(t.Context(), router, id, 1, "how far are you?")
+	if err != nil {
+		t.Fatal(err)
+	}
+	endTurn(t, s, router)
+	if e := chatEntry(t, s, id); !reflect.DeepEqual(e.WaitsFor, []int64{1}) || e.Unfinished() || len(e.Actions) != 1 {
+		t.Errorf("entry = %+v, want it to wait for task 1", e)
+	}
+	if err := claimBy(t, s, agent, WayWake); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Reply(t.Context(), agent, asked.Question, "half"); err != nil {
+		t.Fatal(err)
+	}
+	if e := chatEntry(t, s, id); len(e.WaitsFor) != 1 {
+		t.Errorf("entry = %+v, want it to wait until the reply has arrived", e)
+	}
+	if err := s.Dismiss(t.Context(), id, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	if e := chatEntry(t, s, id); len(e.WaitsFor) != 0 {
+		t.Errorf("dismissed entry = %+v, want no mark", e)
+	}
+}
+
+func TestSendKey(t *testing.T) {
+	s := newStore(t)
+	send := func(key string, task int64, text string) (int64, error) {
+		return s.SendText(t.Context(), key, task, text, nil)
+	}
+	first, err := send("k", 0, "a\r\nb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := send("k", 0, "a\r\nb"); err != nil || again != first {
+		t.Errorf("repeated = %d, %v, want %d", again, err, first)
+	}
+	if _, err := send("k", 0, "c"); !errors.Is(err, ErrSendKey) {
+		t.Errorf("another text: %v, want ErrSendKey", err)
+	}
+	newTask(t, s)
+	if _, err := send("k", 1, "a\nb"); !errors.Is(err, ErrSendKey) {
+		t.Errorf("another recipient: %v, want ErrSendKey", err)
+	}
+	if other, err := send("k2", 0, "a\nb"); err != nil || other == first {
+		t.Errorf("another key = %d, %v, want a new message", other, err)
+	}
+}
+
+func TestDismissOffer(t *testing.T) {
+	s := newStore(t)
+	activeRun(t, s, newTask(t, s))
+	id := offered(t, s)
+	if c := card(t, s, 1); len(c.Offers) != 1 || c.Offers[0].ID != id || !c.NeedsUser() {
+		t.Errorf("offers = %+v", c.Offers)
+	}
+	if err := s.DismissOffer(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	for name, click := range map[string]error{"send": s.SendOffer(t.Context(), id), "dismiss": s.DismissOffer(t.Context(), id)} {
+		if !errors.Is(click, ErrOfferClosed) {
+			t.Errorf("%s: %v, want ErrOfferClosed", name, click)
+		}
+	}
+	if card(t, s, 1).NeedsUser() {
+		t.Error("the task still needs the user")
+	}
+}
+
+func TestMarkRead(t *testing.T) {
+	s := newStore(t)
+	c := activeRun(t, s, newTask(t, s))
+	if err := s.Finish(t.Context(), c, "42", ResultAnswer); err != nil {
+		t.Fatal(err)
+	}
+	finished := card(t, s, 1).FinishedAt
+	if err := s.MarkRead(t.Context(), 1, finished-1); !errors.Is(err, ErrChanged) || !card(t, s, 1).Unread {
+		t.Errorf("an older result: %v, want ErrChanged and unread", err)
+	}
+	for range 2 {
+		if err := s.MarkRead(t.Context(), 1, finished); err != nil || card(t, s, 1).Unread {
+			t.Errorf("MarkRead = %v, want read", err)
+		}
+	}
+}
+
+func TestRestartTask(t *testing.T) {
+	s := newStore(t)
+	c := activeRun(t, s, newTask(t, s))
+	restart := func(state TaskState) error {
+		return s.RestartTask(t.Context(), 1, Seen{RunID: c.RunID, Turn: TurnIdle, State: state})
+	}
+	if err := restart(TaskRunning); !errors.Is(err, ErrTaskState) {
+		t.Errorf("running: %v, want ErrTaskState", err)
+	}
+	if err := s.Finish(t.Context(), c, "ok", ResultGood); err != nil {
+		t.Fatal(err)
+	}
+	if err := restart(TaskDone); !errors.Is(err, ErrRunExists) || card(t, s, 1).Result != "ok" {
+		t.Errorf("with a live run: %v, want ErrRunExists and the result", err)
+	}
+	endRunNow(t, s, c.RunID)
+	if err := restart(TaskLost); !errors.Is(err, ErrChanged) {
+		t.Errorf("another state: %v, want ErrChanged", err)
+	}
+	if err := restart(TaskDone); err != nil || card(t, s, 1).State != TaskNew {
+		t.Errorf("restart = %v, want new", err)
+	}
+	if err := restart(TaskDone); !errors.Is(err, ErrChanged) {
+		t.Errorf("repeated: %v, want ErrChanged", err)
+	}
+}
+
+func TestCloseTask(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	newTask(t, s)
+	closeAs := func(runID string, state TaskState, log LogRead) (string, error) {
+		seen := Seen{RunID: runID, State: state}
+		if runID != "" {
+			seen.Turn = TurnIdle
+		}
+		return s.CloseTask(ctx, 1, seen, "closed", log)
+	}
+	if _, err := closeAs("", TaskNew, LogRead{}); !errors.Is(err, ErrNoOpenSession) {
+		t.Errorf("without a run: %v, want ErrNoOpenSession", err)
+	}
+	starting := startingRun(t, s, 1)
+	if _, err := closeAs(starting.RunID, TaskOpening, LogRead{}); !errors.Is(err, ErrRunNotActive) {
+		t.Errorf("starting: %v, want ErrRunNotActive", err)
+	}
+	bind(t, s, starting)
+	session := run(t, s, starting.RunID).SessionID
+	if _, err := closeAs(starting.RunID, TaskDone, unread(t, s, starting.RunID)); !errors.Is(err, ErrChanged) {
+		t.Errorf("a task that works again: %v, want ErrChanged", err)
+	}
+	if _, err := closeAs(starting.RunID, TaskRunning, LogRead{Path: "other"}); !errors.Is(err, ErrLogMoved) {
+		t.Errorf("another log: %v, want ErrLogMoved", err)
+	}
+	if last, err := s.LastSession(ctx, 1); err != nil || last != session {
+		t.Errorf("session after refused clicks = %q, %v, want %q", last, err, session)
+	}
+	if got, err := closeAs(starting.RunID, TaskRunning, unread(t, s, starting.RunID)); err != nil || got != session {
+		t.Fatalf("CloseTask = %q, %v, want %q", got, err, session)
+	}
+	if c := card(t, s, 1); c.State != TaskLost || c.Run.State != RunEnded || !c.Session {
+		t.Errorf("task = %+v, want lost, and its session known until agterm has closed it", c)
+	}
+	if last, err := s.LastSession(ctx, 1); err != nil || last != "" {
+		t.Errorf("session for the next run = %q, %v, want none", last, err)
+	}
+	// agterm has failed, so the user clicks again: the run has ended with closing = 1
+	if got, err := closeAs(starting.RunID, TaskLost, LogRead{}); err != nil || got != session {
+		t.Errorf("CloseTask again = %q, %v, want %q", got, err, session)
+	}
+	if err := s.ForgetSession(ctx, 1, session); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.OpenSession(ctx, 1); !errors.Is(err, ErrNoOpenSession) || card(t, s, 1).Session {
+		t.Errorf("after closing: %v, want ErrNoOpenSession", err)
+	}
+}
+
+// TestForgetSessionKeepsLiveRun: only the engine decides that the session of a live run is gone.
+func TestForgetSessionKeepsLiveRun(t *testing.T) {
+	s := newStore(t)
+	activeRun(t, s, newTask(t, s))
+	if err := s.ForgetSession(t.Context(), 1, "session"); err != nil || !card(t, s, 1).Session {
+		t.Errorf("ForgetSession = %v, want the session kept", err)
+	}
+}
+
+// TestPauseIsNoWork: the time between a result, or a loss, and the next work is no time worked.
+func TestPauseIsNoWork(t *testing.T) {
+	s := newStore(t)
+	back := func(ms int) { // as if the last ms had not been noticed
+		t.Helper()
+		for _, column := range []string{"tasks SET created_at = created_at", "tasks SET finished_at = finished_at",
+			"pauses SET started_at = started_at", "pauses SET ended_at = ended_at"} {
+			mustExec(t, s, fmt.Sprintf("UPDATE %s - %d", column, ms))
+		}
+	}
+	about := func(when string, want int64) {
+		t.Helper()
+		if got := card(t, s, 1).Waited; got < want || got > want+5_000 {
+			t.Errorf("%s: waited = %d, want about %d", when, got, want)
+		}
+	}
+	c := activeRun(t, s, newTask(t, s))
+	back(100_000)
+	about("running", 0)
+	if err := s.Finish(t.Context(), c, "ok", ResultGood); err != nil {
+		t.Fatal(err)
+	}
+	back(50_000)
+	about("done", 0)
+	queue(t, s, 1, "more")
+	about("reopened", 50_000)
+	back(20_000)
+	about("works again", 50_000)
+	mustExec(t, s, `UPDATE messages SET state = 'delivered'`)
+	endRunNow(t, s, c.RunID)
+	back(10_000)
+	about("lost", 60_000)
+	if got := card(t, s, 1); got.State != TaskLost || got.ClosedAt == 0 {
+		t.Errorf("task = %+v, want lost with a time", got.Task)
+	}
+}
+
+func TestPageLeavesOutOldTasks(t *testing.T) {
+	s := newStore(t)
+	old := nowMS() - 2*recent.Milliseconds()
+	for _, state := range []string{"running", "done", "lost", "moved"} {
+		mustExec(t, s, fmt.Sprintf(`INSERT INTO tasks (title, project_path, state, created_at, finished_at) VALUES ('t', '/p', '%s', %d, %[2]d)`, state, old))
+	}
+	mustExec(t, s, fmt.Sprintf(`INSERT INTO tasks (title, project_path, state, unread, created_at, finished_at) VALUES ('t', '/p', 'done', 1, %d, %[1]d)`, old))
+	mustExec(t, s, fmt.Sprintf(`INSERT INTO tasks (title, project_path, state, created_at, finished_at) VALUES ('t', '/p', 'done', %d, %d)`, old, nowMS()))
+	ids := func(all bool) (ids []int64) {
+		for _, c := range page(t, s, all).Tasks {
+			ids = append(ids, c.ID)
+		}
+		return ids
+	}
+	if got, want := ids(false), []int64{1, 3, 5, 6}; !reflect.DeepEqual(got, want) {
+		t.Errorf("tasks = %v, want %v", got, want)
+	}
+	if got := ids(true); len(got) != 6 {
+		t.Errorf("all tasks = %v, want 6", got)
+	}
+}
+
+// TestPageKeepsOldTaskThatNeedsUser: the agent of a finished task can still run, and wait for the user.
+func TestPageKeepsOldTaskThatNeedsUser(t *testing.T) {
+	for name, wait := range map[string]func(s *Store, c Caller){
+		"offer": func(s *Store, _ Caller) { offered(t, s) },
+		"permission": func(s *Store, c Caller) {
+			ask(t, s, c, Question{Source: SourcePermission, Options: []string{"Yes", AnswerNo}})
+		},
+		"nothing": func(*Store, Caller) {},
+	} {
+		s := newStore(t)
+		c := activeRun(t, s, newTask(t, s))
+		if err := s.Finish(t.Context(), c, "ok", ResultGood); err != nil {
+			t.Fatal(err)
+		}
+		mustExec(t, s, fmt.Sprintf(`UPDATE tasks SET finished_at = finished_at - %d`, 2*recent.Milliseconds()))
+		wait(s, c)
+		needs := name != "nothing"
+		if got := page(t, s, false).Tasks; (len(got) == 1) != needs {
+			t.Errorf("%s: %d tasks", name, len(got))
+		}
+		if got := page(t, s, true).Tasks; got[0].NeedsUser() != needs {
+			t.Errorf("%s: needs the user = %v", name, !needs)
+		}
+		if w, err := s.Work(t.Context()); err != nil || w.NeedsUser != needs {
+			t.Errorf("%s: work = %+v, %v", name, w, err)
+		}
+	}
+}
+
+// TestChatKeepsMessageThatWaitsForReply: its mark and Dismiss must not disappear behind newer entries.
+func TestChatKeepsMessageThatWaitsForReply(t *testing.T) {
+	s := newStore(t)
+	msg, _, _ := asked(t, s)
+	for range maxChat {
+		addMessageOf(t, s, Message{Recipient: ToUser, Author: AuthorRouter, Kind: KindText, Body: "a", State: MessageShown})
+	}
+	e := chatEntry(t, s, msg)
+	if !reflect.DeepEqual(e.WaitsFor, []int64{1}) {
+		t.Errorf("entry = %+v, want it to wait for task 1", e)
+	}
+	if err := s.Dismiss(t.Context(), msg, e.Delivery); err != nil {
+		t.Fatal(err)
+	}
+	if chat := page(t, s, false).Chat; len(chat) != maxChat || chat[0].ID == msg {
+		t.Errorf("Chat has %d entries from %d after Dismiss, want %d newer ones", len(chat), chat[0].ID, maxChat)
+	}
+}
+
+func TestChatAndJournal(t *testing.T) {
+	s := newStore(t)
+	c := activeRun(t, s, newTask(t, s))
+	waits := queue(t, s, 0, "first")
+	for i := range maxChat {
+		addMessageOf(t, s, Message{Recipient: ToUser, Author: AuthorRouter, Kind: KindText, Body: fmt.Sprint(i), State: MessageShown})
+	}
+	addMessageOf(t, s, Message{Recipient: ToRouter, Author: AuthorSystem, Kind: KindNote, Body: "stop", State: MessageQueued})
+	addMessageOf(t, s, Message{Recipient: ToRouter, Author: AuthorUser, Kind: KindText, Body: "typed", State: MessageChecking})
+	chat := page(t, s, false).Chat
+	if len(chat) != maxChat+1 || chat[0].ID != waits || chat[maxChat].Body != fmt.Sprint(maxChat-1) {
+		t.Errorf("Chat has %d entries from %d to %q", len(chat), chat[0].ID, chat[len(chat)-1].Body)
+	}
+
+	if err := s.SetStage(t.Context(), c, "planning", "reads", nil); err != nil {
+		t.Fatal(err)
+	}
+	answered(t, s, c, "yes")
+	queue(t, s, 1, "go on")
+	var kinds []Kind
+	for _, m := range page(t, s, false).Journal {
+		kinds = append(kinds, m.Kind)
+	}
+	if want := []Kind{KindStage, KindQuestion, KindAnswer}; !reflect.DeepEqual(kinds, want) {
+		t.Errorf("journal = %v, want %v", kinds, want)
+	}
+	mustExec(t, s, fmt.Sprintf(`UPDATE messages SET created_at = created_at - %d`, (25*time.Hour).Milliseconds()))
+	if j := page(t, s, false).Journal; len(j) != 0 {
+		t.Errorf("journal = %+v, want nothing older than a day", j)
+	}
+}
+
+func TestEntryButtons(t *testing.T) {
+	s := newStore(t)
+	c := activeRun(t, s, newTask(t, s))
+	last := func() Entry {
+		t.Helper()
+		_, entries, _, _, err := s.Conversation(t.Context(), 1)
+		if err != nil || len(entries) == 0 {
+			t.Fatalf("entries = %v, %v", entries, err)
+		}
+		return entries[len(entries)-1]
+	}
+	id := queue(t, s, 1, "a")
+	if e := last(); e.MayResend || e.MayArrive || e.Delivery != 0 {
+		t.Errorf("queued = %+v, want no buttons", e)
+	}
+	d := pasted(t, s, c.RunID)
+	markUncertain(t, s, d.ID)
+	if e := last(); !e.MayResend || !e.MayArrive || e.MayDiscard || e.Delivery != d.ID {
+		t.Errorf("uncertain = %+v, want Resend and It arrived", e)
+	}
+	resend(t, s, d)
+	if e := last(); e.MayResend || !e.MayArrive {
+		t.Errorf("after Resend = %+v, want only It arrived", e)
+	}
+	mustExec(t, s, `UPDATE messages SET reopened = 1`)
+	if e := last(); e.MayArrive {
+		t.Errorf("after Resend has reopened the task = %+v, want no button", e)
+	}
+	mustExec(t, s, `UPDATE messages SET reopened = 0, resend = 0, idle_only = 1, expired = 1`)
+	if e := last(); e.MayResend || !e.MayArrive || !e.MayDiscard {
+		t.Errorf("expired = %+v, want It arrived and Discard", e)
+	}
+	startTurn(t, s, c, "typed")
+	if e := last(); e.ID != id {
+		t.Errorf("last entry = %+v, want no prompt whose author is not known", e)
+	}
+}
+
+func TestCurrentQuestion(t *testing.T) {
+	s := newStore(t)
+	c := activeRun(t, s, newTask(t, s))
+	want := func(id int64) {
+		t.Helper()
+		q, err := s.CurrentQuestion(t.Context(), 1)
+		if err != nil || (q == nil) != (id == 0) || q != nil && q.ID != id {
+			t.Errorf("question = %+v, %v, want %d", q, err, id)
+		}
+	}
+	want(0)
+	permission := ask(t, s, c, Question{Source: SourcePermission, Options: []string{"Yes", AnswerNo}})
+	want(permission)
+	question := need(t, s, c)
+	want(question)
+}

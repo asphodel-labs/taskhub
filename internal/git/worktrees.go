@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -52,6 +53,9 @@ type Origin struct {
 	MadeAt int64  // Unix seconds
 }
 
+// fastForward matches the log entry of a pull or merge that made no commit.
+var fastForward = regexp.MustCompile(`^(?:pull|merge)\b.*: Fast-forward$`)
+
 // History reads the log of a worktree. untouched says that nothing was committed in it: it has only shown commits that
 // exist elsewhere. Git deletes old entries of the log, by default after 90 days, and then the origin is another one.
 func History(ctx context.Context, r execx.Runner, path string) (origin Origin, untouched bool, err error) {
@@ -69,12 +73,15 @@ func History(ctx context.Context, r execx.Runner, path string) (origin Origin, u
 			return Origin{}, false, fmt.Errorf("read the log of %s: %w", path, err)
 		}
 		origin = Origin{Commit: commit, MadeAt: seconds}
-		if action != "" && !strings.HasPrefix(action, "checkout: ") && !strings.HasPrefix(action, "reset: ") && !strings.HasSuffix(action, ": Fast-forward") {
+		if action != "" && !strings.HasPrefix(action, "checkout: ") && !strings.HasPrefix(action, "reset: ") && !fastForward.MatchString(action) {
 			untouched = false
 		}
 	}
 	return origin, untouched && origin.Commit != "", nil
 }
+
+// noAttributes makes a merge ignore the .gitattributes of the repository: a merge driver there can drop changes.
+const noAttributes = "--attr-source=4b825dc642cb6eb9a060e54bf8d69288fbee4904" // the empty tree
 
 // InMain says whether the main branch has the changes of a commit. The commits themselves can be missing there, after a
 // squash merge: then a merge would change nothing.
@@ -88,11 +95,11 @@ func InMain(ctx context.Context, r execx.Runner, dir, commit string) (bool, erro
 		return err == nil, err
 	}
 	for _, main := range mains {
-		merged, _, code, err := r.Run(ctx, "", "git", "-C", dir, "merge-tree", "--write-tree", "--no-messages", main, commit)
+		merged, _, code, err := r.Run(ctx, "", "git", "-C", dir, noAttributes, "merge-tree", "--write-tree", "--no-messages", main, commit)
 		if err != nil {
 			return false, err
 		}
-		if code != 0 { // it has conflicts, or git is older than 2.38
+		if code != 0 { // it has conflicts, or git is older than 2.41
 			continue
 		}
 		tree, err := run(ctx, r, dir, "rev-parse", main+"^{tree}")
@@ -135,8 +142,9 @@ func RemoveWorktree(ctx context.Context, r execx.Runner, dir, path string) (refu
 }
 
 // DeleteBranch deletes the local branch of a removed worktree whose changes are in the main branch. It keeps the main
-// branch itself. It also keeps one that is on origin and got no commit in the worktree: that can be a shared one.
-func DeleteBranch(ctx context.Context, r execx.Runner, dir, name string, untouched bool) error {
+// branch itself, and one that has another last commit now. It also keeps one that is on origin and got no commit in the
+// worktree: that can be a shared one.
+func DeleteBranch(ctx context.Context, r execx.Runner, dir, name, commit string, untouched bool) error {
 	refs, err := run(ctx, r, dir, "for-each-ref", "--format=%(refname) %(symref)", local, remote)
 	if err != nil {
 		return err
@@ -147,6 +155,6 @@ func DeleteBranch(ctx context.Context, r execx.Runner, dir, name string, untouch
 	if untouched && slices.ContainsFunc(strings.Split(refs, "\n"), func(line string) bool { return strings.TrimSpace(line) == remote+name }) {
 		return nil
 	}
-	_, err = run(ctx, r, dir, "branch", "-D", "--", name)
+	_, err = run(ctx, r, dir, "update-ref", "-d", local+name, commit)
 	return err
 }

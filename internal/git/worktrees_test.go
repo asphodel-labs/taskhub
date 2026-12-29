@@ -45,6 +45,7 @@ func TestHistory(t *testing.T) {
 		"other commit": {"b HEAD@{9} checkout: moving from a to b\na HEAD@{5} reset: moving to HEAD\na HEAD@{5} \n", Origin{"a", 5}, true},
 		"pulled":       {"b HEAD@{9} pull --ff-only: Fast-forward\na HEAD@{5} \n", Origin{"a", 5}, true},
 		"committed":    {"c HEAD@{9} checkout: moving from b to c\nb HEAD@{8} commit: Fix it\na HEAD@{5} \n", Origin{"a", 5}, false},
+		"odd subject":  {"b HEAD@{8} commit: fix: Fast-forward\na HEAD@{5} \n", Origin{"a", 5}, false},
 		"rebased":      {"b HEAD@{9} rebase (finish): returning to refs/heads/x\na HEAD@{5} \n", Origin{"a", 5}, false},
 		"no log":       {"", Origin{}, false},
 	} {
@@ -80,9 +81,9 @@ func TestDeleteBranch(t *testing.T) {
 		untouched bool
 		deleted   bool
 	}{{"x", false, true}, {"x", true, true}, {"shared", false, true}, {"shared", true, false}, {"main", false, false}} {
-		g := &answers{out: map[string]string{"for-each-ref": refs, "branch -D": ""}}
-		err := DeleteBranch(t.Context(), g, "/p", tt.name, tt.untouched)
-		if got := slices.Contains(g.calls, "-C /p branch -D -- "+tt.name); err != nil || got != tt.deleted {
+		g := &answers{out: map[string]string{"for-each-ref": refs, "update-ref -d": ""}}
+		err := DeleteBranch(t.Context(), g, "/p", tt.name, "c", tt.untouched)
+		if got := slices.Contains(g.calls, "-C /p update-ref -d refs/heads/"+tt.name+" c"); err != nil || got != tt.deleted {
 			t.Errorf("%s, untouched %v: deleted = %v, %v", tt.name, tt.untouched, got, err)
 		}
 	}

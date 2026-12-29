@@ -35,7 +35,6 @@ func TestWorktrees(t *testing.T) {
 	const path = "/root/api/.wt/a"
 	first, second := newTask(t, s), newTask(t, s)
 	c, other := activeRun(t, s, first), activeRun(t, s, second)
-	mustExec(t, s, `UPDATE messages SET state = 'delivered' WHERE state = 'queued'`)
 	must(s.AddWorktree(ctx, c, path, git.Origin{Commit: "old", MadeAt: 1}))
 	must(s.AddWorktree(ctx, c, path, git.Origin{Commit: "a", MadeAt: 5}))
 	must(s.UseWorktrees(ctx, other, "ls .wt/a-2 /root/api/.wt/ab"))
@@ -72,6 +71,16 @@ func TestWorktrees(t *testing.T) {
 
 	must(s.UseWorktrees(ctx, other, "cd .wt/a && ls"))
 	unneeded() // the other task works in it
+	const outside = "/root/review"
+	must(s.AddWorktree(ctx, other, outside, git.Origin{Commit: "a", MadeAt: 5}))
+	third := activeRun(t, s, newTask(t, s))
+	must(s.UseWorktrees(ctx, third, "git -C ../review status"))
+	var claims int
+	must(s.db.QueryRowContext(ctx, `SELECT count(*) FROM worktrees WHERE path = ?`, outside).Scan(&claims))
+	if claims != 2 {
+		t.Errorf("tasks with the worktree outside = %d, want 2", claims)
+	}
+	must(s.ForgetWorktree(ctx, outside))
 	must(errors.Join(s.FinishOn(ctx, other, "r", ResultGood, &Branch{}), s.EndRun(ctx, other.RunID, "", LogRead{Path: "/log"})))
 	unneeded()
 	confirmTask(t, s, second)

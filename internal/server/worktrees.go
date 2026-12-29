@@ -81,6 +81,11 @@ func (s *Server) removeWorktree(ctx context.Context, w store.Worktree) error {
 	if changed {
 		return s.Store.KeepWorktree(ctx, w.Path, "it has changes that are not committed")
 	}
+	for _, one := range all { // git ignores its files, but would delete them
+		if inside, err := filepath.Rel(w.Path, one.Path); err == nil && inside != "." && filepath.IsLocal(inside) {
+			return s.Store.KeepWorktree(ctx, w.Path, "another worktree is inside it: "+inside)
+		}
+	}
 	// git took its time, and the user can have written to the task
 	if still, err := s.Store.IsUnneeded(ctx, w.Path); err != nil || !still {
 		return err
@@ -94,7 +99,7 @@ func (s *Server) removeWorktree(ctx context.Context, w store.Worktree) error {
 	}
 	err = s.Store.ForgetWorktree(ctx, w.Path)
 	if merged && now.Branch != "" {
-		err = errors.Join(err, git.DeleteBranch(ctx, s.Git, w.ProjectPath, now.Branch, untouched))
+		err = errors.Join(err, git.DeleteBranch(ctx, s.Git, w.ProjectPath, now.Branch, now.Commit, untouched))
 	}
 	return err
 }

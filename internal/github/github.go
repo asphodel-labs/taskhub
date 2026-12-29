@@ -31,7 +31,7 @@ var (
 )
 
 const query = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){` +
-	`title state headRefOid isDraft mergeable reviewDecision closedAt comments{totalCount} reviewThreads(first:100){nodes{isResolved}} ` +
+	`title state headRefOid baseRefName baseRepository{defaultBranchRef{name}} isDraft mergeable reviewDecision closedAt comments{totalCount} reviewThreads(first:100){nodes{isResolved}} ` +
 	`commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}}`
 
 // Creates says whether a shell command creates a pull request.
@@ -103,6 +103,8 @@ func (c Client) PullCommit(ctx context.Context, env map[string]string, address s
 					Title          string
 					State          string
 					HeadRefOid     string
+					BaseRefName    string
+					BaseRepository *struct{ DefaultBranchRef *struct{ Name string } }
 					IsDraft        bool
 					Mergeable      string
 					ReviewDecision string
@@ -126,7 +128,10 @@ func (c Client) PullCommit(ctx context.Context, env map[string]string, address s
 		return p, "", errors.New("GitHub did not return the pull request")
 	}
 	p = store.PullStatus{Title: pull.Title, State: pull.State, Draft: pull.IsDraft, Mergeable: pull.Mergeable, Review: pull.ReviewDecision,
-		Comments: pull.Comments.TotalCount, Commit: pull.HeadRefOid}
+		Comments: pull.Comments.TotalCount}
+	if base := pull.BaseRepository; base != nil && base.DefaultBranchRef != nil && base.DefaultBranchRef.Name == pull.BaseRefName {
+		p.Commit = pull.HeadRefOid
+	}
 	if pull.ClosedAt != nil {
 		p.ClosedAt = pull.ClosedAt.UnixMilli()
 	}

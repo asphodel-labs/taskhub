@@ -52,6 +52,7 @@ type input struct {
 	Background  []json.RawMessage `json:"background_tasks"` // nil if the event does not say
 	Crons       []json.RawMessage `json:"session_crons"`    // scheduled work, which ends with the session
 	Tool        string            `json:"tool_name"`
+	Duration    int64             `json:"duration_ms"` // of the tool call
 	ToolInput   json.RawMessage   `json:"tool_input"`
 	ToolResult  json.RawMessage   `json:"tool_response"` // of PostToolUse
 	Error       string            `json:"error"`         // of PostToolUseFailure

@@ -7,10 +7,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/asphodel-labs/taskhub/internal/git"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
+
+// hookDelay is how long after the tool call its hook can look at the worktrees.
+const hookDelay = 5 * time.Second
 
 var addsWorktree = regexp.MustCompile(`\bworktree\s+add\b`)
 
@@ -42,7 +46,8 @@ func (c call) saveWorktrees(ctx context.Context) error {
 		return err
 	}
 	// The command can build the path from variables, so only the name of the folder counts, for a worktree that is
-	// younger than the session. The agent can still name one that is missed.
+	// not older than the tool call. The agent can still name one that is missed.
+	since := time.Now().Add(-time.Duration(c.in.Duration)*time.Millisecond - hookDelay).Unix()
 	found := map[string][]string{}
 	for _, w := range all {
 		if name := filepath.Base(w.Path); store.Names(words, name) {
@@ -56,7 +61,7 @@ func (c call) saveWorktrees(ctx context.Context) error {
 		}
 		for _, path := range paths {
 			origin, _, err := git.History(ctx, c.Git, path)
-			if err == nil && origin.MadeAt >= run.StartedAt/1000 {
+			if err == nil && origin.MadeAt >= since {
 				err = c.store.AddWorktree(ctx, c.caller, path, origin)
 			}
 			errs = append(errs, err)

@@ -11,7 +11,7 @@ import (
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
-// worktreeGit has the linked worktrees /w/new and /x/twin, /y/twin, made a while from now, and /w/old.
+// worktreeGit has the linked worktrees /w/new and /x/twin, /y/twin, made now, and /w/old, made a minute ago.
 type worktreeGit struct{ calls int }
 
 func (g *worktreeGit) Run(_ context.Context, _, _ string, args ...string) (string, string, int, error) {
@@ -19,9 +19,9 @@ func (g *worktreeGit) Run(_ context.Context, _, _ string, args ...string) (strin
 	if slices.Contains(args, "worktree") {
 		return "worktree /p\nHEAD a\n\nworktree /w/new\nHEAD a\n\nworktree /x/twin\nHEAD a\n\nworktree /y/twin\nHEAD a\n\nworktree /w/old\nHEAD a\n\n", "", 0, nil
 	}
-	at := time.Now().Add(time.Minute)
+	at := time.Now()
 	if slices.Contains(args, "/w/old") {
-		at = at.Add(-time.Hour)
+		at = at.Add(-time.Minute)
 	}
 	return fmt.Sprintf("a HEAD@{%d} \n", at.Unix()), "", 0, nil
 }
@@ -34,6 +34,7 @@ func TestToolSavesWorktrees(t *testing.T) {
 	}{
 		"added":            {[]any{"tool_input", command("W=/w/new; git -C /p worktree add -q $W main && cd $W")}, []string{"/w/new"}},
 		"older":            {[]any{"tool_input", command("git worktree add /w/old")}, nil},
+		"long command":     {[]any{"duration_ms", 90_000, "tool_input", command("git worktree add /w/old && make test")}, []string{"/w/old"}},
 		"another name":     {[]any{"tool_input", command("git worktree add /w/new-2")}, nil},
 		"two of this name": {[]any{"tool_input", command("git worktree add $D/twin")}, nil},
 		"one with a path":  {[]any{"tool_input", command("git worktree add /y/twin")}, []string{"/y/twin"}},

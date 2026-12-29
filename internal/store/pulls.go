@@ -20,7 +20,7 @@ type PullStatus struct {
 	Unresolved int    // threads of review comments
 	Comments   int    // in the conversation
 	ClosedAt   int64  // when it was merged or closed, 0 if it is open
-	Commit     string // the last one
+	Commit     string // the last one, empty if it does not go into the default branch
 }
 
 // Pull is a pull request that the agent of a task has created.

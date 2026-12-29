@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/asphodel-labs/taskhub/internal/claudelog"
 	"github.com/asphodel-labs/taskhub/internal/images"
@@ -795,19 +796,25 @@ func TestPR(t *testing.T) {
 }
 
 // worktreeGit has one linked worktree.
-type worktreeGit struct{ path string }
+type worktreeGit struct {
+	path string
+	at   int64
+}
 
 func (g worktreeGit) Run(_ context.Context, _, _ string, args ...string) (string, string, int, error) {
 	if slices.Contains(args, "worktree") {
 		return "worktree /p\nHEAD a\n\nworktree " + g.path + "\nHEAD a\n\n", "", 0, nil
 	}
-	return "a HEAD@{5} \n", "", 0, nil
+	return fmt.Sprintf("a HEAD@{%d} \n", g.at), "", 0, nil
 }
 
 func TestWorktree(t *testing.T) {
 	s := newSession(t, false)
 	dir := t.TempDir()
-	s.env.Git = worktreeGit{dir}
+	at := time.Now().Unix()
+	s.env.Git = worktreeGit{dir, at - 60}
+	s.refused("older than your task", "worktree", dir)
+	s.env.Git = worktreeGit{dir, at}
 	s.refused("is not the folder of a worktree", "worktree", t.TempDir())
 	if out := s.ok("worktree", dir+"/"); !strings.Contains(out, "Saved") {
 		t.Errorf("answer = %q", out)
@@ -815,7 +822,7 @@ func TestWorktree(t *testing.T) {
 	s.ok("finish", "ok", "--good", "--no-branch")
 	err := errors.Join(s.store.Confirm(t.Context(), 1, s.task().FinishedAt), s.store.EndRun(t.Context(), s.env.RunID, "", store.LogRead{Path: "/log"}))
 	list, listErr := s.store.UnneededWorktrees(t.Context())
-	if err != nil || listErr != nil || len(list) != 1 || list[0].Path != dir || list[0].MadeAt != 5 {
+	if err != nil || listErr != nil || len(list) != 1 || list[0].Path != dir || list[0].MadeAt != at {
 		t.Errorf("worktrees = %+v, %v, %v", list, err, listErr)
 	}
 	newSession(t, true).refused("Only the agent of a task", "worktree", dir)

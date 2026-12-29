@@ -438,6 +438,9 @@ func (c Call) worktree(ctx context.Context) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if origin.MadeAt < task.CreatedAt/1000 {
+			return "", errors.New("this worktree is older than your task, so the hub leaves it alone and nothing was saved. You can still work in it")
+		}
 		return "Saved. The hub removes this worktree when the user has confirmed the result and its work is merged.", c.Store.AddWorktree(ctx, c.Caller, w.Path, origin)
 	}
 	return "", fmt.Errorf("%s is not the folder of a worktree of %s, so nothing was saved", c.Args.Texts[0], task.ProjectPath)

@@ -74,7 +74,7 @@ func (s *Store) UseWorktrees(ctx context.Context, c Caller, call string) error {
 				return fmt.Errorf("read worktrees: %w", err)
 			}
 			inside, err := filepath.Rel(project, u.path)
-			if Names(call, u.path) || err == nil && filepath.IsLocal(inside) && Names(call, inside) {
+			if Names(call, u.path) || err == nil && Names(call, inside) {
 				list = append(list, u)
 			}
 		}
@@ -103,7 +103,7 @@ func Names(text, path string) bool {
 const unneeded = `NOT EXISTS (SELECT 1 FROM worktrees AS u JOIN tasks AS t ON t.id = u.task_id WHERE u.path = worktrees.path AND (
 	t.state <> 'done' OR t.unread = 1
 	OR EXISTS (SELECT 1 FROM runs WHERE task_id = t.id AND state <> 'ended')
-	OR EXISTS (SELECT 1 FROM messages WHERE task_id = t.id AND recipient = 'task' AND state IN ('queued', 'sending', 'uncertain'))
+	OR EXISTS (SELECT 1 FROM messages WHERE task_id = t.id AND recipient = 'task' AND author <> 'system' AND state IN ('queued', 'sending', 'uncertain'))
 	OR EXISTS (SELECT 1 FROM pulls WHERE task_id = t.id AND state IN ('', 'OPEN'))))`
 
 // UnneededWorktrees returns the worktrees that no task needs any more. Whether they can be removed is for git to say.

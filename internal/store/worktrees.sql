@@ -7,5 +7,5 @@ CREATE TABLE worktrees (
     kept         TEXT    NOT NULL DEFAULT '',           -- why the hub did not remove it when the task was done
     PRIMARY KEY (path, task_id)
 ) STRICT;
--- the last commit of the pull request, to find out which work was merged
+-- the last commit of a pull request into the default branch, to find out which work was merged
 ALTER TABLE pulls ADD COLUMN last_commit TEXT NOT NULL DEFAULT '';

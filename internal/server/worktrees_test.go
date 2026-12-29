@@ -13,6 +13,7 @@ import (
 // worktreeGit is a repository with one worktree in the folder .wt/a of the project.
 type worktreeGit struct {
 	path, log    string
+	inner        bool   // another worktree is inside
 	missing      string // commits that the main branch lacks
 	includes     bool   // the merged pull request has the commit
 	changes      string
@@ -25,7 +26,11 @@ func (g *worktreeGit) Run(_ context.Context, _, _ string, args ...string) (strin
 	call := strings.Join(args, " ")
 	switch {
 	case strings.Contains(call, "worktree list"):
-		return "worktree /p\nHEAD m\nbranch refs/heads/main\n\nworktree " + g.path + "\nHEAD b\nbranch refs/heads/topic\n", "", 0, nil
+		list := "worktree /p\nHEAD m\nbranch refs/heads/main\n\nworktree " + g.path + "\nHEAD b\nbranch refs/heads/topic\n"
+		if g.inner {
+			list += "\nworktree " + g.path + "/.wt/c\nHEAD b\ndetached\n"
+		}
+		return list, "", 0, nil
 	case strings.Contains(call, "walk-reflogs"):
 		return g.log, "", 0, nil
 	case strings.Contains(call, "for-each-ref"):
@@ -42,7 +47,7 @@ func (g *worktreeGit) Run(_ context.Context, _, _ string, args ...string) (strin
 	case strings.Contains(call, "worktree remove") && !g.refuses:
 		g.gone = true
 		return "", "", 0, nil
-	case strings.Contains(call, "branch -D -- topic"):
+	case strings.Contains(call, "update-ref -d refs/heads/topic b"):
 		g.branch = true
 		return "", "", 0, nil
 	}
@@ -62,6 +67,7 @@ func TestRemoveWorktrees(t *testing.T) {
 		"not merged":          {worktreeGit{log: committed, missing: "2"}, false, false, "its work is not in the main branch"},
 		"changes":             {worktreeGit{log: committed, missing: "0", changes: "?? a\n"}, false, false, "it has changes that are not committed"},
 		"refused":             {worktreeGit{log: committed, missing: "0", refuses: true}, false, false, "git: no"},
+		"one inside":          {worktreeGit{log: committed, missing: "0", inner: true}, false, false, "another worktree is inside it: .wt/c"},
 		"another one there":   {worktreeGit{log: "a HEAD@{7} \n", missing: "0"}, false, false, ""},
 	} {
 		t.Run(name, func(t *testing.T) {

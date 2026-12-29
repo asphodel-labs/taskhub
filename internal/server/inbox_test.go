@@ -132,6 +132,11 @@ func (g *reviewGH) Run(ctx context.Context, stdin, name string, args ...string) 
 		return "secret", "", 0, nil
 	case execx.Env(ctx)[github.TokenEnv] != "secret":
 		return "", "no token", 1, nil
+	case args[0] == "pr" && g.refuse == "":
+		g.sent = append(g.sent, strings.Join(args, " "))
+		return "", "", 0, nil
+	case args[0] == "pr":
+		return "", g.refuse, 1, nil
 	case stdin == "":
 		return `{"data":{"repository":{"pullRequest":{"title":"Faster","state":"OPEN","headRefOid":"abc"}}}}`, "", 0, nil
 	case g.refuse != "":
@@ -175,6 +180,27 @@ func TestApproveAndBrowser(t *testing.T) {
 	h.server.GitHub.Runner = nil // as in the demo
 	h.post(http.StatusConflict, "/api/inbox/1/approve", `{"commit":"abc"}`)
 	h.post(http.StatusConflict, "/api/inbox/1/browser", "")
+}
+
+func TestDraft(t *testing.T) {
+	h, _ := newInboxHub(t)
+	gh := &reviewGH{}
+	h.server.GitHub = github.Client{Runner: gh, User: "Me"}
+	h.must(h.store.SaveInbox(t.Context(), []store.InboxItem{
+		{URL: "https://github.com/o/r/pull/7", Kind: store.InboxPull, Reason: store.InboxOpen, Author: "me", Draft: true, ProjectPath: "/p"}}, ""))
+	if got := h.state().Inbox.Items[0]; !got.Mine || !got.Draft || got.Reason != store.InboxOpen {
+		t.Errorf("item = %+v, want an own draft", got)
+	}
+	h.post(http.StatusBadRequest, "/api/inbox/1/draft", `{}`)
+	h.post(http.StatusNoContent, "/api/inbox/1/draft", `{"draft":false}`)
+	h.post(http.StatusNoContent, "/api/inbox/1/draft", `{"draft":true}`)
+	if want := []string{"pr ready https://github.com/o/r/pull/7", "pr ready https://github.com/o/r/pull/7 --undo"}; !slices.Equal(gh.sent, want) {
+		t.Errorf("sent = %q, want %q", gh.sent, want)
+	}
+	gh.refuse = "no permission"
+	if got := h.post(http.StatusBadGateway, "/api/inbox/1/draft", `{"draft":true}`); !strings.Contains(got.body, "no permission") {
+		t.Errorf("a refusal = %s", got.body)
+	}
 }
 
 func TestReviewSkill(t *testing.T) {

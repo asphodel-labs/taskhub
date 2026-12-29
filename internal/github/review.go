@@ -88,3 +88,13 @@ func (c Client) review(ctx context.Context, env map[string]string, address strin
 	}
 	return sent.URL, nil
 }
+
+// SetDraft makes a pull request a draft, or marks it as ready for review.
+func (c Client) SetDraft(ctx context.Context, env map[string]string, address string, draft bool) error {
+	args := []string{"pr", "ready", address}
+	if draft {
+		args = append(args, "--undo")
+	}
+	_, err := c.run(ctx, env, args...)
+	return err
+}

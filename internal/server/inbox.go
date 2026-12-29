@@ -30,6 +30,8 @@ type inboxItemJSON struct {
 	Title     string            `json:"title"`
 	Author    string            `json:"author"`
 	Bot       bool              `json:"bot"`
+	Mine      bool              `json:"mine"` // the author is the account of the hub
+	Draft     bool              `json:"draft"`
 	Labels    []labelJSON       `json:"labels"`
 	Project   string            `json:"project"`
 	UpdatedAt int64             `json:"updated_at"`
@@ -48,7 +50,8 @@ func (s *Server) inboxJSON(box store.Inbox) inboxJSON {
 		for _, name := range i.Labels {
 			labels = append(labels, labelJSON{Name: name, Color: box.Colors[strings.ToLower(name)]})
 		}
-		out.Items = append(out.Items, inboxItemJSON{ID: i.ID, URL: i.URL, Kind: i.Kind, Reason: i.Reason, Title: i.Title, Author: i.Author, Bot: i.Bot, Labels: labels,
+		out.Items = append(out.Items, inboxItemJSON{ID: i.ID, URL: i.URL, Kind: i.Kind, Reason: i.Reason, Title: i.Title, Author: i.Author, Bot: i.Bot, Draft: i.Draft, Labels: labels,
+			Mine:    i.Author != "" && strings.EqualFold(i.Author, s.GitHub.User),
 			Project: s.project(i.ProjectPath), UpdatedAt: i.UpdatedAt, Task: i.TaskID})
 	}
 	return out
@@ -83,10 +86,13 @@ func (s *Server) readInbox(ctx context.Context) ([]store.InboxItem, error) {
 	return s.GitHub.Inbox(ctx, env, repositories)
 }
 
+const reviewText = "Review the pull request %s. Tell me what you found, with the places in the code. " +
+	"Do not run tests or linters on this computer: take their results from the CI of the pull request."
+
 // inboxTexts are what the user asks for with a click, for each reason.
 var inboxTexts = map[store.InboxReason]string{
-	store.InboxReview: "Review the pull request %s. Tell me what you found, with the places in the code. " +
-		"Do not run tests or linters on this computer: take their results from the CI of the pull request.",
+	store.InboxReview:    reviewText,
+	store.InboxOpen:      reviewText,
 	store.InboxAssigned:  "Work on %s, which is assigned to me.",
 	store.InboxMentioned: "I am mentioned in %s. Find out what is wanted from me. If it needs an answer, show me a draft.",
 }
@@ -108,7 +114,7 @@ func (s *Server) inboxWords(i store.InboxItem) (title, text string) {
 		runes = append(runes[:maxInboxTitle-1], '…')
 	}
 	text = fmt.Sprintf(inboxTexts[i.Reason], i.URL) + inboxRules
-	if i.Reason == store.InboxReview && s.Hub.ReviewSkill != "" {
+	if (i.Reason == store.InboxReview || i.Reason == store.InboxOpen) && s.Hub.ReviewSkill != "" {
 		text = "/" + s.Hub.ReviewSkill + " " + i.URL + "\n\n" + strings.TrimSpace(inboxRules)
 	}
 	return string(runes), text
@@ -234,6 +240,32 @@ func (s *Server) approveInbox(r *http.Request) (any, error) {
 		return nil, err
 	}
 	if err := s.GitHub.Approve(ctx, env, item.URL, in.Commit); err != nil {
+		return nil, status(http.StatusBadGateway, err.Error())
+	}
+	return s.refreshGitHub(r)
+}
+
+// setDraft makes a pull request a draft, or marks it as ready for review.
+func (s *Server) setDraft(r *http.Request) (any, error) {
+	var in struct {
+		Draft *bool `json:"draft"`
+	}
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	if in.Draft == nil {
+		return nil, status(http.StatusBadRequest, "draft is missing")
+	}
+	item, err := s.pullItem(r)
+	if err != nil {
+		return nil, err
+	}
+	ctx := context.WithoutCancel(r.Context())
+	env, err := s.gitHubEnv(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.GitHub.SetDraft(ctx, env, item.URL, *in.Draft); err != nil {
 		return nil, status(http.StatusBadGateway, err.Error())
 	}
 	return s.refreshGitHub(r)

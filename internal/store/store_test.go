@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -91,7 +92,7 @@ func TestOpenCreates(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "hub.db")); err != nil {
 		t.Error(err)
 	}
-	for key, want := range map[string]string{metaHub: "work", metaVersion: "10", "autopilot": "0"} {
+	for key, want := range map[string]string{metaHub: "work", metaVersion: "11", "autopilot": "0"} {
 		if got, err := getMeta(t.Context(), s.db, key); err != nil || got != want {
 			t.Errorf("meta %s = %q, %v, want %q", key, got, err, want)
 		}
@@ -146,16 +147,18 @@ func TestOpenAtOnce(t *testing.T) {
 
 func TestUpgrade(t *testing.T) {
 	const dropLabels, dropBot = `ALTER TABLE inbox DROP COLUMN labels`, `ALTER TABLE inbox DROP COLUMN bot`
+	const dropDraft = `ALTER TABLE inbox DROP COLUMN draft`
 	for version, undo := range map[string][]string{
-		"1": {`DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`, `DROP TABLE note_saves`, `DROP TABLE documents`, `DROP TABLE pulls`},
-		"2": {`DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`, `DROP TABLE note_saves`, `DROP TABLE documents`},
-		"3": {`DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`, `DROP TABLE note_saves`},
-		"4": {`DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`},
-		"5": {`DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`},
-		"6": {`DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`},
-		"7": {`DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`},
-		"8": {`DROP TABLE label_colors`, `DROP TABLE branches`, dropLabels, dropBot},
-		"9": {`DROP TABLE label_colors`, dropLabels, dropBot},
+		"1":  {`DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`, `DROP TABLE note_saves`, `DROP TABLE documents`, `DROP TABLE pulls`},
+		"2":  {`DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`, `DROP TABLE note_saves`, `DROP TABLE documents`},
+		"3":  {`DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`, `DROP TABLE note_saves`},
+		"4":  {`DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`},
+		"5":  {`DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`},
+		"6":  {`DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`},
+		"7":  {`DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`},
+		"8":  {`DROP TABLE label_colors`, `DROP TABLE branches`, dropLabels, dropBot, dropDraft},
+		"9":  {`DROP TABLE label_colors`, dropLabels, dropBot, dropDraft},
+		"10": {dropDraft},
 	} {
 		t.Run("from version "+version, func(t *testing.T) {
 			dir := t.TempDir()
@@ -180,7 +183,7 @@ func TestUpgrade(t *testing.T) {
 			}
 			wg.Wait()
 			s = open(t, dir)
-			if got, err := getMeta(t.Context(), s.db, metaVersion); err != nil || got != "10" {
+			if got, err := getMeta(t.Context(), s.db, metaVersion); err != nil || got != "11" {
 				t.Errorf("version = %q, %v", got, err)
 			}
 			if got := task(t, s, 1); got.Title != "t" {
@@ -227,7 +230,7 @@ func TestOpenRefuses(t *testing.T) {
 	if _, err := Open(t.Context(), dir, "personal"); !errors.Is(err, ErrMismatch) {
 		t.Errorf("open as another hub: %v, want ErrMismatch", err)
 	}
-	mustExec(t, s, `UPDATE meta SET value = '11' WHERE key = 'schema_version'`)
+	mustExec(t, s, `UPDATE meta SET value = '12' WHERE key = 'schema_version'`)
 	if _, err := Open(t.Context(), dir, "work"); err == nil || !strings.Contains(err.Error(), "newer") {
 		t.Errorf("open a newer version: %v, want an error", err)
 	}
@@ -614,5 +617,35 @@ func TestOpenStopsWithContext(t *testing.T) {
 	cancel()
 	if _, err := Open(ctx, t.TempDir(), "work"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, want context.Canceled", err)
+	}
+}
+
+// The table of the inbox is made again in version 11. Its items stay, and no number is used twice.
+func TestUpgradeKeepsInbox(t *testing.T) {
+	dir := t.TempDir()
+	s := openBound(t, dir)
+	seed(t, s)
+	for _, query := range []string{
+		`INSERT INTO inbox (id, url, kind, reason, title, author, project_path, updated_at, hidden, task_id, labels, bot) VALUES (3, 'u', 'pull', 'review', 't', 'a', '/p', 5, 1, 1, '["bug"]', 1), (8, 'gone', 'pull', 'review', 't', 'a', '/p', 5, 0, NULL, '[]', 0)`,
+		`DELETE FROM inbox WHERE id = 8`, `ALTER TABLE inbox DROP COLUMN draft`, `UPDATE meta SET value = '10' WHERE key = 'schema_version'`,
+	} {
+		mustExec(t, s, query)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = open(t, dir)
+	got, err := s.InboxItem(t.Context(), 3)
+	want := InboxItem{ID: 3, URL: "u", Kind: InboxPull, Reason: InboxReview, Title: "t", Author: "a", Bot: true, Labels: []string{"bug"}, ProjectPath: "/p", UpdatedAt: 5, TaskID: 1}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("item = %+v, %v, want %+v", got, err, want)
+	}
+	before := revision(t, s)
+	mustExec(t, s, `INSERT INTO inbox (url, kind, reason, title, author, project_path, updated_at) VALUES ('new', 'pull', 'open', 't', 'a', '/p', 1)`)
+	if got := revision(t, s); got != before+1 {
+		t.Errorf("revision %d -> %d, want one more", before, got)
+	}
+	if _, err := s.InboxItem(t.Context(), 9); err != nil {
+		t.Errorf("the new item does not have the next number: %v", err)
 	}
 }

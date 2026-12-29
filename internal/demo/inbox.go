@@ -7,13 +7,20 @@ import (
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
-// inbox adds what waits for the user on GitHub.
+// User is the GitHub account of the demo.
+const User = "sam"
+
+// inbox adds what waits for the user on GitHub, and other pull requests.
 func (f *filler) inbox() error {
 	item := func(ago time.Duration, project, address string, kind store.InboxKind, reason store.InboxReason, author, title string, labels ...string) store.InboxItem {
 		return store.InboxItem{URL: "https://github.com/example/" + address, Kind: kind, Reason: reason, Title: title, Author: author, Bot: author == "renovate", Labels: labels,
 			ProjectPath: filepath.Join(f.root, project), UpdatedAt: time.Now().Add(-ago).UnixMilli()}
 	}
+	draft := item(50*time.Minute, "web/shop", "shop/pull/223", store.InboxPull, store.InboxOpen, User, "Remember the last delivery address", "feature")
+	draft.Draft = true
 	return f.store.SaveInbox(f.ctx, []store.InboxItem{
+		draft,
+		item(2*time.Hour, "web/docs", "docs/pull/44", store.InboxPull, store.InboxOpen, "jonas", "Fix two broken links in the guide", "documentation"),
 		item(20*time.Minute, "web/shop", "shop/pull/221", store.InboxPull, store.InboxReview, "mira", "Show the delivery date in the cart", "feature", "checkout"),
 		item(3*time.Hour, "web/shop", "shop/issues/198", store.InboxIssue, store.InboxAssigned, "jonas", "The search forgets the filter after going back", "bug", "search"),
 		item(5*time.Hour, "web/shop", "shop/pull/219", store.InboxPull, store.InboxReview, "renovate", "Update the payment library to version 4", "dependencies", "checkout"),

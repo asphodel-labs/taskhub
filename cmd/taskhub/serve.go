@@ -193,7 +193,7 @@ func serveDemo(ctx context.Context, stdout io.Writer, listen func(port int) (net
 	}
 	defer func() { _ = listener.Close() }() // Run has closed it, except after an early error
 	srv, err := server.New(server.Options{Hub: hub, Store: db, DataDir: dir, Window: agterm.NewWindow(noAgterm{}, "demo"),
-		Wake: func() {}, Report: report, Skills: demo.Skills}, listener)
+		Wake: func() {}, Report: report, Skills: demo.Skills, GitHub: github.Client{User: demo.User}}, listener)
 	if err != nil {
 		return err
 	}

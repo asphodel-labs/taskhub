@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,17 +20,30 @@ const inboxQuery = `query($review:String!,$assigned:String!,$mentioned:String!,$
 	`assigned:search(type:ISSUE,first:100,query:$assigned){nodes{...item}} ` +
 	`mentioned:search(type:ISSUE,first:100,query:$mentioned){nodes{...item}} ` +
 	`discussions:search(type:DISCUSSION,first:100,query:$discussions){nodes{...item}}} ` +
-	`fragment item on SearchResultItem{__typename ` +
-	`... on PullRequest{url title updatedAt author{__typename login} labels(first:20){nodes{name}} repository{nameWithOwner}} ` +
+	inboxItem
+
+const inboxItem = `fragment item on SearchResultItem{__typename ` +
+	`... on PullRequest{isDraft url title updatedAt author{__typename login} labels(first:20){nodes{name}} repository{nameWithOwner}} ` +
 	`... on Issue{url title updatedAt author{__typename login} labels(first:20){nodes{name}} repository{nameWithOwner}} ` +
 	`... on Discussion{url title updatedAt author{__typename login} labels(first:20){nodes{name}} repository{nameWithOwner}}}`
 
+// openQuery finds all open pull requests of the repositories, page by page.
+const openQuery = `query($open:String!,$after:String){open:search(type:ISSUE,first:100,after:$after,query:$open){` +
+	`pageInfo{hasNextPage endCursor} nodes{...item}}} ` + inboxItem
+
+const openPages = 5 // of 100 pull requests
+
 type found struct {
+	PageInfo struct {
+		HasNextPage bool
+		EndCursor   string
+	}
 	Nodes []struct {
 		Typename  string `json:"__typename"`
 		URL       string
 		Title     string
 		UpdatedAt time.Time
+		IsDraft   bool
 		Author    *struct { // null if the account was deleted
 			Typename string `json:"__typename"`
 			Login    string
@@ -40,7 +55,8 @@ type found struct {
 
 var kinds = map[string]store.InboxKind{"PullRequest": store.InboxPull, "Issue": store.InboxIssue, "Discussion": store.InboxDiscussion}
 
-// Inbox returns the open items in the given repositories that wait for the user of the account. repositories comes from
+// Inbox returns the open items in the given repositories that wait for the user of the account, and the other open pull
+// requests there. repositories comes from
 // Repositories, env from Environ.
 func (c Client) Inbox(ctx context.Context, env, repositories map[string]string) ([]store.InboxItem, error) {
 	var who struct {
@@ -65,20 +81,24 @@ func (c Client) Inbox(ctx context.Context, env, repositories map[string]string) 
 	if err != nil {
 		return nil, err
 	}
+	others, err := c.openPulls(ctx, env, open, repositories)
+	if err != nil {
+		return nil, err
+	}
 	var items []store.InboxItem
 	seen := map[string]bool{}
 	for _, search := range []struct {
 		reason store.InboxReason
 		found  found
 	}{{store.InboxReview, answer.Data.Review}, {store.InboxAssigned, answer.Data.Assigned},
-		{store.InboxMentioned, answer.Data.Mentioned}, {store.InboxMentioned, answer.Data.Discussions}} {
+		{store.InboxMentioned, answer.Data.Mentioned}, {store.InboxMentioned, answer.Data.Discussions}, {store.InboxOpen, others}} {
 		for _, n := range search.found.Nodes {
 			project := repositories[strings.ToLower(n.Repository.NameWithOwner)]
 			if project == "" || seen[n.URL] {
 				continue
 			}
 			seen[n.URL] = true
-			item := store.InboxItem{URL: n.URL, Kind: kinds[n.Typename], Reason: search.reason, Title: n.Title, ProjectPath: project, UpdatedAt: n.UpdatedAt.UnixMilli()}
+			item := store.InboxItem{URL: n.URL, Kind: kinds[n.Typename], Reason: search.reason, Title: n.Title, ProjectPath: project, UpdatedAt: n.UpdatedAt.UnixMilli(), Draft: n.IsDraft}
 			if n.Author != nil {
 				item.Author, item.Bot = n.Author.Login, n.Author.Typename == "Bot"
 			}
@@ -89,6 +109,29 @@ func (c Client) Inbox(ctx context.Context, env, repositories map[string]string) 
 		}
 	}
 	return items, nil
+}
+
+// openPulls returns the open pull requests of the repositories, the last changed ones first. GitHub leaves out a repository
+// that the account cannot see.
+func (c Client) openPulls(ctx context.Context, env map[string]string, open string, repositories map[string]string) (all found, err error) {
+	search := open + "is:pr"
+	for _, name := range slices.Sorted(maps.Keys(repositories)) {
+		search += " repo:" + name
+	}
+	fields := []string{"query=" + openQuery, "open=" + search}
+	for range openPages {
+		var answer struct{ Data struct{ Open found } }
+		if err := c.graphql(ctx, env, &answer, fields...); err != nil {
+			return all, err
+		}
+		page := answer.Data.Open
+		all.Nodes = append(all.Nodes, page.Nodes...)
+		if !page.PageInfo.HasNextPage {
+			break
+		}
+		fields = []string{fields[0], fields[1], "after=" + page.PageInfo.EndCursor}
+	}
+	return all, nil
 }
 
 // graphql sends a query with its variables, each as name=value, and reads the answer into v.

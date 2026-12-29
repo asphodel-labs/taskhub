@@ -27,9 +27,10 @@ const (
 	InboxReview    InboxReason = "review"
 	InboxAssigned  InboxReason = "assigned"
 	InboxMentioned InboxReason = "mentioned"
+	InboxOpen      InboxReason = "open" // a pull request that does not wait for the user
 )
 
-// InboxItem is a pull request, an issue or a discussion on GitHub that waits for the user.
+// InboxItem is a pull request, an issue or a discussion on GitHub that waits for the user, or another open pull request.
 type InboxItem struct {
 	ID          int64 // in the hub
 	URL         string
@@ -38,6 +39,7 @@ type InboxItem struct {
 	Title       string // others wrote it
 	Author      string // empty if the account was deleted
 	Bot         bool   // the author
+	Draft       bool
 	Labels      []string
 	ProjectPath string
 	UpdatedAt   int64
@@ -76,11 +78,11 @@ func (s *Store) SaveInbox(ctx context.Context, items []InboxItem, failure string
 			if err != nil {
 				return fmt.Errorf("write the labels: %w", err)
 			}
-			if _, err := change(ctx, tx, "save item", `INSERT INTO inbox (url, kind, reason, title, author, project_path, updated_at, bot, labels) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+			if _, err := change(ctx, tx, "save item", `INSERT INTO inbox (url, kind, reason, title, author, project_path, updated_at, bot, labels, draft) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT (url) DO UPDATE SET reason = excluded.reason, title = excluded.title, author = excluded.author, project_path = excluded.project_path,
-				bot = excluded.bot, labels = excluded.labels,
+				bot = excluded.bot, labels = excluded.labels, draft = excluded.draft,
 				hidden = hidden AND updated_at = excluded.updated_at, updated_at = excluded.updated_at`,
-				i.URL, i.Kind, i.Reason, i.Title, i.Author, i.ProjectPath, i.UpdatedAt, i.Bot, string(labels)); err != nil {
+				i.URL, i.Kind, i.Reason, i.Title, i.Author, i.ProjectPath, i.UpdatedAt, i.Bot, string(labels), i.Draft); err != nil {
 				return err
 			}
 		}
@@ -168,7 +170,7 @@ func inboxOf(ctx context.Context, tx *sql.Tx) (box Inbox, err error) {
 }
 
 func readInbox(ctx context.Context, tx *sql.Tx, where string, args ...any) (items []InboxItem, err error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id, url, kind, reason, title, author, project_path, updated_at, coalesce(task_id, 0), bot, labels
+	rows, err := tx.QueryContext(ctx, `SELECT id, url, kind, reason, title, author, project_path, updated_at, coalesce(task_id, 0), bot, labels, draft
 		FROM inbox WHERE `+where+` ORDER BY updated_at DESC, id`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("read the inbox: %w", err)
@@ -177,7 +179,7 @@ func readInbox(ctx context.Context, tx *sql.Tx, where string, args ...any) (item
 	for rows.Next() {
 		var i InboxItem
 		var labels string
-		if err := rows.Scan(&i.ID, &i.URL, &i.Kind, &i.Reason, &i.Title, &i.Author, &i.ProjectPath, &i.UpdatedAt, &i.TaskID, &i.Bot, &labels); err != nil {
+		if err := rows.Scan(&i.ID, &i.URL, &i.Kind, &i.Reason, &i.Title, &i.Author, &i.ProjectPath, &i.UpdatedAt, &i.TaskID, &i.Bot, &labels, &i.Draft); err != nil {
 			return nil, fmt.Errorf("read the inbox: %w", err)
 		}
 		if err := json.Unmarshal([]byte(labels), &i.Labels); err != nil {

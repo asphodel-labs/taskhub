@@ -16,7 +16,8 @@ let skew = 0; // the server's clock minus the one of this computer
 let etag = '';
 let tab = 'tasks';
 let filter = '';
-const inboxFilter = { by: '', author: '', label: '' };
+const inboxFilter = { by: '', author: '', label: '', ready: false };
+let others = false; // the inbox shows the pull requests that do not wait for the user
 let older = false; // Done shows also what was finished more than a day ago
 let taskID = 0; // of the open task, 0 if there is none
 let lastDay = null; // the last answer of /api/quiet: {..., etag}, only while nothing is open
@@ -221,20 +222,26 @@ function drawPulls(time) {
 
 /** Makes the filters of the inbox. A chosen one stays, so that the user can take it back. */
 function inboxFilters(items) {
+  const which = (key, label, on) => h('button', { type: 'button', class: 'filter', 'data-key': key, 'data-do': 'inbox-which', 'aria-pressed': String(others === on) },
+    label, ' ', h('span', { class: 'count' }, String(state.inbox.items.filter((item) => logic.waitsForUser(item) !== on).length)));
+  const lists = [which('waiting', 'For you', false), which('others', 'Other PRs', true)];
   if (items.length === 0 && !Object.values(inboxFilter).some(Boolean)) {
-    return [];
+    return lists;
   }
   const { authors, labels } = logic.inboxChoices(items, inboxFilter);
   const by = (key, label) => h('button', { type: 'button', class: 'filter', 'data-key': key, 'data-do': 'inbox-by', 'aria-pressed': String(inboxFilter.by === key) },
     label, ' ', h('span', { class: 'count' }, String(items.filter((item) => logic.keepsInbox(item, { by: key })).length)));
   const choice = (name, title, all, names) => (names.length === 0 ? null : h('select', { class: `filter${inboxFilter[name] ? ' chosen' : ''}`, name, 'data-key': name, 'aria-label': title },
     h('option', { value: '' }, all), ...names.map((value) => h('option', { value }, value))));
-  return [by('people', 'People'), by('bots', 'Bots'), choice('author', 'Author', 'All authors', authors), choice('label', 'Label', 'All labels', labels)];
+  const drafts = items.filter((item) => item.draft).length;
+  return [...lists, by('people', 'People'), by('bots', 'Bots'), drafts > 0 || inboxFilter.ready
+    ? h('button', { type: 'button', class: 'filter', 'data-key': 'ready', 'data-do': 'inbox-ready', 'aria-pressed': String(inboxFilter.ready) }, 'Hide drafts ', h('span', { class: 'count' }, String(drafts))) : null, choice('author', 'Author', 'All authors', authors), choice('label', 'Label', 'All labels', labels)];
 }
 
-/** Draws what waits for the user on GitHub on the left. */
+/** Draws what waits for the user on GitHub on the left, or the other pull requests. */
 function drawInbox(time) {
-  const { items, error, checked_at: checked } = state.inbox;
+  const { error, checked_at: checked } = state.inbox;
+  const items = state.inbox.items.filter((item) => logic.waitsForUser(item) !== others);
   const search = $('search').value;
   const found = logic.inboxGroups(items.filter((item) => logic.keepsInbox(item, inboxFilter) && logic.matchesInbox(item, search)));
   patchChildren($('filters'), [refreshButton(), ...inboxFilters(items), checked ? h('span', { class: 'time', 'data-key': 'checked' }, `checked ${logic.duration(time - checked)} ago`) : null].filter(Boolean));
@@ -247,7 +254,7 @@ function drawInbox(time) {
     parts.unshift(h('p', { class: 'empty', 'data-key': 'error' }, `GitHub could not be read: ${error}`));
   }
   if (found.length === 0 && (!error || items.length > 0)) {
-    parts.push(h('p', { class: 'empty', 'data-key': 'empty' }, items.length > 0 ? search.trim() ? `Nothing here matches “${search.trim()}”.` : 'Nothing here matches the filters.' : checked ? 'Nothing waits for you in the GitHub repositories of this hub’s projects.' : 'GitHub was not asked yet.'));
+    parts.push(h('p', { class: 'empty', 'data-key': 'empty' }, items.length > 0 ? search.trim() ? `Nothing here matches “${search.trim()}”.` : 'Nothing here matches the filters.' : checked ? others ? 'No other pull request is open in the GitHub repositories of this hub’s projects.' : 'Nothing waits for you in the GitHub repositories of this hub’s projects.' : 'GitHub was not asked yet.'));
   }
   drawInto($('tasks'), parts);
 }
@@ -448,6 +455,23 @@ const actions = {
   'inbox-by': ({ key }) => {
     inboxFilter.by = inboxFilter.by === key ? '' : key;
     drawTasks();
+  },
+  'inbox-which': ({ key }) => {
+    others = key === 'others';
+    drawTasks();
+  },
+  'inbox-ready': () => {
+    inboxFilter.ready = !inboxFilter.ready;
+    drawTasks();
+  },
+  'inbox-draft': async ({ id, draft }) => {
+    const item = state.inbox.items.find((one) => one.id === Number(id));
+    const name = logic.pullName(item.url);
+    const [what, done] = draft === 'true' ? ['Make draft', 'a draft'] : ['Mark ready', 'ready for review'];
+    if (item.mine || await confirm(`${what}: ${name}?`, `This pull request is from ${item.author || 'somebody else'}. GitHub shows the change to everyone who can see it.`, what, 'Cancel')) {
+      await post(`/api/inbox/${id}/draft`, { draft: draft === 'true' });
+      say(`${name} is ${done}.`);
+    }
   },
   'inbox-hide': ({ id }) => post(`/api/inbox/${id}/hide`),
   'inbox-browser': ({ id }) => post(`/api/inbox/${id}/browser`),

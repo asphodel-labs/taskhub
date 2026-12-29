@@ -187,6 +187,7 @@ func (s *Server) handler() http.Handler {
 		"/api/inbox/{id}/revdiff":    s.openRevdiff,
 		"/api/inbox/{id}/browser":    s.openBrowser,
 		"/api/inbox/{id}/approve":    s.approveInbox,
+		"/api/inbox/{id}/draft":      s.setDraft,
 		"/api/tasks/{id}/stop":       s.stop,
 		"/api/tasks/{id}/restart":    s.restart,
 		"/api/tasks/{id}/close":      s.close,

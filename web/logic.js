@@ -841,26 +841,29 @@ export function matchesPull(pull, search) {
 /** Sorts pull requests: the open ones first, then the newest. */
 export const pullOrder = (pulls) => [...pulls].sort((a, b) => isOpenPull(b) - isOpenPull(a) || b.id - a.id);
 
-const reasons = { review: 'Review requested', assigned: 'Assigned to you', mentioned: 'Mentions you' };
+const reasons = { review: 'Review requested', assigned: 'Assigned to you', mentioned: 'Mentions you', open: 'Open' };
 const kinds = { pull: 'Pull request', issue: 'Issue', discussion: 'Discussion' };
 
 /** Says what an item of the inbox is, why it waits for the user, and what the button for a new task is called. */
-export const inboxLabels = ({ kind, reason }) => ({ kind: kinds[kind], reason: reasons[reason], start: reason === 'review' ? 'Start review' : 'Start task' });
+export const inboxLabels = ({ kind, reason, mine }) => ({ kind: kinds[kind], reason: reason === 'open' && mine ? 'Yours' : reasons[reason], start: ['review', 'open'].includes(reason) ? 'Start review' : 'Start task' });
 
-/** Returns the number of items for which the user has not started a task. */
-export const inboxCount = ({ items }) => items.filter(({ task }) => task === 0).length;
+/** Says whether an item waits for the user. The others are open pull requests to look through. */
+export const waitsForUser = ({ reason }) => reason !== 'open';
+
+/** Returns the number of items that wait for the user, and for which there is no task. */
+export const inboxCount = ({ items }) => items.filter((item) => waitsForUser(item) && item.task === 0).length;
 
 /** Says whether an item of the inbox has all words of the search. #12 is the number of its task. */
 export function matchesInbox(item, search) {
   const { kind, reason } = inboxLabels(item);
-  const all = [item.title, item.author, item.project, item.url, pullName(item.url), kind, reason, ...item.labels.map(({ name }) => name)].join('\n').toLowerCase();
+  const all = [item.title, item.author, item.project, item.url, pullName(item.url), kind, reason, item.draft ? 'Draft' : '', ...item.labels.map(({ name }) => name)].join('\n').toLowerCase();
   return search.toLowerCase().split(/\s+/).filter(Boolean).every((word) => (/^#\d+$/.test(word) ? word === `#${item.task}` : all.includes(word)));
 }
 
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
 /** Says whether the filters keep an item of the inbox. by is 'people', 'bots' or empty; an empty author or label means all. */
-export const keepsInbox = (item, { by, author, label }) => (!by || item.bot === (by === 'bots'))
+export const keepsInbox = (item, { by, author, label, ready }) => (!ready || !item.draft) && (!by || item.bot === (by === 'bots'))
   && (!author || same(item.author, author)) && (!label || item.labels.some(({ name }) => same(name, label)));
 
 /** Returns the authors and the labels to choose from, each once and by name. One that is chosen stays, also without an item. */

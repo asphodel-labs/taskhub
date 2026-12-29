@@ -54,27 +54,49 @@ func TestInbox(t *testing.T) {
 	node := func(kind, url, repository string) string {
 		return `{"__typename":"` + kind + `","url":"` + url + `","title":"T","updatedAt":"2030-01-02T03:04:05Z","author":{"__typename":"User","login":"mira"},"repository":{"nameWithOwner":"` + repository + `"}}`
 	}
-	// the same answer serves both requests
+	// the same answer serves all requests
 	g := &gh{answer: `{"data":{"viewer":{"login":"me"},"review":{"nodes":[` + strings.Replace(node("PullRequest", "u1", "O/R"), `"User","login":"mira"}`, `"Bot","login":"renovate"},"labels":{"nodes":[{"name":"Bug"},{"name":"ui"}]}`, 1) + `]},
 		"assigned":{"nodes":[` + node("PullRequest", "u1", "O/R") + `,` + node("Issue", "u2", "o/r") + `,` + node("Issue", "u3", "o/other") + `]},
 		"mentioned":{"nodes":[` + node("Issue", "u2", "o/r") + `]},
-		"discussions":{"nodes":[` + strings.Replace(node("Discussion", "u4", "o/r"), `{"__typename":"User","login":"mira"}`, "null", 1) + `]}}}`}
+		"discussions":{"nodes":[` + strings.Replace(node("Discussion", "u4", "o/r"), `{"__typename":"User","login":"mira"}`, "null", 1) + `]},
+		"open":{"pageInfo":{"hasNextPage":false},"nodes":[` + node("PullRequest", "u1", "O/R") + `,` + strings.Replace(node("PullRequest", "u5", "o/r"), `{`, `{"isDraft":true,`, 1) + `]}}}`}
 	at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC).UnixMilli()
 	got, err := Client{Runner: g}.Inbox(t.Context(), map[string]string{TokenEnv: "secret"}, map[string]string{"o/r": "/p"})
 	want := []store.InboxItem{
 		{URL: "u1", Kind: store.InboxPull, Reason: store.InboxReview, Title: "T", Author: "renovate", Bot: true, Labels: []string{"Bug", "ui"}, ProjectPath: "/p", UpdatedAt: at},
 		{URL: "u2", Kind: store.InboxIssue, Reason: store.InboxAssigned, Title: "T", Author: "mira", ProjectPath: "/p", UpdatedAt: at},
 		{URL: "u4", Kind: store.InboxDiscussion, Reason: store.InboxMentioned, Title: "T", ProjectPath: "/p", UpdatedAt: at},
+		{URL: "u5", Kind: store.InboxPull, Reason: store.InboxOpen, Title: "T", Author: "mira", Draft: true, ProjectPath: "/p", UpdatedAt: at},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("inbox = %+v, %v\nwant %+v", got, err, want)
 	}
-	if len(g.calls) != 2 || strings.Contains(g.calls[1], ":@me") || !strings.Contains(g.calls[1], "review-requested:me") || g.env[1][TokenEnv] != "secret" {
+	if len(g.calls) != 3 || !strings.HasSuffix(g.calls[2], "is:pr repo:o/r") || strings.Contains(g.calls[1], ":@me") || !strings.Contains(g.calls[1], "review-requested:me") || g.env[1][TokenEnv] != "secret" {
 		t.Errorf("calls = %q in %v", g.calls, g.env)
 	}
 	for want, g := range map[string]*gh{"rate limit": {code: 1, stderr: "gh: rate limit"}, "name of the account": {answer: `{}`}, "read the answer": {answer: "<html>"}} {
 		if _, err := (Client{Runner: g}).Inbox(t.Context(), nil, nil); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("error = %v, want %q", err, want)
 		}
+	}
+}
+
+// pages has two pages of pull requests.
+type pages struct{ calls []string }
+
+func (p *pages) Run(_ context.Context, _, _ string, args ...string) (string, string, int, error) {
+	p.calls = append(p.calls, strings.Join(args, " "))
+	more := `"hasNextPage":true,"endCursor":"C1"`
+	if len(p.calls) == 2 {
+		more = `"hasNextPage":false`
+	}
+	return `{"data":{"open":{"pageInfo":{` + more + `},"nodes":[{"url":"u"}]}}}`, "", 0, nil
+}
+
+func TestOpenPulls(t *testing.T) {
+	p := &pages{}
+	got, err := Client{Runner: p}.openPulls(t.Context(), nil, "is:open ", map[string]string{"o/b": "/b", "o/a": "/a"})
+	if err != nil || len(got.Nodes) != 2 || len(p.calls) != 2 || strings.Contains(p.calls[0], "after=") || !strings.HasSuffix(p.calls[1], "-f open=is:open is:pr repo:o/a repo:o/b -f after=C1") {
+		t.Errorf("found %d, %v with %q", len(got.Nodes), err, p.calls)
 	}
 }

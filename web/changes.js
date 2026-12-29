@@ -537,8 +537,8 @@ export function changesView(on, folds) {
   function decide(node, again) {
     const { attempt } = node.closest('[data-attempt]').dataset;
     const opened = view;
-    setBusy(true); // so that nobody reads the pull request at the same time
     work(attempt, async () => {
+      setBusy(true); // so that nobody reads the pull request at the same time
       try {
         await on.call('POST', `${view.path}/changes/decide`, { attempt, again }, sendLimit);
       } catch (error) {

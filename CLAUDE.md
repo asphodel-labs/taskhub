@@ -1,7 +1,7 @@
 # taskhub
 
 taskhub runs task hubs for coding agents inside the agterm terminal. The module path is `github.com/asphodel-labs/taskhub`.
-See `docs/plans/` for the design.
+See `README.md` for its use, `docs/plans/` for the design, `docs/checks.md` for what was observed with the real agterm and Claude Code, and `docs/backlog/` for what is not built yet.
 
 ## Commands
 
@@ -14,22 +14,27 @@ See `docs/plans/` for the design.
 
 ## Package layout
 
-- `cmd/taskhub/`: parse `--hub`, choose the subcommand. `up.go` has `up`, `down` and `status`. Its tests start real servers: the test program runs `serve` with a fake agterm, whose state is one file.
+- `cmd/taskhub/`: parse `--hub`, choose the subcommand. `up.go` has `up`, `down` and `status`, `serve.go` the server and the demo. The tests of `up` start real servers: the test program runs `serve` with a fake agterm, whose state is one file.
 - `internal/config`: load and check `config.toml`, find the projects of a hub.
 - `internal/store`: the SQLite database of one hub: schema, revision, tasks, runs, messages, deliveries. A change that must be all-or-nothing is one exported method with one write transaction.
 - `internal/claudelog`: read the log that Claude Code writes for a conversation.
-- `internal/engine`: the pass every 1.5 s: open sessions, read logs, paste the user's texts, end runs. Only the process that holds `engine.Lock` may use it.
+- `internal/engine`: the pass every 1.5 s: open sessions, read logs, paste the user's texts, end runs. Only the process that holds `engine.Lock` may use it. `binding.go` keeps which window and root each hub uses, so that no other hub takes them.
 - `internal/demo`: the sample data of `serve --demo`. It goes through the store like real work, and is then moved into the past.
-- `web`: the page, plain HTML, CSS and JavaScript without a build step. `logic.js` has no DOM access and is tested with node; `app.js` draws and sends.
+- `internal/server`: the HTTP API and the page of one hub, on 127.0.0.1. Agent text becomes HTML here.
+- `internal/images`: save the images of a hub.
+- `internal/e2e`: tests that run two hubs with the real `taskhub` program, a fake agterm and a fake Claude.
+- `web`: the page, plain HTML, CSS and JavaScript without a build step. `logic.js` has no DOM access and is tested with node; `dom.js` makes and changes elements, `view.js` builds the parts of the page, `app.js` holds the state and sends. A new file goes into `embed.go`.
 - `internal/execx`: the `Runner` interface for external commands.
 - `internal/agterm`: one agterm window through `agtermctl`: tree, sessions, paste, screen, the rules for an empty input line.
 - `internal/launch`: replace the process in a pane with Claude: flags, settings file, environment, first prompt. Tests replace `Launcher.Exec`.
+- `internal/report`: the commands of a task's agent.
+- `internal/route`: the commands of the router. `eval` checks its decisions with the real model.
 - `internal/hook`: the hooks of a hub session. A failure goes to `hook.log` and exits 0; only `hook wait` exits 2, which wakes Claude.
-- `internal/prompts`: the texts for the agents: `agent.md`, the facts that go with a prompt, and the texts of hooks.
+- `internal/prompts`: the texts for the agents: `agent.md`, `router.md`, the facts that go with a prompt, and the texts of hooks.
 
 ## Rules
 
-- `agtermctl`, `claude` and `git` go through `execx.Runner`. Tests give a fake runner and never call the real programs. The only exception is the routing check behind `TASKHUB_EVAL=1`.
+- `agtermctl`, `claude` and `git` go through `execx.Runner`. Tests give a fake runner and never call the real programs. Two exceptions: `internal/e2e` uses the real runner with fake programs in its `PATH`, and the routing check behind `TASKHUB_EVAL=1` calls the real Claude.
 - `Runner.Run` returns an error only when the command cannot start or the context ends. A non-zero exit gives the exit code and a nil error.
 - A command serves exactly one hub, from `--hub` or `TASKHUB_HUB`. Only `up --all`, `status` and `serve --demo` run without one.
 - Database tests use a real SQLite file in `t.TempDir()`, never `~/.local/share/taskhub`.

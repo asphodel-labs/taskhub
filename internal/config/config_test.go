@@ -119,16 +119,33 @@ port = 7802
 	}
 }
 
-func TestLoadExample(t *testing.T) {
+func TestLoadExamples(t *testing.T) {
 	testHome(t, "sources/work", "sources/personal")
-	cfg, err := Load(filepath.Join("..", "..", "config.example.toml"))
+	example, err := os.ReadFile(filepath.Join("..", "..", "config.example.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"work", "personal"} {
-		if _, ok := cfg.Hubs[name]; !ok {
-			t.Errorf("no hub %q", name)
-		}
+	readme, err := os.ReadFile(filepath.Join("..", "..", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, _ := strings.Cut(string(readme), "\n```toml\n")
+	inReadme, _, found := strings.Cut(rest, "\n```\n")
+	if !found {
+		t.Fatal("README.md has no config example")
+	}
+	for name, body := range map[string]string{"config.example.toml": string(example), "README.md": inReadme} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := load(t, body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, hub := range []string{"work", "personal"} {
+				if _, ok := cfg.Hubs[hub]; !ok {
+					t.Errorf("no hub %q", hub)
+				}
+			}
+		})
 	}
 }
 

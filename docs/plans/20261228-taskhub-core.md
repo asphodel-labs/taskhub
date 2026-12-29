@@ -783,10 +783,10 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 
 ### Task 21: [Final] Update documentation
 
-- [ ] write `README.md`: what it is, requirements, config, `up`, the agterm hotkey and `on app.launched` lines, the separation rules and their limit, that a pasted text can mix with a key pressed at the same moment, and that built-in commands such as `/compact` stay `uncertain`
-- [ ] update `CLAUDE.md` with commands, layout, the Runner pattern and test rules
-- [ ] record the second plan's scope as items in `docs/backlog/`
-- [ ] move this plan to `docs/plans/completed/`
+- [x] write `README.md`: what it is, requirements, config, `up`, the agterm hotkey and `on app.launched` lines, the separation rules and their limit, that a pasted text can mix with a key pressed at the same moment, and that built-in commands such as `/compact` stay `uncertain`
+- [x] update `CLAUDE.md` with commands, layout, the Runner pattern and test rules
+- [x] record the second plan's scope as items in `docs/backlog/`
+- [x] move this plan to `docs/plans/completed/` (done by the harness at the end)
 
 ## Post-Completion
 

@@ -1,0 +1,251 @@
+# taskhub
+
+taskhub is a small local web app inside the [agterm](https://agterm.com) terminal. You write what should be done, answer questions and read results. taskhub finds the project, starts Claude Code in a session of its own for each task, and shows how far it is.
+
+You can have several hubs, for example one for work and one for personal projects. Each has its own agterm window, projects folder, database and page.
+
+It is based on the article agterm-hub: работа с задачами, а не с агентами (in Russian). The code of agterm-hub is not published. taskhub is an independent implementation, written from the article.
+
+To see the page with sample data, without a config, agterm or Claude: `make demo`.
+
+- [What it needs](#what-it-needs)
+- [Install](#install)
+- [Config](#config)
+- [First start](#first-start)
+- [Daily use](#daily-use)
+- [What is separate, and what is not](#what-is-separate-and-what-is-not)
+- [Change, move or delete a hub](#change-move-or-delete-a-hub)
+- [Where the data is](#where-the-data-is)
+- [When something fails](#when-something-fails)
+
+## What it needs
+
+taskhub runs only on macOS: it controls the agterm app, and it uses macOS system calls to check processes.
+
+| Program | Tested version |
+|---|---|
+| macOS | 27.2 |
+| agterm, in Live sessions mode, with its command line tool `agtermctl` | 0.49.1 |
+| Claude Code, logged in | 2.1.358 |
+| fish as login shell | 4.9.3 |
+| Go, only to build | 1.27.3, the oldest that works |
+
+- Other versions and other modes of agterm were not tested.
+- agterm installs `agtermctl` with **Help > Install Command Line Tool…**. `agtermctl restore mode` shows the mode.
+- `claude` must be in the `PATH` of a new agterm session, and `agtermctl` in the `PATH` of the terminal in which you start a hub.
+
+## Install
+
+In the folder of this repository:
+
+```fish
+mkdir -p ~/.local/bin
+go build -o ~/.local/bin/taskhub ./cmd/taskhub
+fish_add_path ~/.local/bin
+```
+
+Keep the program at one place: running agents call it by its full path. The path may not contain a quote, `$`, a backtick, a backslash or `*`.
+
+For a new version, stop each hub with `taskhub --hub NAME down`, build again, then run `taskhub up --all`.
+
+## Config
+
+The config is `~/.config/taskhub/config.toml`. Create the folder with `mkdir -p ~/.config/taskhub`. This is a complete config for two hubs:
+
+```toml
+[hubs.work]
+title = "Work"
+root = "~/sources/work"
+window = "work"
+port = 7801
+
+[hubs.personal]
+title = "Personal"
+root = "~/sources/personal"
+window = "personal"
+port = 7802
+```
+
+`work` and `personal` are the names for `--hub`. A name may have only `a-z`, `0-9` and `-`.
+
+| Key | Meaning | Default |
+|---|---|---|
+| `title` | Name on the page | required |
+| `root` | Folder with the projects. It must exist, and must not contain the root of another hub or be inside it | required |
+| `window` | Name of the agterm window, created if missing. Each hub has its own | required |
+| `port` | Local port of the page. Each hub has its own | required |
+| `scan_depth` | How many folders deep to look for projects | `1` |
+| `exclude` | Folders to leave out, relative to `root` | none |
+| `router.command` | Command of the router. Only `--model` and `--effort` may follow the program | `["claude", "--model", "opus", "--effort", "low"]` |
+| `agent.command` | Command of the agent of a task, with any options | `["claude"]` |
+| `agent.second` | Command of a second agent in the right pane | none |
+| `env` | Extra environment of the router and the agents. Not `HOME`, `TASKHUB_*` or `AGTERM_*` | none |
+| `projects` | `workspace` (in agterm, default `projects`) and `description` (for the router) of a project | none |
+
+- A project is a folder with a `.git` folder in it. Linked worktrees and submodules are not projects, and links to other folders are not followed.
+- An unknown key is an error. [config.example.toml](config.example.toml) shows how to write the optional keys.
+- After a change, run `down` and `up` for the hub.
+
+## First start
+
+1. Write the config, and check it. This starts nothing:
+
+   ```fish
+   taskhub status
+   ```
+
+2. Run `claude` once in the root of each hub and in each project, answer Yes to the question whether you trust the folder, and leave with `/exit`. Do the same later for each new project.
+
+   ```fish
+   cd ~/sources/work; claude
+   cd ~/sources/work/backend; claude
+   ```
+
+   If `env` of the hub sets `CLAUDE_CONFIG_DIR`, set it here too.
+
+3. Start agterm, and in it:
+
+   ```fish
+   taskhub --hub work up
+   taskhub --hub personal up
+   ```
+
+`up` creates the window, starts the server and the router, and opens the page. It brings the window to the front and takes the keyboard focus. You can repeat it at any time: it adds only what is missing.
+
+**Start with agterm.** Add this line to `~/.config/agterm/hooks.conf`, then run `agtermctl hooks reload`. It works from the next start of agterm on.
+
+```
+on app.launched PATH="/opt/homebrew/bin:$PATH" "$HOME/.local/bin/taskhub" up --all
+```
+
+**Keys.** Add these lines to `~/.config/agterm/keymap.conf`, then run `agtermctl keymap reload`. Choose keys that you do not use yet.
+
+```
+command "Work hub" ctrl+a>w PATH="/opt/homebrew/bin:$PATH" "$HOME/.local/bin/taskhub" --hub work up
+command "Personal hub" ctrl+a>p PATH="/opt/homebrew/bin:$PATH" "$HOME/.local/bin/taskhub" --hub personal up
+```
+
+agterm can run these lines with a shorter `PATH` than your shell. The folder before `:$PATH` must be the one with `agtermctl`: `command -s agtermctl` shows it.
+
+## Daily use
+
+**New task.** Write it in the box at the bottom. Enter sends, Shift+Enter starts a new line, and an image can be pasted. The router, a Claude session under the page, chooses the project and starts the task. It passes on your words unchanged. You need not name the project if the text makes it clear.
+
+**Follow a task.** The list shows the stage, the steps and the estimated time. Click a task for its conversation. A text that you write there goes to its agent, also while it works or after the task is finished.
+
+**Answer.** "Needs you" at the top counts what waits for you:
+
+- a question of an agent: click an answer (or press Option+1 to 9, then Enter), or write your own
+- a permission that Claude Code asks for
+- an approval that you wrote in Chat, such as "push it": the agent gets it only after your click under the task
+- a result that answers a question of yours
+
+**Chat** has what you wrote to the hub, and the router's answers. Ask there about your tasks.
+
+**Autopilot**, for one task or for all, gives the recommended answer after 10 seconds, unless you take over. It does not answer permission requests or questions without a recommended answer. The agents are told to ask for push, merge and publishing without one.
+
+**Buttons of a task.** Open session shows its terminal, Stop interrupts the agent, Close session ends it, and Start again continues a task whose session was closed. A finished task closes its session by itself if you never opened it and it has no second agent.
+
+**A second agent** does not report to the hub. Open the session to answer its questions.
+
+**Good to know:**
+
+- taskhub pastes your text into Claude's input line when the agent is idle. It waits while there is a draft or a dialog. A key that you press in that terminal at the same moment can still mix with the text. The hub then shows "May not have been read" instead of sending it again.
+- Commands that are built into Claude Code, such as `/compact` and `/clear`, always end with "May not have been read", because Claude Code does not confirm them. Click "It arrived". Your own skills, such as `/my-skill`, are confirmed.
+- After `/clear` the hub no longer follows that session. Use Start again.
+- A text that starts with `!` is refused: Claude Code would run it as a shell command.
+
+**Look and stop:**
+
+```fish
+taskhub status            # all hubs: running or not, and which one needs you
+taskhub --hub work down   # stops the server, the agents keep running
+```
+
+To stop the agents too, close their sessions, on the page before `down` or in agterm.
+
+## What is separate, and what is not
+
+Separate for each hub:
+
+- the server, agterm window, projects folder, database, page and router
+- the environment of its agents, if you set `env`, for example another `GH_CONFIG_DIR`
+- what an agent hears from taskhub: only about tasks of its own hub
+
+taskhub checks this:
+
+- It does not start with a config in which two hubs share a window, a port or a part of their roots.
+- A hub keeps its window and root, also after `down` and after a change of the config, until you move it. No other hub can take them before.
+- The router can read only the hub's root, and cannot change files. It does not load your Claude settings, hooks and MCP servers.
+- The page answers only on this Mac (`127.0.0.1`), and refuses requests from other web pages.
+
+**This is not a sandbox.** The agents run as your user, with your Claude settings:
+
+- They can read each file that you can read, the projects and the database of the other hub included.
+- They can send requests to the page of the other hub.
+- All hubs use the same Claude login, GitHub login and other accounts, unless you separate them with `env`.
+
+If an agent must not be able to reach some data, use another macOS user or another machine.
+
+## Change, move or delete a hub
+
+**Title, project settings, commands, `env`:** change the config, then `down` and `up`.
+
+**Port:** close the page in the hub's window with Cmd-W, change the config, then `down` and `up`.
+
+**Name of the window:** give it the same new name in agterm and in the config, then `down` and `up`.
+
+**Name of the hub:** cannot be changed. A new name is a new, empty hub.
+
+**Another root or another window:**
+
+1. Finish the open tasks, or close their sessions on the page.
+2. `taskhub --hub work down`
+3. Change the config.
+4. Close all sessions in the hub's old window, your own ones too, or delete the window.
+5. `taskhub --hub work up --rebind`
+
+Finished tasks stay on the page, but you can continue one only if its project is still at the same path inside the root.
+
+**Swap the windows or roots of two hubs A and B:** move three times with the steps above. First move A to a third window or root, then B to the old place of A, then A to the old place of B.
+
+**Delete a hub**, with all its tasks and images:
+
+1. `taskhub --hub work down`
+2. Delete the hub's window in agterm, which ends its agents. agterm keeps at least one window, so open another one first if it is the last.
+3. `rm -r ~/.local/share/taskhub/work`
+4. Remove the hub from the config.
+
+Your projects stay as they are, and so do Claude Code's own logs of the conversations.
+
+## Where the data is
+
+| Path | Content |
+|---|---|
+| `~/.config/taskhub/config.toml` | The config of all hubs |
+| `~/.local/share/taskhub/HUB/hub.db`, with `hub.db-wal` and `hub.db-shm` | Tasks and conversations (SQLite) |
+| `~/.local/share/taskhub/HUB/images/` | Images from you and the agents |
+| `~/.local/share/taskhub/HUB/server.log` | Errors of the server |
+| `~/.local/share/taskhub/HUB/hook.log` | Errors of the hooks that Claude Code runs |
+
+The other files there are written again by taskhub. Do not delete `binding.json`: with it, taskhub knows which window and root the hub uses. taskhub does not change your Claude settings, except when you choose to save a permission for a repository: Claude Code then writes it to `.claude/settings.local.json` there.
+
+## When something fails
+
+| What you see | What to do |
+|---|---|
+| `"agtermctl": executable file not found` | Put its folder into `PATH`. In `hooks.conf` and `keymap.conf`, set `PATH` in the line, see [First start](#first-start) |
+| `read the windows of agterm, which must be running` | Start agterm. The rest of the line has the exact reason |
+| The page is gone | `taskhub --hub NAME up` |
+| Chat says that the router has not started | Run `claude` in the root of the hub in another terminal and answer the trust question. The hub then tries again by itself |
+| A new task becomes "Session closed" after a minute | Open session, answer the trust question, then Start again. If your text is marked "May not have been read", click Resend |
+| A text waits because the input line is not empty | Open session, and send or delete the draft there, or close the dialog. The text can take about 10 more seconds |
+| "May not have been read" | Open session and look. Click "It arrived" if the text is there, otherwise delete what is left of it in the input line and click Resend. Later texts wait for your decision |
+| "The agent is not listening" | Open session and write something to the agent there |
+| `port … is used by …` | Stop the other program, or choose another port |
+| `the hub … still uses …` | Another hub had this window or root before. Move that hub first, as the message says |
+| You deleted the hub's window | `down`, then `up`. The sessions are lost. Use Start again for each open task |
+| The Mac was restarted | `taskhub up --all`, then Start again for each task marked "Session closed" |
+| Something else | Read `server.log` and `hook.log`, then `down` and `up`. Tasks and texts are in the database, and nothing is sent twice without your click |
+
+For the development of taskhub see [CLAUDE.md](CLAUDE.md), and [docs/checks.md](docs/checks.md) for what was checked with the real agterm and Claude Code.

@@ -364,6 +364,15 @@ test('buttons of a task', () => {
   assert.match(of({ state: 'done' }).ask, /at work again/);
 });
 
+test('keys and place of a menu', () => {
+  assert.deepEqual(['ArrowDown', 'ArrowUp', 'Home', 'End', 'a'].map((key) => logic.menuMove(key, 1, 3)), [2, 0, 0, 2, -1]);
+  assert.deepEqual([logic.menuMove('ArrowDown', 2, 3), logic.menuMove('ArrowUp', 0, 3)], [0, 2]);
+  assert.deepEqual([logic.menuMove('ArrowDown', -1, 3), logic.menuMove('ArrowUp', -1, 3)], [0, 2]);
+  assert.equal(logic.menuStart(50, 100, 400), 50);
+  assert.equal(logic.menuStart(350, 100, 400), 300);
+  assert.equal(logic.menuStart(50, 100, 80), 0);
+});
+
 test('links of a result', () => {
   assert.deepEqual(logic.links('See [the **fix**](https://a.example/x), https://a.example/r/pull/12. And https://a.example/c/commit/0123456789 (https://a.example/x)'), [
     { url: 'https://a.example/x', label: 'the fix' }, { url: 'https://a.example/r/pull/12', label: '#12' }, { url: 'https://a.example/c/commit/0123456789', label: '0123456' }]);

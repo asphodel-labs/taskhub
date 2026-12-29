@@ -87,7 +87,11 @@ func (s *Server) outdated(r *http.Request, taskID int64, refused error) error {
 	}
 	p := problem{code: http.StatusConflict, text: refused.Error()}
 	if current != nil {
-		question, err := newQuestionJSON(*current)
+		task, err := s.Store.Task(r.Context(), taskID)
+		if err != nil {
+			return err
+		}
+		question, err := s.questionJSON(*current, task.ProjectPath)
 		if err != nil {
 			return err
 		}

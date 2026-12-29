@@ -164,6 +164,7 @@ func (s *Server) handler() http.Handler {
 		"/api/messages/{id}/arrived": s.arrived,
 		"/api/messages/{id}/discard": s.discard,
 		"/api/messages/{id}/dismiss": s.dismiss,
+		"/api/files/open":            s.openFile,
 		"/api/pulls/refresh":         s.refreshPulls,
 		"/api/pulls/{id}/fix":        s.fixPull,
 		"/api/tasks/{id}/stop":       s.stop,

@@ -24,12 +24,12 @@ function grow(area) {
 }
 
 /** Makes the view. on has what app.js does: call(method, path, body, limit), confirm(question, text, yes, no, choices), keep(id, save) for a note to
- * save, flush() until all are saved, now() and closed(). folds remembers what is collapsed, see logic.folds. */
+ * save, flush() until all are saved, replies, keepReplies() after a change of them, now() and closed(). folds remembers what is collapsed, see logic.folds. */
 export function changesView(on, folds) {
   const pane = document.getElementById('changes');
   const head = document.getElementById('changes-head');
   const body = document.getElementById('changes-body');
-  const replies = new Map(); // of each thread: the text that the user has not sent
+  const { replies } = on; // of each thread: the text that the user has not sent
   const working = new Set(); // clicks on their way
   const inHub = new Set(); // the notes that the hub has
   let view = null; // {path, url, data, files, problem, info}
@@ -38,6 +38,16 @@ export function changesView(on, folds) {
 
   const watch = new IntersectionObserver((entries) => entries.filter(({ isIntersecting }) => isIntersecting).forEach(({ target }) => load(fileOf(target))),
     { root: body, rootMargin: ahead });
+
+  /** Keeps the text of a reply, or forgets it if text is null. */
+  function setReply(thread, text) {
+    if (text === null) {
+      replies.delete(thread);
+    } else {
+      replies.set(thread, text);
+    }
+    on.keepReplies();
+  }
 
   const fileOf = (node) => view?.files[Number(node.closest('[data-file]')?.dataset.file ?? -1)];
   const find = (list, id) => list.find((one) => one.id === id);
@@ -96,7 +106,7 @@ export function changesView(on, folds) {
     return h('div', { class: 'review-note unsure', 'data-attempt': attempt },
       h('p', {}, h('b', {}, `${count} may have arrived on GitHub.`), ' The answer was lost. Look at ', h('a', { href: view.data.url, target: '_blank', rel: 'noopener noreferrer' }, 'the pull request'), ' first.'),
       ...notes.map((note) => h('p', { class: 'words' }, `${note.path}, ${logic.placeName(note)}: ${note.text}`)),
-      h('div', { class: 'line' }, button('They are there: remove them here', 'arrived'), button('They are not there: send again', 'again')));
+      h('div', { class: 'line' }, button('They are there: remove them here', 'arrived'), button('They are not there: put them back', 'again')));
   }
 
   function lineNode(row) {
@@ -456,12 +466,12 @@ export function changesView(on, folds) {
     again: (node) => decide(node, true),
     reply(node) {
       const { thread } = node.closest('[data-thread]').dataset;
-      replies.set(thread, '');
+      setReply(thread, '');
       drawTalk();
       body.querySelector(`[data-thread="${CSS.escape(thread)}"] textarea`).focus();
     },
     'reply-cancel'(node) {
-      replies.delete(node.closest('[data-thread]').dataset.thread);
+      setReply(node.closest('[data-thread]').dataset.thread, null);
       drawTalk();
     },
     'reply-send'(node) {
@@ -470,7 +480,7 @@ export function changesView(on, folds) {
       if (text.trim() !== '') {
         work(id, async () => {
           await on.call('POST', `${view.path}/changes/reply`, { comment: comments[0].id, text }, sendLimit);
-          replies.delete(id);
+          setReply(id, null);
           await readThreads();
         });
       }
@@ -508,7 +518,7 @@ export function changesView(on, folds) {
   pane.addEventListener('input', ({ target }) => {
     const thread = target.closest('.thread');
     if (thread) {
-      replies.set(thread.dataset.thread, target.value);
+      setReply(thread.dataset.thread, target.value);
       grow(target);
     }
   });

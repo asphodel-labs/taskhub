@@ -1270,9 +1270,9 @@ export function placeIn(hunks, { side, line }) {
 }
 
 /** Names the lines of a thread or note. */
-export function placeName({ side, line, start_line: start }) {
+export function placeName({ side, line, start_line: start, outdated }) {
   if (!line) {
-    return 'whole file';
+    return outdated ? 'lines that are gone' : 'whole file';
   }
   return `${start && start < line ? `lines ${start}–${line}` : `line ${line}`}${side === 'LEFT' ? ', before the change' : ''}`;
 }

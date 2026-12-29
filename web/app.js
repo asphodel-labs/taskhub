@@ -73,8 +73,9 @@ function close() {
   const notes = [...reviewed.values()].filter((review) => review.notes.length > 0)
     .map((review) => ({ id: `notes ${review.question}`, text: logic.notesText(review), busy: review.sending ?? false }));
   const pullNotes = pullNoteDrafts.all().map(({ task, text }) => ({ id: `pull note ${task}`, text: text.text, busy: false }));
+  const answers = [...replies].map(([thread, text]) => ({ id: `reply ${thread}`, text, busy: false }));
   const forms = formDrafts.all().map(({ task, text }) => ({ id: `form ${task}`, text: `${text.title}\n\n${text.description}`, busy: false }));
-  const { unsent, unsure } = logic.leftover([...boxes.values(), ...notOpened, ...notes, ...pullNotes, ...forms], outbox.all());
+  const { unsent, unsure } = logic.leftover([...boxes.values(), ...notOpened, ...notes, ...pullNotes, ...answers, ...forms], outbox.all());
   reviews.clear();
   sessionStorage.removeItem(draftsKey);
   sessionStorage.removeItem(outboxKey);
@@ -82,6 +83,7 @@ function close() {
   localStorage.removeItem(foldsKey);
   sessionStorage.removeItem(formsKey);
   sessionStorage.removeItem(pullNotesKey);
+  sessionStorage.removeItem(repliesKey);
   localStorage.removeItem(changesKey);
   document.title = `${title}: reopen`;
   const parts = [h('h1', {}, `This is no longer the hub “${title}”`),
@@ -1096,6 +1098,8 @@ async function lateNotes(question) {
 
 const pullNotesKey = `taskhub ${hub} pull notes`;
 const changesKey = `taskhub ${hub} changes`;
+const repliesKey = `taskhub ${hub} replies`;
+const replies = new Map(JSON.parse(sessionStorage.getItem(repliesKey) ?? '[]')); // of each thread: the text that the user has not sent
 
 const pullNoteDrafts = logic.drafts(sessionStorage, pullNotesKey, async ({ task: id, text: { api, url, ...note } }) => {
   if (note.text.trim() === '' && !changes.inHub(id)) {
@@ -1123,6 +1127,14 @@ const changes = changesView({
   confirm,
   keep: (id, note) => pullNoteDrafts.keep(id, note),
   flush: () => Promise.all(pullNoteDrafts.all().map(({ task }) => pullNoteDrafts.flush(task))),
+  replies,
+  keepReplies() {
+    try {
+      sessionStorage.setItem(repliesKey, JSON.stringify([...replies]));
+    } catch {
+      // no room: they stay until the page ends
+    }
+  },
   now,
   closed: () => closed,
   back() {

@@ -1051,7 +1051,7 @@ test('lines, places and notes in the changes of a pull request', () => {
   assert.deepEqual(logic.placeIn(hunks, { side: 'LEFT', line: 5 }), { hunk: 1, row: 1 });
   assert.equal(logic.placeIn(hunks, { side: 'LEFT', line: 6 }), null);
   assert.equal(logic.placeIn(hunks, { side: 'LEFT', line: 0 }), null); // an added row has no old number
-  assert.deepEqual([{ line: 0 }, { line: 3, side: 'RIGHT', start_line: 0 }, { line: 3, side: 'LEFT', start_line: 2 }].map(logic.placeName), ['whole file', 'line 3', 'lines 2–3, before the change']);
+  assert.deepEqual([{ line: 0 }, { line: 0, outdated: true }, { line: 3, side: 'RIGHT', start_line: 0 }, { line: 3, side: 'LEFT', start_line: 2 }].map(logic.placeName), ['whole file', 'lines that are gone', 'line 3', 'lines 2–3, before the change']);
   assert.deepEqual([{ rows }, { rows: [{ o: 7 }] }].map(logic.hunkName), ['Lines 4–6', 'Line 7']);
   const file = { status: 'M', old: '', binary: false, added: 1, removed: 0, old_mode: '', new_mode: '' };
   assert.equal(logic.fileFacts(file), '');

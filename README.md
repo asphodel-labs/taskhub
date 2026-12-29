@@ -236,7 +236,7 @@ With the worktree goes its local branch, if its changes are in the main branch o
   - The threads of GitHub are below their lines. **Reply**, **Resolve** and **Reopen** go to GitHub at once, from the account of `github_user`. A thread whose lines are gone is at the top of its file, or above all files if that is gone too.
   - Click a line to write a note, and Shift-click a second one for all lines between them. The hub saves notes while you type. **Send notes…** shows them and asks. Then they go to GitHub as one review, which neither approves nor asks for changes.
   - After a push, a note whose lines have changed is at the top of its file. It is sent only if you choose to put it into the text of the review.
-  - If the answer of GitHub is lost, the page says that the notes may have arrived. Look there, and then remove them or send them again.
+  - If the answer of GitHub is lost, the page says that the notes may have arrived. Look there, and then remove them, or put them back and send them again.
   - While you have an unfinished review on GitHub, the hub sends no notes and replies.
   - Pictures in comments are not shown.
 - **Revdiff** shows the changes of a pull request in the program `revdiff`, over the page in agterm. Write notes there and quit. The hub lists them and asks. After `y` they go to GitHub as one review with comments, from the account of `github_user`. It neither approves nor asks for changes. A note at a line that GitHub does not show in its diff goes into the text of the review. Notes that you did not send are there again the next time. Your clone keeps its files and branches: only commits are fetched.

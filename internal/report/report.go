@@ -47,8 +47,7 @@ type Command struct {
 	Run   func(Call, context.Context) (string, error)
 }
 
-// maxDocument is the size of the largest file to review. It is an estimate, not a measured limit.
-const maxDocument = 512 << 10
+const maxDocument = store.MaxDocument
 
 // endTurn is what the agent reads after a question to the user.
 const endTurn = "End your turn now, without a guess: the answer comes as a new prompt or through a hook."

@@ -116,7 +116,7 @@ func TestTreeLocal(t *testing.T) {
 		}
 	}
 	s, found := tree.Local("B")
-	if !found || !slices.Equal(s.Pages, []Page{{"left", "http://127.0.0.1:7801/"}}) {
+	if !found || !slices.Equal(s.Pages, []Page{{Pane: "left", URL: "http://127.0.0.1:7801/"}}) {
 		t.Errorf("Local(B) = %+v, %v", s, found)
 	}
 }
@@ -251,6 +251,24 @@ func TestCommands(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPageOfSession(t *testing.T) {
+	r := fake(t, ok(`{"document":{"html":"<p>a</p>"}}`), ok(`{}`), ok(`{}`), ok(`{}`))
+	w := NewWindow(r, "W")
+	if html, err := w.ReadPage(t.Context(), "S", ""); err != nil || html != "<p>a</p>" {
+		t.Errorf("ReadPage = %q, %v", html, err)
+	}
+	if err := errors.Join(w.SubmitPage(t.Context(), "S", "left", ""), w.ClosePage(t.Context(), "S", "")); err != nil {
+		t.Error(err)
+	}
+	if html, err := w.ReadPage(t.Context(), "S", ""); err == nil {
+		t.Errorf("ReadPage = %q for a reply without a document", html)
+	}
+	page := []string{"session", "overlay", "page", "--target", "S", "--window", "W", "--json"}
+	checkCalls(t, r.calls, call{"", page},
+		call{"", []string{"session", "overlay", "submit", "--value", "", "--pane", "left", "--target", "S", "--window", "W", "--json"}},
+		call{"", []string{"session", "overlay", "close", "--target", "S", "--window", "W", "--json"}}, call{"", page})
 }
 
 func TestEnsurePage(t *testing.T) {

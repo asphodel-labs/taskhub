@@ -54,6 +54,11 @@ type Engine struct {
 	// occupied are the runs whose input line was not empty at the last look.
 	occupied map[string]occupied
 
+	// pagesRead has the time of the next look at a page of a session, by its id. It is zero for a page that is no webrev.
+	pagesRead map[string]time.Time
+	// pagesGone has the time since when the page of an open question is missing.
+	pagesGone map[int64]time.Time
+
 	// projects are the sessions of projects that this pass has opened, by the project's path: the tree of the pass does
 	// not have them.
 	projects map[string]string
@@ -78,7 +83,8 @@ type start struct {
 func New(o Options) *Engine {
 	o.Runner = deadline{o.Runner}
 	return &Engine{Options: o, window: agterm.NewWindow(o.Runner, o.WindowID), wake: make(chan struct{}, 1),
-		now: time.Now, sleep: sleep, starts: map[string]*start{}, occupied: map[string]occupied{}}
+		now: time.Now, sleep: sleep, starts: map[string]*start{}, occupied: map[string]occupied{},
+		pagesRead: map[string]time.Time{}, pagesGone: map[int64]time.Time{}}
 }
 
 // Wake starts a pass at once, for example after a new message.

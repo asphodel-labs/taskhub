@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/asphodel-labs/taskhub/internal/claudelog"
 	"github.com/asphodel-labs/taskhub/internal/images"
 	"github.com/asphodel-labs/taskhub/internal/store"
+	"github.com/asphodel-labs/taskhub/internal/webrev"
 )
 
 const (
@@ -72,11 +74,60 @@ func (s *Server) answer(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = s.Store.Answer(r.Context(), id, store.AuthorUser, in.Text)
+	if page, pageErr := s.Store.WebPage(r.Context(), id); pageErr == nil {
+		err = s.answerPage(r, q, page, in.Text)
+	} else if errors.Is(pageErr, store.ErrNotFound) {
+		err = s.Store.Answer(r.Context(), id, store.AuthorUser, in.Text)
+	} else {
+		return nil, pageErr
+	}
 	if errors.Is(err, store.ErrQuestionClosed) {
 		return nil, s.outdated(r, q.TaskID, err)
 	}
 	return nil, s.wakeAfter(err)
+}
+
+// answerPage gives the user's answer to the webrev that waits in the session of an agent, and then saves it. The question
+// stays open if agterm refuses.
+func (s *Server) answerPage(r *http.Request, q store.Question, page store.WebPage, text string) error {
+	closed := fmt.Errorf("question %d: %w", q.ID, store.ErrQuestionClosed)
+	if q.State != store.QuestionOpen {
+		return closed
+	}
+	d, err := s.Store.Document(r.Context(), q.ID)
+	if err != nil {
+		return err
+	}
+	words := "" // for the whole file
+	if text != store.AnswerSubmit && text != store.AnswerCancel && (text != "" || len(d.Notes) == 0) {
+		if words, err = store.CleanText(text); err != nil {
+			return err
+		}
+	}
+	run, err := s.Store.Run(r.Context(), q.RunID)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := agtermContext(r)
+	defer cancel()
+	tree, err := s.Window.Tree(ctx)
+	if err != nil {
+		return s.agtermFailed(err)
+	}
+	session, _ := tree.Local(run.SessionID)
+	// submit cannot name a page, so another one could get the answer
+	if !slices.ContainsFunc(session.Pages, func(p agterm.Page) bool { return p.ID == page.ID }) {
+		return errors.Join(s.Store.CloseQuestion(ctx, q.ID), closed)
+	}
+	if text == store.AnswerCancel {
+		err = s.Window.ClosePage(ctx, run.SessionID, page.Pane)
+	} else {
+		err = s.Window.SubmitPage(ctx, run.SessionID, page.Pane, webrev.Notes(page.Path, words, d.Notes))
+	}
+	if err != nil {
+		return s.agtermFailed(err)
+	}
+	return s.Store.Answer(ctx, q.ID, store.AuthorUser, text)
 }
 
 // outdated tells the page which question the task asks now, so that the user's words can wait there.

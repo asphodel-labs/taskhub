@@ -37,6 +37,7 @@ type hub struct {
 	name   string // that the page sends
 	wakes  int
 	calls  []string // of agtermctl, with what it read from stdin
+	tree   string   // what agtermctl says about the window
 	fails  string   // what agtermctl answers instead of ok
 	lost   error    // why agtermctl gives no answer
 	during func()   // happens while agtermctl works
@@ -86,6 +87,9 @@ func (h *hub) Run(_ context.Context, stdin, _ string, args ...string) (string, s
 	}
 	if h.fails != "" {
 		return `{"ok":false,"error":"` + h.fails + `"}`, "", 1, nil
+	}
+	if args[0] == "tree" && h.tree != "" {
+		return `{"ok":true,"result":{"tree":` + h.tree + `}}`, "", 0, nil
 	}
 	return `{"ok":true,"result":{}}`, "", 0, nil
 }
@@ -630,6 +634,70 @@ func TestAnswerWithNotes(t *testing.T) {
 		t.Errorf("document = %+v, want it closed with the notes that were sent", got)
 	}
 	h.post(400, notes, "%s", notesBody(`[{"from":9,"to":9,"text":"a"}]`))
+}
+
+// webrev opens the question about a webrev page in the session of a run.
+func (h *hub) webrev(c store.Caller, page, pane string) (path string, id int64) {
+	h.Helper()
+	h.must(h.store.OpenPage(h.Context(), c.RunID, store.WebPage{ID: page, Pane: pane, Path: "docs/plan.md"},
+		store.Document{Name: "plan", Kind: store.DocumentMarkdown, Body: "# Plan\n"}))
+	id = h.task(1).Task.Questions[0].ID
+	h.tree = `{"workspaces":[{"sessions":[{"id":"session-1","htmlOverlays":[{"id":"` + page + `"}]}]}]}`
+	h.calls = nil
+	return fmt.Sprintf("/api/questions/%d/answer", id), id
+}
+
+func TestAnswerWebrev(t *testing.T) {
+	for name, test := range map[string]struct{ pane, text, notes, call string }{
+		"no notes":      {"", store.AnswerSubmit, "", "session overlay submit --value "},
+		"notes":         {"left", "", `[{"from":1,"to":1,"text":"why?"}]`, "session overlay submit --value ## docs/plan.md:1 ( )\nwhy?\n --pane left"},
+		"words":         {"", "Fine.", "", "session overlay submit --value ## docs/plan.md (file-level)\nFine.\n"},
+		"cancel":        {"", store.AnswerCancel, "", "session overlay close"},
+		"cancel a pane": {"right", store.AnswerCancel, "", "session overlay close --pane right"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHub(t, "work")
+			c := h.active(h.newTask())
+			h.turn(c, "work")
+			path, id := h.webrev(c, "page-1", test.pane)
+			if test.notes != "" {
+				h.post(200, fmt.Sprintf("/api/documents/%d/notes", id), "%s", notesBody(test.notes))
+			}
+			h.post(204, path, `{"text":%q}`, test.text)
+			if want := test.call + " --target session-1 --window W --json"; len(h.calls) != 2 || h.calls[1] != want {
+				t.Errorf("calls = %q, want the tree and %q", h.calls, want)
+			}
+			if got := h.task(1); len(got.Task.Questions) != 0 || got.Task.WaitingText != 0 || got.Messages[len(got.Messages)-1].Author != store.AuthorUser {
+				t.Errorf("task = %+v, want the answer and no text on its way", got)
+			}
+			h.post(409, path, `{"text":%q}`, store.AnswerSubmit)
+			if len(h.calls) != 2 {
+				t.Errorf("calls = %q, want none for the second answer", h.calls)
+			}
+		})
+	}
+}
+
+func TestAnswerWebrevFails(t *testing.T) {
+	h := newHub(t, "work")
+	c := h.active(h.newTask())
+	h.turn(c, "work")
+	path, id := h.webrev(c, "page-1", "")
+	h.post(400, path, `{"text":""}`)
+	if len(h.calls) != 0 {
+		t.Errorf("calls = %q for an empty answer", h.calls)
+	}
+	h.fails = "no overlay"
+	h.post(502, path, `{"text":%q}`, store.AnswerSubmit)
+	if got := h.document(id); !got.Open {
+		t.Error("the question is over, but agterm has refused the answer")
+	}
+	h.fails, h.calls = "", nil
+	h.tree = strings.ReplaceAll(h.tree, "page-1", "page-2") // the user has answered in the session
+	h.post(409, path, `{"text":%q}`, store.AnswerSubmit)
+	if len(h.calls) != 1 || h.document(id).Open {
+		t.Errorf("calls = %q, want only the tree and a closed question", h.calls)
+	}
 }
 
 func TestHoldAndAutopilot(t *testing.T) {

@@ -175,6 +175,8 @@ type session struct {
 	id, window, name, cwd, parent, status string
 	selected                              bool
 	page                                  string
+	webrev                                string // the document data of an open webrev
+	submitted                             []string
 
 	pane    string
 	command string   // the line that runs in the pane
@@ -329,6 +331,13 @@ func (a *agterm) onSession(s *session, args []string, value func(string) string,
 	case "session select":
 		s.selected = true
 	case "session overlay":
+		switch args[2] {
+		case "page":
+			return object{"document": object{"html": `<script type="application/json" id="doc-data">` + s.webrev + `</script>`}}, ""
+		case "submit":
+			s.webrev, s.submitted = "", append(s.submitted, value("--value"))
+			return nil, ""
+		}
 		if s.page != "" {
 			return nil, "pane overlay already open"
 		}
@@ -401,6 +410,9 @@ func (a *agterm) tree(windowID string) object {
 		}
 		if s.page != "" {
 			one["paneOverlays"], one["htmlOverlays"] = []string{"left"}, []object{{"pane": "left", "url": s.page}}
+		}
+		if s.webrev != "" {
+			one["htmlOverlays"] = []object{{"id": "webrev-1", "file": "/tmp/a.html", "state": "loaded"}}
 		}
 		sessions = append(sessions, one)
 	}

@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/asphodel-labs/taskhub/internal/execx"
@@ -17,6 +19,8 @@ var (
 	ErrNoSession = errors.New("no such session")
 	// ErrRefused means that agterm answered that it did not do what it was asked.
 	ErrRefused = errors.New("refused")
+	// ErrOverlayOpen means that something is already open over the whole session.
+	ErrOverlayOpen = errors.New("overlay already open")
 	// ErrDuplicateWindow means that several windows have the hub's window name.
 	ErrDuplicateWindow = errors.New("more than one agterm window has this name")
 	// ErrNoWindow means that no window has the hub's window name.
@@ -209,6 +213,34 @@ func (w *Window) EnsurePage(ctx context.Context, session, url string) (opened bo
 		return false, nil
 	}
 	return false, refused
+}
+
+// OpenFile shows a file in a panel over a session, and over a page on one of its panes. line is 0 for none.
+// agterm refuses it while another panel is open, and for a file that it cannot show.
+func (w *Window) OpenFile(ctx context.Context, session, path string, line int) error {
+	args := []string{"session", "overlay", "open"}
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp":
+		args = append(args, "--image", path)
+	case ".pdf":
+		args = append(args, "--pdf", path)
+	case ".md", ".markdown":
+		if line == 0 { // the rendered view cannot start at a line
+			args = append(args, "--markdown", path, "--navigation")
+			break
+		}
+		fallthrough
+	default:
+		args = append(args, "--text", path)
+		if line > 0 {
+			args = append(args, "--line", strconv.Itoa(line))
+		}
+	}
+	_, err := w.onSession(ctx, "", session, append(args, "--size-percent", "95")...)
+	if errors.Is(err, ErrRefused) && strings.HasSuffix(err.Error(), ": "+ErrOverlayOpen.Error()) {
+		return errors.Join(ErrOverlayOpen, err)
+	}
+	return err
 }
 
 func (w *Window) onPane(ctx context.Context, stdin, session, pane string, args ...string) (result, error) {

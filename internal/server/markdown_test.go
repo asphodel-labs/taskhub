@@ -24,11 +24,11 @@ func TestToHTML(t *testing.T) {
 		"image":           {"![a](https://x.y/i.png)", `<p><a href="https://x.y/i.png"` + attributes + ">a</a></p>\n"},
 		"data image":      {"![a](data:image/png;base64,AA)", "<p>a</p>\n"},
 	} {
-		if got, err := toHTML(tt.in); err != nil || got != tt.want {
+		if got, err := toHTML(tt.in, folder{}); err != nil || got != tt.want {
 			t.Errorf("%s: %q, %v, want %q", name, got, err, tt.want)
 		}
 	}
-	got, err := toHTML("|a|\n|-:|\n|1|\n")
+	got, err := toHTML("|a|\n|-:|\n|1|\n", folder{})
 	if err != nil || !strings.Contains(got, `<td align="right">1</td>`) || strings.Contains(got, "style") {
 		t.Errorf("table = %q, %v, want alignment without a style", got, err)
 	}

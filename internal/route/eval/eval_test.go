@@ -102,8 +102,8 @@ func readCases(t *testing.T) (cases []routingCase) {
 // TestCases checks the file with the cases, without the model.
 func TestCases(t *testing.T) {
 	cases := readCases(t)
-	if len(cases) != 24 {
-		t.Errorf("%d cases, want 24", len(cases))
+	if len(cases) != 25 {
+		t.Errorf("%d cases, want 25", len(cases))
 	}
 	for _, c := range cases {
 		offers, answers := false, false

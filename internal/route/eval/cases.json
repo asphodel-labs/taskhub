@@ -7,6 +7,8 @@
    "want": [{"action": "forward", "target": "2", "text": "For dark mode, please use a softer grey for the borders"}]},
   {"name": "follow-up to a finished task", "message": "The payment library update is not complete: the refund endpoint still uses the old version",
    "want": [{"action": "forward", "target": "3", "text": "The payment library update is not complete: the refund endpoint still uses the old version"}]},
+  {"name": "new feature on the topic of a finished task", "message": "The payment library should also support Apple Pay",
+   "want": [{"action": "start", "target": "shop-api", "text": "The payment library should also support Apple Pay"}]},
   {"name": "three requests", "message": "Rename the Pay button to Pay now in the web shop. Add a daily database backup to the Terraform config, and in dark mode make the links lighter",
    "want": [{"action": "start", "target": "shop-web", "text": "Rename the Pay button to Pay now", "without": "backup"},
             {"action": "start", "target": "infra", "text": "Add a daily database backup", "without": "links"},

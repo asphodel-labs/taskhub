@@ -365,7 +365,12 @@ Agents started in **auto mode** on this machine, where the classifier decides mo
 - `git` was refused inside the root too (`git -C proj log`, `cd proj && git log`). With the wildcard rule it worked, but `git -C proj log --output=written.txt` then **wrote a file**.
 - **Conclusion:** the router may keep `Bash` with the `route` rule alone. It gets no rule for `git`, so it cannot read git history.
 
-### Routing cases: 24 of 24
+### Routing cases: 25 of 25
+
+- Ran on 2026-12-29 with Claude Code 2.1.358, after `router.md` got the rule that a new wish on the topic of a finished task starts a new task: 25 of 25 (46 s, 2.20 USD). The added case then had the text "New feature for the payment library in shop-api: support Apple Pay", which also passed with the old rules. It was replaced by "The payment library should also support Apple Pay".
+- Four such wishes, each run twice: the old rules sent all 8 to the finished task, the new rules started a new task for all 8, with the finished one in the note. A correction of a finished task still goes to that task.
+
+The run before that, with 24 cases:
 
 - Ran on 2026-12-29 with Claude Code 2.1.358 and the default router command (`--model opus --effort low`, reported as `claude-opus-5-6`): `TASKHUB_EVAL=1 go test -v -count=1 -parallel 6 -timeout 9m -run TestRouting ./internal/route/eval`. No case failed. A case took 6 to 14 s, the run 41 s and 2.09 USD by Claude's own count.
 - The check is stricter since this run: if all of a message goes to one place, the agent must get exactly its text, and for two requests of which one has a heading the answer must ask for separate messages. Before, a part of the text was enough, and any answer passed.

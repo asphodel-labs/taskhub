@@ -24,6 +24,7 @@ const (
 type changesGH struct {
 	sync.Mutex
 	head    string
+	base    string
 	state   string
 	pending string
 	patch   string
@@ -57,7 +58,7 @@ func (g *changesGH) Run(_ context.Context, stdin, name string, args ...string) (
 	case slices.Contains(args, "rev-parse"):
 		return g.head, "", 0, nil
 	case slices.Contains(args, "merge-base"):
-		return baseCommit, "", 0, nil
+		return g.base, "", 0, nil
 	case slices.Contains(args, "--raw"):
 		return ":100644 100644 a b M\x00a.txt\x002\t1\ta.txt\x00", "", 0, nil
 	case slices.Contains(args, "diff"):
@@ -75,7 +76,7 @@ func (g *changesGH) set(do func()) {
 
 func newChangesHub(t *testing.T) (*hub, *changesGH) {
 	t.Helper()
-	h, gh := newHub(t, "work"), &changesGH{head: headCommit, state: "OPEN", patch: filePatch}
+	h, gh := newHub(t, "work"), &changesGH{head: headCommit, base: baseCommit, state: "OPEN", patch: filePatch}
 	h.server.GitHub, h.server.Changes = github.Client{Runner: gh, User: "me"}, gh
 	_, err := h.store.AddPull(t.Context(), h.active(h.newTask()), "https://github.com/o/r/pull/7")
 	h.must(err)
@@ -159,15 +160,24 @@ func TestSendPullNotes(t *testing.T) {
 		t.Errorf("notes = %+v", notes)
 	}
 
+	// the copy of a note whose file is gone keeps its lines
+	h.post(http.StatusOK, "/api/pulls/1/changes/note", `{"id":"n3","text":"copy","quote":"old","page":"q","path":"gone.txt","side":"RIGHT","line":70,"start_line":70}`)
+	if notes := h.changes().Notes; len(notes) != 3 || notes[2].Quote != "old" || notes[2].Fits {
+		t.Errorf("copy = %+v", notes)
+	}
+	h.post(http.StatusOK, "/api/pulls/1/changes/note", `{"id":"n3","text":"","page":"q","number":1,"seen":1,"side":"RIGHT"}`)
+
 	// nothing goes out if the user saw something else
 	h.post(http.StatusConflict, send, "%s", sendBody(`{"id":"n1","version":1}`))
 	h.post(http.StatusConflict, send, "%s", sendBody(`{"id":"gone","version":1}`))
 	h.post(http.StatusBadRequest, send, "%s", sendBody(""))
 	gh.set(func() { gh.head = strings.Repeat("3", 40) })
-	if got := h.post(http.StatusConflict, send, "%s", sendBody(`{"id":"n1","version":2}`)); !strings.Contains(got.body, "new commits") {
+	if got := h.post(http.StatusConflict, send, "%s", sendBody(`{"id":"n1","version":2}`)); !strings.Contains(got.body, "other commits") {
 		t.Errorf("after a push: %s", got.body)
 	}
-	gh.set(func() { gh.head, gh.pending = headCommit, `{"url":""}` })
+	gh.set(func() { gh.head, gh.base = headCommit, strings.Repeat("4", 40) }) // it goes into another branch now
+	h.post(http.StatusConflict, send, "%s", sendBody(`{"id":"n1","version":2}`))
+	gh.set(func() { gh.base, gh.pending = baseCommit, `{"url":""}` })
 	h.post(http.StatusConflict, send, "%s", sendBody(`{"id":"n1","version":2}`))
 	gh.set(func() { gh.pending = "" })
 	if len(gh.sent) != 0 {

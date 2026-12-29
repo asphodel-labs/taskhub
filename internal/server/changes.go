@@ -327,6 +327,7 @@ func (s *Server) savePullNote(r *http.Request, at pullPlace) (any, error) {
 		Side      github.Side `json:"side"`
 		Line      int         `json:"line"`
 		StartLine int         `json:"start_line"`
+		Quote     *string     `json:"quote"` // the lines, if the hub gave them to the page; a copy of a note keeps them
 	}
 	if err := decode(r, &in); err != nil {
 		return nil, err
@@ -335,7 +336,9 @@ func (s *Server) savePullNote(r *http.Request, at pullPlace) (any, error) {
 		return nil, status(http.StatusBadRequest, "the note is not complete")
 	}
 	note := store.PullNote{ID: in.ID, Path: in.Path, Side: string(in.Side), Line: in.Line, StartLine: in.StartLine, Text: in.Text}
-	if in.Seen == 0 && strings.TrimSpace(in.Text) != "" {
+	if in.Quote != nil {
+		note.Quote = *in.Quote
+	} else if in.Seen == 0 && strings.TrimSpace(in.Text) != "" {
 		hunks, _, err := pullreview.Diff{Runner: s.Changes, Project: at.project, Base: in.Base, Head: in.Head}.Hunks(r.Context(), in.Path, in.Old)
 		if err != nil {
 			return nil, gitHubFailed(err)
@@ -371,8 +374,12 @@ func (s *Server) sendPullNotes(r *http.Request, at pullPlace) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if d.Head != in.Head {
-		return nil, status(http.StatusConflict, "the pull request has new commits; refresh, and look at your notes again")
+	base, head, err := pullreview.Commits(ctx, s.Changes, env, at.project, at.url, d.Base)
+	if err != nil {
+		return nil, gitHubFailed(err)
+	}
+	if base != in.Base || head != in.Head {
+		return nil, status(http.StatusConflict, "the pull request has other commits now; refresh, and look at your notes again")
 	}
 	diff := pullreview.Diff{Runner: s.Changes, Project: at.project, Base: in.Base, Head: in.Head}
 	files, err := diff.Files(ctx)

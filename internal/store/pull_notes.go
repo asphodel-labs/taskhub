@@ -66,17 +66,17 @@ func (s *Store) SavePullNote(ctx context.Context, url string, n PullNote, w Pull
 		n.Text = ""
 	}
 	err = s.write(ctx, func(tx *sql.Tx) error {
-		var at, text, attempt, page string
+		var at, text, saved, attempt, page string
 		var sent bool
 		var number int64
-		err := tx.QueryRowContext(ctx, `SELECT url, text, version, attempt, sent, page, number FROM pull_notes WHERE id = ?`, n.ID).Scan(&at, &text, &version, &attempt, &sent, &page, &number)
+		err := tx.QueryRowContext(ctx, `SELECT url, text, quote, version, attempt, sent, page, number FROM pull_notes WHERE id = ?`, n.ID).Scan(&at, &text, &saved, &version, &attempt, &sent, &page, &number)
 		switch {
-		case errors.Is(err, sql.ErrNoRows) && n.Text == "":
-			return nil
-		case errors.Is(err, sql.ErrNoRows) && w.Seen == 0:
-			version = 1
-			_, err = change(ctx, tx, "save a note", `INSERT INTO pull_notes (id, url, path, side, line, start_line, quote, text, page, number, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				n.ID, url, n.Path, n.Side, n.Line, n.StartLine, n.Quote, n.Text, w.Page, w.Number, nowMS())
+		case errors.Is(err, sql.ErrNoRows) && w.Seen == 0: // also without a text: the first change can still be on its way
+			if n.Text != "" {
+				version = 1
+			}
+			_, err = change(ctx, tx, "save a note", `INSERT INTO pull_notes (id, url, path, side, line, start_line, quote, text, version, page, number, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				n.ID, url, n.Path, n.Side, n.Line, n.StartLine, n.Quote, n.Text, version, w.Page, w.Number, nowMS())
 			return err
 		case errors.Is(err, sql.ErrNoRows):
 			return ErrNotesChanged
@@ -92,10 +92,14 @@ func (s *Store) SavePullNote(ctx context.Context, url string, n PullNote, w Pull
 		case sent || attempt != "":
 			return nil
 		}
+		quote := n.Quote
+		if version > 0 {
+			quote = saved
+		}
 		if text != n.Text {
 			version++
 		}
-		_, err = change(ctx, tx, "save a note", `UPDATE pull_notes SET text = ?, version = ?, page = ?, number = ? WHERE id = ?`, n.Text, version, w.Page, w.Number, n.ID)
+		_, err = change(ctx, tx, "save a note", `UPDATE pull_notes SET text = ?, quote = ?, version = ?, page = ?, number = ? WHERE id = ?`, n.Text, quote, version, w.Page, w.Number, n.ID)
 		return err
 	})
 	return version, err

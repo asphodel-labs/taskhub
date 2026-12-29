@@ -42,6 +42,7 @@ func TestPullNotes(t *testing.T) {
 	save(pullA, note("a", "one", 1), "p", 4, 0, 2)
 	save(pullA, note("a", "on", 1), "p", 3, 0, 2) // comes too late
 	save(pullA, note("c", " ", 3), "p", 5, 0, 0)
+	save(pullA, note("c", "late", 3), "p", 4, 0, 0) // the first change comes after the one that emptied it
 	save(pullA, note("c", "x", 3), "p", 6, 0, 1)
 	save(pullA, note("c", "", 3), "p", 7, 1, 2)
 	save(pullA, note("c", "again", 3), "p", 8, 2, 3) // the user goes on after emptying the field

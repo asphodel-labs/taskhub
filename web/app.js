@@ -1107,9 +1107,10 @@ const noteIDs = new Set(); // of the notes that this page has saved, or tried to
 const copies = new Map(); // of notes that another page has changed: {id, last}, the new note that has the text of this page up to its change last
 
 const pullNoteDrafts = logic.drafts(sessionStorage, pullNotesKey, async ({ task: id, text: note }) => {
-  const copy = copies.get(id);
-  if (copy && note.page === notePage && note.number <= copy.last) { // typed before this page knew it
-    keepPullNote({ ...note, id: copy.id, seen: 0 });
+  /** Returns the ID of the copy that this text belongs to, if this page did not know of the other change when it was typed. */
+  const copyOf = () => (note.page === notePage && note.number <= copies.get(id)?.last ? copies.get(id).id : null);
+  if (copyOf()) {
+    keepPullNote({ ...note, id: copyOf(), seen: 0 });
     return true;
   }
   const { api, url, ...rest } = note;
@@ -1131,15 +1132,17 @@ const pullNoteDrafts = logic.drafts(sessionStorage, pullNotesKey, async ({ task:
       tell(line);
       return false; // the page keeps it and tries again
     }
-    const isDeleted = note.text.trim() === '';
+    const known = copyOf(); // two saves can fail at once
+    const isDeleted = !known && note.text.trim() === '';
     const line = isDeleted ? `Your note ${where} was not deleted, because it was changed or sent on another page. Refresh to see it.`
       : `Your note ${where} was also changed, sent or deleted on another page. Your text is now a note of its own. Refresh to see all notes.`;
-    const own = isDeleted ? null : crypto.randomUUID();
-    if (own) {
-      copies.set(id, { id: own, last: noteNumber });
-      keepPullNote({ ...note, id: own, seen: 0 });
+    if (!isDeleted) {
+      if (!known) {
+        copies.set(id, { id: crypto.randomUUID(), last: noteNumber });
+      }
+      keepPullNote({ ...note, id: copies.get(id).id, seen: 0 });
     }
-    changes.copied(id, own, line);
+    changes.copied(id, isDeleted ? null : copies.get(id).id, line);
     tell(line);
     return true;
   }
@@ -1148,7 +1151,8 @@ pullNoteDrafts.all().forEach(({ task }) => noteIDs.add(task));
 
 /** Keeps a note until the hub has it. */
 function keepPullNote(note) {
-  if (!(pullNoteDrafts.get(note.id)?.text.number > note.number)) {
+  const known = pullNoteDrafts.get(note.id)?.text;
+  if (known?.page !== note.page || known.number <= note.number) { // a page that was loaded again counts from the start
     noteIDs.add(note.id);
     pullNoteDrafts.keep(note.id, note);
   }

@@ -238,12 +238,12 @@ export function changesView(on, folds) {
 
   /** Puts the texts that the hub does not have over those that it has given. */
   function putUnsaved(data) {
-    for (const { id, path, side, line, start_line, text, seen, base, head: last } of on.unsaved(data.url)) {
+    for (const { id, path, side, line, start_line, text, quote, seen, base, head: last } of on.unsaved(data.url)) {
       const known = find(data.notes, id);
       if (known) {
         Object.assign(known, { text, version: seen });
       } else if (text.trim() !== '') {
-        data.notes.push({ id, path, side, line, start_line, text, version: seen, quote: '', fits: base === data.base && last === data.head, attempt: '', sending: false });
+        data.notes.push({ id, path, side, line, start_line, text, version: seen, quote, base, head: last, fits: base === data.base && last === data.head, attempt: '', sending: false });
       }
     }
     data.notes = data.notes.filter(({ text }) => text.trim() !== '');
@@ -320,7 +320,7 @@ export function changesView(on, folds) {
       data.notes.push(note);
     }
     const file = data.files.find((one) => one.path === note.path);
-    on.keep({ api: path, url: data.url, id: note.id, text, seen: note.version, base: data.base, head: data.head, path: note.path, old: file?.old ?? '', side: note.side, line: note.line, start_line: note.start_line });
+    on.keep({ api: path, url: data.url, id: note.id, text, seen: note.version, quote: note.quote, base: note.base ?? data.base, head: note.head ?? data.head, path: note.path, old: file?.old ?? '', side: note.side, line: note.line, start_line: note.start_line });
     if (text.trim() === '') {
       data.notes = data.notes.filter((one) => one !== note);
     }
@@ -388,7 +388,7 @@ export function changesView(on, folds) {
     if (known && known === field?.note) {
       return;
     }
-    edit(known ?? { id: crypto.randomUUID(), path: file.path, ...lines, quote: '', text: '', version: 0, fits: true, attempt: '', sending: false });
+    edit(known ?? { id: crypto.randomUUID(), path: file.path, ...lines, quote: null, text: '', version: 0, fits: true, attempt: '', sending: false });
   }
 
   // --- clicks ---
@@ -410,8 +410,10 @@ export function changesView(on, folds) {
       problem = error.status ? error.message : `No answer from the hub (${error.message}). It may have been done: refresh before you try again.`;
     }
     working.delete(key);
-    if (view === opened && !on.closed()) {
-      view.problem = problem;
+    if (view?.data && !on.closed()) { // also if the same changes were opened again
+      if (view === opened) {
+        view.problem = problem;
+      }
       drawTalk();
       drawHead();
     }
@@ -456,7 +458,7 @@ export function changesView(on, folds) {
     let problem = '';
     let info = null;
     try {
-      const { url } = await (await on.call('POST', `${view.path}/changes/send`, { base: data.base, head: data.head, notes }, sendLimit)).json();
+      const { url } = await (await on.call('POST', `${view.path}/changes/send`, { base: data.base, head: data.head, notes }, readLimit)).json();
       info = [`${logic.several(notes.length, 'note')} sent. `, url ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, 'See the review') : ''];
     } catch (error) {
       problem = error.status ? error.message : `No answer from the hub (${error.message}).`;

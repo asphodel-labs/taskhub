@@ -215,12 +215,13 @@ With the worktree goes its local branch, if its changes are in the main branch o
 
 **Autopilot**, for one task or for all, gives the recommended answer after 10 seconds, unless you take over or write to the agent, on the page or in its terminal. If you write before the agent has the answer of autopilot, that answer is withdrawn and the question is open again. It does not answer permission requests or questions without a recommended answer. The agents are told to ask for push, merge and publishing without one.
 
-**Pull requests.** The tab PRs shows the open pull requests that your tasks created on github.com, and for a day those that were merged or closed. A task shows its own at the top.
+**Pull requests.** The tab PRs shows the open pull requests that your tasks created on github.com, and for a day those that were merged or closed. A task shows its own at the top. After them come your other open pull requests in the repositories of the hub's projects, without a task. They come from the check of the Inbox: those among the 500 open ones of these repositories that changed last, or that are assigned to you.
 
 - The hub notices `gh pr create` in a task's session. If an agent creates one in another way, it reports the address.
 - You see the checks, conflicts, the review and the comments. The hub asks GitHub every 2 minutes while the page is open, and when you click Refresh.
 - **Resolve conflicts**, **Address comments** and **Fix checks** send a prepared text to the agent of the task, also if the task is finished. The click allows the agent to push normal commits to the branch of that pull request. It must still ask before it force-pushes, merges or writes on GitHub.
-- The number of open review comments counts the first 100 threads.
+- **Browser** opens the pull request on the Mac without a question of agterm. **Mark ready** and **Make draft** change that on GitHub, after a question.
+- The number of open review comments counts the first 100 threads. One without a task shows no comments.
 
 **Inbox.** The tab Inbox lists open pull requests, issues and discussions on github.com that wait for you: your review is requested, also through a team, the item is assigned to you, or somebody mentions you.
 
@@ -238,7 +239,7 @@ With the worktree goes its local branch, if its changes are in the main branch o
 - **Other PRs** lists the other open pull requests among the 500 of the same repositories that changed last. They do not count in the number on the tab.
 - **Mark ready** and **Make draft** change that on GitHub, after a question. **Hide drafts** leaves drafts out of the list.
 - **Hide** removes an item until something changes in it on GitHub. An item that no longer waits disappears by itself.
-- Your own pull requests are never in the Inbox. Those that your tasks created are in the tab PRs.
+- Your own pull requests are never in the Inbox. They are in the tab PRs.
 - The hub asks GitHub as for the pull requests, with the account of `github_user`, and reads the last 100 items for each reason.
 
 **Stats.** The tab Stats shows the last day on which a task was finished: how many were done, the hours of work, what ran at the same time, the stages that took the time, and how much code changed. When nothing is open, the tab Tasks shows it too.

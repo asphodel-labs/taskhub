@@ -24,7 +24,7 @@ type stateJSON struct {
 	Journal    []journalJSON `json:"journal"`
 	Chat       []entryJSON   `json:"chat"`
 	ChatRead   int64         `json:"chat_read"` // the last message in Chat that the user has seen
-	Pulls      []pullJSON    `json:"pulls"`     // open, or closed within the last day
+	Pulls      []pullJSON    `json:"pulls"`     // open, or closed within the last day; also those of the user without a task
 	Inbox      inboxJSON     `json:"inbox"`
 	Forms      []formJSON    `json:"forms"`      // of new tasks, each waits for the user
 	ChatDraft  string        `json:"chat_draft"` // typed for the router and not sent
@@ -186,7 +186,7 @@ func (s *Server) state(r *http.Request) (any, string, error) {
 		return nil, "", err
 	}
 	out := stateJSON{Title: s.Hub.Title, Now: p.Now, Autopilot: p.Autopilot, Correction: p.Correction, ChatRead: p.ChatRead, ChatDraft: p.ChatDraft,
-		Tasks: []taskJSON{}, Journal: []journalJSON{}, Pulls: s.pullsJSON(p.Pulls), Inbox: s.inboxJSON(p.Inbox), Forms: s.formsJSON(p.Forms)}
+		Tasks: []taskJSON{}, Journal: []journalJSON{}, Pulls: s.openPullsJSON(p), Inbox: s.inboxJSON(p.Inbox), Forms: s.formsJSON(p.Forms)}
 	out.Counts.NeedYou = len(p.Forms)
 	for _, card := range p.Tasks {
 		task, err := s.taskJSON(card)

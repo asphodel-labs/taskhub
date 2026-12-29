@@ -18,11 +18,14 @@ func (f *filler) inbox() error {
 	}
 	draft := item(50*time.Minute, "web/shop", "shop/pull/223", store.InboxPull, store.InboxOpen, "lena", "Remember the last delivery address", "feature")
 	draft.Draft = true
+	own := item(4*time.Hour, "web/docs", "docs/pull/45", store.InboxPull, store.InboxOpen, User, "Explain how to export the data")
+	own.Own, own.Draft = true, true
 	status := func(i store.InboxItem, mergeable, review, checks string) store.InboxItem {
 		i.Mergeable, i.Review, i.Checks = mergeable, review, checks
 		return i
 	}
 	return f.store.SaveInbox(f.ctx, []store.InboxItem{
+		status(own, "MERGEABLE", "REVIEW_REQUIRED", "SUCCESS"),
 		status(draft, "MERGEABLE", "REVIEW_REQUIRED", "PENDING"),
 		status(item(2*time.Hour, "web/docs", "docs/pull/44", store.InboxPull, store.InboxOpen, "jonas", "Fix two broken links in the guide", "documentation"), "MERGEABLE", "APPROVED", "SUCCESS"),
 		status(item(20*time.Minute, "web/shop", "shop/pull/221", store.InboxPull, store.InboxReview, "mira", "Show the delivery date in the cart", "feature", "checkout"), "MERGEABLE", "REVIEW_REQUIRED", "SUCCESS"),

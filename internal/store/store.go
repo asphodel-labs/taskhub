@@ -16,7 +16,7 @@ import (
 )
 
 // schemaVersion is the version of schema.sql with all of laterTables.
-const schemaVersion = 15
+const schemaVersion = 16
 
 // Keys of the meta table. schema.sql adds "revision" and the hub-wide autopilot, "0" or "1".
 const (
@@ -82,11 +82,15 @@ var worktreesSchema string
 //go:embed peer_chat.sql
 var peerChatSchema string
 
+//go:embed own_pulls.sql
+var ownPullsSchema string
+
 // laterTables has the table that each version after the first adds, changes or makes again, from version 2 on.
 var laterTables = []struct{ name, schema string }{{"pulls", pullsSchema}, {"documents", documentsSchema}, {"note_saves", noteSavesSchema},
 	{"dialogs", dialogsSchema}, {"document_questions", documentQuestionsSchema}, {"web_pages", webPagesSchema}, {"inbox", inboxSchema},
 	{"branches", branchesSchema}, {"label_colors", labelColorsSchema}, {"inbox", openPullsSchema},
-	{"forms", formsSchema}, {"inbox", inboxStatusSchema}, {"worktrees", worktreesSchema}, {"forms", peerChatSchema}}
+	{"forms", formsSchema}, {"inbox", inboxStatusSchema}, {"worktrees", worktreesSchema}, {"forms", peerChatSchema},
+	{"inbox", ownPullsSchema}}
 
 var (
 	// ErrMismatch means that the database belongs to another hub, root or window than the config names.

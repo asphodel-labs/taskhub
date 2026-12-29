@@ -20,7 +20,7 @@ const (
 
 type pullJSON struct {
 	ID         int64  `json:"id"`
-	Task       int64  `json:"task"`
+	Task       int64  `json:"task"` // 0 for one of the user that no task created; then ID is that of the inbox
 	TaskTitle  string `json:"task_title"`
 	Project    string `json:"project"`
 	URL        string `json:"url"`
@@ -34,6 +34,16 @@ type pullJSON struct {
 	Comments   int    `json:"comments"`
 	Error      string `json:"error"` // why the last check failed
 	CheckedAt  int64  `json:"checked_at"`
+}
+
+// openPullsJSON returns the pull requests of the tasks, and then the open ones of the user that no task created.
+func (s *Server) openPullsJSON(p store.Page) []pullJSON {
+	list := s.pullsJSON(p.Pulls)
+	for _, i := range p.Inbox.Own {
+		list = append(list, pullJSON{ID: i.ID, Project: s.project(i.ProjectPath), URL: i.URL, Title: i.Title, State: store.PullOpen, Draft: i.Draft,
+			Mergeable: i.Mergeable, Review: i.Review, Checks: i.Checks, Error: p.Inbox.Error, CheckedAt: p.Inbox.CheckedAt})
+	}
+	return list
 }
 
 func (s *Server) pullsJSON(pulls []store.Pull) []pullJSON {
@@ -101,6 +111,16 @@ func (s *Server) checkPulls(ctx context.Context, since time.Time) error {
 		errs = append(errs, s.Store.SavePull(ctx, p.ID, now, failure))
 	}
 	return errors.Join(errs...)
+}
+
+// taskPull returns the address of the pull request of a task that a request names.
+func (s *Server) taskPull(r *http.Request) (string, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return "", err
+	}
+	p, err := s.Store.Pull(r.Context(), id)
+	return p.URL, err
 }
 
 // refreshGitHub asks for a check of the pull requests and the inbox now.

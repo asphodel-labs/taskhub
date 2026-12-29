@@ -237,8 +237,8 @@ function drawPulls(time) {
   const found = logic.pullOrder(state.pulls).filter((pull) => logic.matchesPull(pull, search));
   patchChildren($('filters'), state.pulls.length === 0 ? [] : [refreshButton()]);
   drawInto($('tasks'), found.length > 0
-    ? [h('ul', { class: 'rows', 'data-key': 'pulls' }, ...found.map((pull) => view.pullRow(pull, state.tasks.find(({ id }) => id === pull.task), { time, selected: pull.task === taskID })))]
-    : [h('p', { class: 'empty', 'data-key': 'empty' }, state.pulls.length > 0 ? `No pull request here matches “${search.trim()}”.` : 'No open pull requests. One that a task creates on GitHub appears here.')]);
+    ? [h('ul', { class: 'rows', 'data-key': 'pulls' }, ...found.map((pull) => view.pullRow(pull, state.tasks.find(({ id }) => id === pull.task), { time, selected: pull.task !== 0 && pull.task === taskID })))]
+    : [h('p', { class: 'empty', 'data-key': 'empty' }, state.pulls.length > 0 ? `No pull request here matches “${search.trim()}”.` : 'No open pull requests. Yours in the GitHub repositories of this hub’s projects appear here, also those that a task creates.')]);
 }
 
 /** Makes the filters of the inbox. A chosen one stays, so that the user can take it back. */
@@ -457,6 +457,16 @@ function confirm(question, text, yes, no, choices = null) {
 
 const seen = ({ run, turn, turnNo, state: was }) => ({ run, turn, turn_no: Number(turnNo), state: was });
 
+/** Makes a pull request a draft, or marks it as ready, after a question. from says whose it is, if it is not the user's. */
+async function setDraft(path, url, draft, from = '') {
+  const name = logic.pullName(url);
+  const [what, done] = draft ? ['Make draft', 'a draft'] : ['Mark ready', 'ready for review'];
+  if (await confirm(`${what}: ${name}?`, `${from}GitHub shows the change to everyone who can see it.`, what, 'Cancel')) {
+    await post(`${path}/draft`, { draft });
+    say(`${name} is ${done}.`);
+  }
+}
+
 const actions = {
   autopilot: () => post('/api/autopilot', { on: !state.autopilot }),
   'autopilot-task': ({ task, on }) => {
@@ -497,13 +507,12 @@ const actions = {
   },
   'inbox-draft': async ({ id, draft }) => {
     const item = state.inbox.items.find((one) => one.id === Number(id));
-    const name = logic.pullName(item.url);
-    const [what, done] = draft === 'true' ? ['Make draft', 'a draft'] : ['Mark ready', 'ready for review'];
-    if (await confirm(`${what}: ${name}?`, `This pull request is from ${item.author || 'somebody else'}. GitHub shows the change to everyone who can see it.`, what, 'Cancel')) {
-      await post(`/api/inbox/${id}/draft`, { draft: draft === 'true' });
-      say(`${name} is ${done}.`);
-    }
+    await setDraft(`/api/inbox/${id}`, item.url, draft === 'true', `This pull request is from ${item.author || 'somebody else'}. `);
   },
+  'pull-draft': async ({ url, draft }) => {
+    await setDraft(logic.pullPath(state.pulls.find((one) => one.url === url)), url, draft === 'true');
+  },
+  'pull-browser': ({ url }) => post(`${logic.pullPath(state.pulls.find((one) => one.url === url))}/browser`),
   'inbox-hide': ({ id }) => post(`/api/inbox/${id}/hide`),
   'inbox-browser': ({ id }) => post(`/api/inbox/${id}/browser`),
   'inbox-approve': async ({ id }) => {

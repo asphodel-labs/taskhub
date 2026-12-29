@@ -890,9 +890,9 @@ export function merging(pull, last) {
 /** Returns owner/name of the repository of a pull request. */
 export const repositoryOf = (url) => url.split('/').slice(3, 5).join('/');
 
-/** Returns what the agent can do for a pull request. */
+/** Returns what the agent of its task can do for a pull request. */
 export function pullFixes(pull) {
-  if (pull.state !== 'OPEN') {
+  if (pull.state !== 'OPEN' || !pull.task) {
     return [];
   }
   return [pull.mergeable === 'CONFLICTING' && { what: 'conflicts', label: 'Resolve conflicts' },
@@ -906,8 +906,11 @@ export function matchesPull(pull, search) {
   return search.toLowerCase().split(/\s+/).filter(Boolean).every((word) => (/^#\d+$/.test(word) ? word === `#${pull.task}` : all.includes(word)));
 }
 
-/** Sorts pull requests: the open ones first, then the newest. */
-export const pullOrder = (pulls) => [...pulls].sort((a, b) => isOpenPull(b) - isOpenPull(a) || b.id - a.id);
+/** Sorts pull requests: the open ones first, then the newest of the tasks. Those without a task keep their order. */
+export const pullOrder = (pulls) => [...pulls].sort((a, b) => isOpenPull(b) - isOpenPull(a) || (b.task > 0) - (a.task > 0) || (a.task > 0 ? b.id - a.id : 0));
+
+/** Returns the address of the actions for a pull request. The hub keeps one without a task with the inbox. */
+export const pullPath = ({ id, task }) => `/api/${task ? 'pulls' : 'inbox'}/${id}`;
 
 const reasons = { review: 'Review requested', assigned: 'Assigned to you', mentioned: 'Mentions you', open: 'Open' };
 const kinds = { pull: 'Pull request', issue: 'Issue', discussion: 'Discussion' };

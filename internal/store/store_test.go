@@ -92,7 +92,7 @@ func TestOpenCreates(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "hub.db")); err != nil {
 		t.Error(err)
 	}
-	for key, want := range map[string]string{metaHub: "work", metaVersion: "15", "autopilot": "0"} {
+	for key, want := range map[string]string{metaHub: "work", metaVersion: "16", "autopilot": "0"} {
 		if got, err := getMeta(t.Context(), s.db, key); err != nil || got != want {
 			t.Errorf("meta %s = %q, %v, want %q", key, got, err, want)
 		}
@@ -148,6 +148,7 @@ func TestOpenAtOnce(t *testing.T) {
 func TestUpgrade(t *testing.T) {
 	const dropLabels, dropBot = `ALTER TABLE inbox DROP COLUMN labels`, `ALTER TABLE inbox DROP COLUMN bot`
 	dropStatus := []string{`ALTER TABLE inbox DROP COLUMN mergeable`, `ALTER TABLE inbox DROP COLUMN review`, `ALTER TABLE inbox DROP COLUMN checks`, `ALTER TABLE inbox DROP COLUMN queued`}
+	const dropOwn = `ALTER TABLE inbox DROP COLUMN own`
 	const dropDraft = `ALTER TABLE inbox DROP COLUMN draft`
 	for version, undo := range map[string][]string{
 		"1":  {`DROP TABLE forms`, `DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`, `DROP TABLE note_saves`, `DROP TABLE documents`, `DROP TABLE pulls`},
@@ -160,10 +161,11 @@ func TestUpgrade(t *testing.T) {
 		"8":  {`DROP TABLE forms`, `DROP TABLE label_colors`, `DROP TABLE branches`, dropLabels, dropBot, dropDraft},
 		"9":  {`DROP TABLE forms`, `DROP TABLE label_colors`, dropLabels, dropBot, dropDraft},
 		"10": {`DROP TABLE forms`, dropDraft},
-		"11": append([]string{`DROP TABLE forms`}, dropStatus...),
-		"12": dropStatus,
-		"13": nil,
-		"14": nil,
+		"11": append([]string{`DROP TABLE forms`, dropOwn}, dropStatus...),
+		"12": append([]string{dropOwn}, dropStatus...),
+		"13": {dropOwn},
+		"14": {dropOwn},
+		"15": {dropOwn},
 	} {
 		t.Run("from version "+version, func(t *testing.T) {
 			dir := t.TempDir()
@@ -171,8 +173,11 @@ func TestUpgrade(t *testing.T) {
 			seed(t, s)
 			mustExec(t, s, `INSERT INTO pulls (task_id, url) VALUES (1, 'old')`)
 			mustExec(t, s, `INSERT INTO documents (question_id, name, kind, body, notes) VALUES (2, 'old', 'text', 'a', '[{"from":1,"to":1,"text":"n"}]')`)
-			before := []string{`ALTER TABLE forms DROP COLUMN peer_chat`}
-			if version != "14" {
+			var before []string
+			if version != "15" {
+				before = append(before, `ALTER TABLE forms DROP COLUMN peer_chat`)
+			}
+			if version != "14" && version != "15" {
 				before = append(before, `DROP TABLE worktrees`, `ALTER TABLE pulls DROP COLUMN last_commit`)
 			}
 			for _, query := range append(before, undo...) {
@@ -192,7 +197,7 @@ func TestUpgrade(t *testing.T) {
 			}
 			wg.Wait()
 			s = open(t, dir)
-			if got, err := getMeta(t.Context(), s.db, metaVersion); err != nil || got != "15" {
+			if got, err := getMeta(t.Context(), s.db, metaVersion); err != nil || got != "16" {
 				t.Errorf("version = %q, %v", got, err)
 			}
 			if got := task(t, s, 1); got.Title != "t" {
@@ -223,7 +228,7 @@ func TestUpgrade(t *testing.T) {
 				`INSERT INTO worktrees (path, task_id, first_commit, made_at) VALUES ('/w', 1, 'a', 1)`,
 				`INSERT INTO label_colors (name, color) VALUES ('bug', 1)`,
 				`INSERT INTO inbox (url, kind, reason, title, author, project_path, updated_at, checks) VALUES ('u', 'issue', 'assigned', 't', 'a', '/p', 1, 'ERROR')`,
-				`UPDATE inbox SET queued = 1`,
+				`UPDATE inbox SET queued = 1, own = 1`,
 			} {
 				before := revision(t, s)
 				mustExec(t, s, query)
@@ -242,7 +247,7 @@ func TestOpenRefuses(t *testing.T) {
 	if _, err := Open(t.Context(), dir, "personal"); !errors.Is(err, ErrMismatch) {
 		t.Errorf("open as another hub: %v, want ErrMismatch", err)
 	}
-	mustExec(t, s, `UPDATE meta SET value = '16' WHERE key = 'schema_version'`)
+	mustExec(t, s, `UPDATE meta SET value = '17' WHERE key = 'schema_version'`)
 	if _, err := Open(t.Context(), dir, "work"); err == nil || !strings.Contains(err.Error(), "newer") {
 		t.Errorf("open a newer version: %v, want an error", err)
 	}

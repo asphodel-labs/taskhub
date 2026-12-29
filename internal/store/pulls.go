@@ -85,10 +85,10 @@ func (s *Store) Pull(ctx context.Context, id int64) (Pull, error) {
 	return pulls[0], nil
 }
 
-// DuePulls returns the open pull requests that were not checked since a time.
+// DuePulls returns the open pull requests that were not checked since a time, also those that were opened again.
 func (s *Store) DuePulls(ctx context.Context, since int64) (pulls []Pull, err error) {
 	_, err = s.Read(ctx, func(tx *sql.Tx) error {
-		pulls, err = readPulls(ctx, tx, `pulls.state IN ('', 'OPEN') AND coalesce(checked_at, 0) <= ?`, since)
+		pulls, err = readPulls(ctx, tx, `(pulls.state IN ('', 'OPEN') OR url COLLATE NOCASE IN (SELECT url FROM inbox WHERE own = 1)) AND coalesce(checked_at, 0) <= ?`, since)
 		return err
 	})
 	return pulls, err

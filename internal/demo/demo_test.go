@@ -69,8 +69,8 @@ func TestFill(t *testing.T) {
 	if documents != 2 {
 		t.Errorf("%d documents to review, want a plan and a diff", documents)
 	}
-	if len(p.Inbox.Items) != 6 {
-		t.Errorf("%d items in the inbox, want 6", len(p.Inbox.Items))
+	if len(p.Inbox.Items) != 6 || len(p.Inbox.Own) != 1 {
+		t.Errorf("%d items in the inbox and %d own pull requests, want 6 and 1", len(p.Inbox.Items), len(p.Inbox.Own))
 	}
 	if len(p.Journal) == 0 || len(p.Chat) == 0 {
 		t.Errorf("%d entries in the journal, %d in Chat", len(p.Journal), len(p.Chat))

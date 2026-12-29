@@ -48,11 +48,13 @@ type InboxItem struct {
 	ProjectPath string
 	UpdatedAt   int64
 	TaskID      int64 // that the user started for it, 0 if there is none
+	Own         bool  // an open pull request of the user, which does not wait
 }
 
 // Inbox is what the last check of GitHub found.
 type Inbox struct {
 	Items     []InboxItem
+	Own       []InboxItem    // the open pull requests of the user that no task has created
 	Colors    map[string]int // of the labels, by their name in lower case
 	Error     string         // why the last check failed; the items are then those of the one before
 	CheckedAt int64          // 0 before the first check
@@ -82,12 +84,12 @@ func (s *Store) SaveInbox(ctx context.Context, items []InboxItem, failure string
 			if err != nil {
 				return fmt.Errorf("write the labels: %w", err)
 			}
-			if _, err := change(ctx, tx, "save item", `INSERT INTO inbox (url, kind, reason, title, author, project_path, updated_at, bot, labels, draft, mergeable, review, checks, queued) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			if _, err := change(ctx, tx, "save item", `INSERT INTO inbox (url, kind, reason, title, author, project_path, updated_at, bot, labels, draft, mergeable, review, checks, queued, own) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT (url) DO UPDATE SET reason = excluded.reason, title = excluded.title, author = excluded.author, project_path = excluded.project_path,
 				bot = excluded.bot, labels = excluded.labels, draft = excluded.draft,
-				mergeable = excluded.mergeable, review = excluded.review, checks = excluded.checks, queued = excluded.queued,
+				mergeable = excluded.mergeable, review = excluded.review, checks = excluded.checks, queued = excluded.queued, own = excluded.own,
 				hidden = hidden AND updated_at = excluded.updated_at, updated_at = excluded.updated_at`,
-				i.URL, i.Kind, i.Reason, i.Title, i.Author, i.ProjectPath, i.UpdatedAt, i.Bot, string(labels), i.Draft, i.Mergeable, i.Review, i.Checks, i.Queued); err != nil {
+				i.URL, i.Kind, i.Reason, i.Title, i.Author, i.ProjectPath, i.UpdatedAt, i.Bot, string(labels), i.Draft, i.Mergeable, i.Review, i.Checks, i.Queued, i.Own); err != nil {
 				return err
 			}
 		}
@@ -153,7 +155,7 @@ func (s *Store) StartInboxTask(ctx context.Context, id int64, words func(InboxIt
 	return taskID, err
 }
 
-// inboxOf returns what the page shows: no hidden item, and no pull request that a task has created.
+// inboxOf returns what the page shows: no hidden item, and no pull request that a task has created. Those of the user are apart.
 func inboxOf(ctx context.Context, tx *sql.Tx) (box Inbox, err error) {
 	if box.Error, err = getMeta(ctx, tx, metaInboxError); errors.Is(err, sql.ErrNoRows) {
 		return box, nil // not checked yet
@@ -170,12 +172,15 @@ func inboxOf(ctx context.Context, tx *sql.Tx) (box Inbox, err error) {
 	if box.Colors, err = labelColors(ctx, tx); err != nil {
 		return box, err
 	}
-	box.Items, err = readInbox(ctx, tx, `hidden = 0 AND url NOT IN (SELECT url FROM pulls)`)
+	if box.Items, err = readInbox(ctx, tx, `hidden = 0 AND own = 0 AND url COLLATE NOCASE NOT IN (SELECT url FROM pulls)`); err != nil {
+		return box, err
+	}
+	box.Own, err = readInbox(ctx, tx, `own = 1 AND url COLLATE NOCASE NOT IN (SELECT url FROM pulls)`)
 	return box, err
 }
 
 func readInbox(ctx context.Context, tx *sql.Tx, where string, args ...any) (items []InboxItem, err error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id, url, kind, reason, title, author, project_path, updated_at, coalesce(task_id, 0), bot, labels, draft, mergeable, review, checks, queued
+	rows, err := tx.QueryContext(ctx, `SELECT id, url, kind, reason, title, author, project_path, updated_at, coalesce(task_id, 0), bot, labels, draft, mergeable, review, checks, queued, own
 		FROM inbox WHERE `+where+` ORDER BY updated_at DESC, id`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("read the inbox: %w", err)
@@ -184,7 +189,7 @@ func readInbox(ctx context.Context, tx *sql.Tx, where string, args ...any) (item
 	for rows.Next() {
 		var i InboxItem
 		var labels string
-		if err := rows.Scan(&i.ID, &i.URL, &i.Kind, &i.Reason, &i.Title, &i.Author, &i.ProjectPath, &i.UpdatedAt, &i.TaskID, &i.Bot, &labels, &i.Draft, &i.Mergeable, &i.Review, &i.Checks, &i.Queued); err != nil {
+		if err := rows.Scan(&i.ID, &i.URL, &i.Kind, &i.Reason, &i.Title, &i.Author, &i.ProjectPath, &i.UpdatedAt, &i.TaskID, &i.Bot, &labels, &i.Draft, &i.Mergeable, &i.Review, &i.Checks, &i.Queued, &i.Own); err != nil {
 			return nil, fmt.Errorf("read the inbox: %w", err)
 		}
 		if err := json.Unmarshal([]byte(labels), &i.Labels); err != nil {

@@ -67,27 +67,34 @@ export function doneRow(task, { time, readAt, selected }) {
     openButton(task));
 }
 
+const browserTitle = 'Opens it in the browser of the Mac';
+
+/** Makes the button that marks a draft as ready, or the other way round. */
+const draftButton = ({ draft }, action, data) => button(draft ? 'Mark ready' : 'Make draft', action, { ...data, draft: String(!draft) },
+  { title: draft ? 'Marks the draft as ready for review on GitHub' : 'Makes the pull request a draft on GitHub' });
+
 /** Makes the lines about a pull request: its address and state, and the buttons for its agent. */
-function pullLines(pull, time) {
+function pullLines(pull, time, tools = []) {
   const fixes = logic.pullFixes(pull);
   return [
     h('div', { class: 'line pull' }, h('a', { href: pull.url, target: '_blank', rel: 'noopener noreferrer' }, logic.pullName(pull.url)),
       ...logic.pullLabels(pull).map(({ text, tone }) => h('span', { class: `chip ${tone}` }, text)),
       pull.checked_at ? h('span', { class: 'time' }, `checked ${logic.duration(time - pull.checked_at)} ago`) : null),
     pull.error ? h('p', { class: 'help' }, `GitHub could not be read: ${pull.error}`) : null,
-    fixes.length === 0 ? null : h('div', { class: 'tools' }, ...fixes.map(({ what, label }) => button(label, 'fix', { pull: pull.id, what, task: pull.task },
-      { 'data-key': what, title: 'Sends this to the agent of the task, which may then push to the branch of this pull request' }))),
+    fixes.length + tools.length === 0 ? null : h('div', { class: 'tools' }, ...fixes.map(({ what, label }) => button(label, 'fix', { pull: pull.id, what, task: pull.task },
+      { 'data-key': what, title: 'Sends this to the agent of the task, which may then push to the branch of this pull request' })), ...tools),
   ];
 }
 
-/** Makes the row of a pull request. task is its task, if the page has it. */
+/** Makes the row of a pull request. task is its task, if the page has it. One that no task created has pull.task 0. */
 export function pullRow(pull, task, { time, selected }) {
   const { key, label } = task ? logic.status(task, time) : {};
-  return h('li', { class: `row${selected ? ' selected' : ''}`, 'data-key': `pr${pull.id}`, 'data-do': 'show', 'data-task': pull.task },
+  return h('li', { class: `row${selected ? ' selected' : ''}`, 'data-key': `${pull.task ? 'pr' : 'own'}${pull.id}`, 'data-do': pull.task ? 'show' : null, 'data-task': pull.task || null },
     h('div', { class: 'what' },
-      h('div', { class: 'line' }, h('h3', { title: pull.title }, rowButton({ id: pull.task, title: pull.title || pull.task_title }, selected)), number(pull.task),
+      h('div', { class: 'line' }, h('h3', { title: pull.title }, pull.task ? rowButton({ id: pull.task, title: pull.title || pull.task_title }, selected) : pull.title), pull.task ? number(pull.task) : null,
         task ? h('span', { class: `chip ${key}`, title: 'The task' }, label) : null, projectName('span', pull.project)),
-      ...pullLines(pull, time)));
+      ...pullLines(pull, time, [button('Browser', 'pull-browser', { url: pull.url }, { title: browserTitle }),
+        pull.state === 'OPEN' ? draftButton(pull, 'pull-draft', { url: pull.url }) : null])));
 }
 
 /** Makes the heading of a project in the inbox. A click collapses the project to its heading, or shows its items again. */
@@ -111,8 +118,8 @@ export function inboxRow(item, task, { time, selected }) {
         item.kind === 'pull' ? button('Revdiff', 'inbox-revdiff', { id: item.id }, { title: 'Opens the changes in revdiff, in agterm. Your notes go to GitHub as comments after you confirm it.' }) : null,
         item.kind === 'pull' ? button('Approve…', 'inbox-approve', { id: item.id }, { title: 'Shows how the pull request is now, and asks before it approves it on GitHub' }) : null,
         item.kind === 'pull' ? button('Merge…', 'inbox-merge', { id: item.id }, { title: 'Shows how the pull request is now, and asks before it merges it on GitHub' }) : null,
-        item.kind === 'pull' ? button('Browser', 'inbox-browser', { id: item.id }, { title: 'Opens it in the browser of the Mac' }) : null,
-        item.kind === 'pull' ? button(item.draft ? 'Mark ready' : 'Make draft', 'inbox-draft', { id: item.id, draft: String(!item.draft) }, { title: item.draft ? 'Marks the draft as ready for review on GitHub' : 'Makes the pull request a draft on GitHub' }) : null,
+        item.kind === 'pull' ? button('Browser', 'inbox-browser', { id: item.id }, { title: browserTitle }) : null,
+        item.kind === 'pull' ? draftButton(item, 'inbox-draft', { id: item.id }) : null,
         button('Hide', 'inbox-hide', { id: item.id }, { title: 'Hides this until something changes in it on GitHub' }))));
 }
 

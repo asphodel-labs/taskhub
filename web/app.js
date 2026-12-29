@@ -970,7 +970,78 @@ function drawBox() {
   area.style.height = 'auto';
   area.style.height = `${area.scrollHeight}px`;
   drawNote();
+  drawSkills();
 }
+
+// --- the skills of the task's project, while the box has only "/" and a part of a name ---
+
+const skills = new Map(); // of each project: {list, error}, where list is null until the hub has answered
+const picker = { search: null, at: 0, closed: false, found: [] };
+
+/** Asks for the skills of the task. Those that the page has already stay in the list until then. */
+async function loadSkills({ id, project }) {
+  const known = skills.get(project) ?? { list: null, error: '', loading: false };
+  if (known.loading) {
+    return;
+  }
+  skills.set(project, known);
+  known.loading = true;
+  try {
+    known.list = await (await get(`/api/tasks/${id}/skills`)).json();
+    known.error = '';
+  } catch (error) {
+    known.error = error.message;
+  }
+  known.loading = false;
+  if (!closed) {
+    drawSkills();
+  }
+}
+
+/** Draws the list above the box. An answer to a question and a text for the router cannot call a skill. */
+function drawSkills() {
+  const task = openTask();
+  const usable = task && !area.readOnly && !asked() && document.activeElement === area;
+  const search = usable ? logic.skillSearch(area.value) : null;
+  if (search === null) {
+    picker.closed = false;
+  } else if (picker.search === null) {
+    loadSkills(task);
+  }
+  if (search !== picker.search) {
+    picker.at = 0;
+  }
+  picker.search = search;
+  const { list, error } = skills.get(task?.project) ?? {};
+  picker.found = search === null || picker.closed ? [] : logic.findSkills(list ?? [], search);
+  picker.at = Math.min(picker.at, Math.max(picker.found.length - 1, 0));
+  const line = list ? '' : error ? `The skills are not known: ${error}` : 'Loading the skills…';
+  $('skills').hidden = search === null || picker.closed || picker.found.length === 0 && !line;
+  patchChildren($('skills'), $('skills').hidden ? [] : line ? [h('li', { 'data-key': 'line', role: 'presentation' }, h('span', {}, line))]
+    : picker.found.map(({ name, description, hint }, index) => h('li', { id: `skill-${index}`, role: 'option', 'data-skill': name, 'aria-selected': String(index === picker.at), title: description },
+      h('b', {}, `/${name}`), hint ? h('span', { class: 'hint' }, hint) : null, h('span', {}, description))));
+  if (picker.found.length > 0) {
+    area.setAttribute('aria-activedescendant', `skill-${picker.at}`);
+  } else {
+    area.removeAttribute('aria-activedescendant');
+  }
+}
+
+/** Puts a skill into the box, for the user to go on with what it needs. */
+function takeSkill(name) {
+  write(current(), `/${name} `);
+  area.focus();
+}
+
+$('skills').addEventListener('pointerdown', (event) => event.preventDefault()); // the box keeps the focus
+$('skills').addEventListener('click', (event) => {
+  const option = event.target.closest('[data-skill]');
+  if (option) {
+    takeSkill(option.dataset.skill);
+  }
+});
+area.addEventListener('focus', drawSkills);
+area.addEventListener('blur', drawSkills);
 
 function removeImage(box, url) {
   box.images = box.images.filter((image) => image.url !== url);
@@ -1036,8 +1107,23 @@ area.addEventListener('input', () => { // also before the first answer of the hu
 });
 
 area.addEventListener('keydown', (event) => {
-  // 229 is a key that an input method still works with
-  if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.isComposing && event.keyCode !== 229) {
+  if (event.isComposing || event.keyCode === 229) { // an input method still works with this key
+    return;
+  }
+  const does = $('skills').hidden ? null : logic.skillKey(event, { at: picker.at, found: picker.found, text: area.value });
+  if (does) {
+    event.preventDefault();
+    if (does.take) {
+      takeSkill(does.take);
+      return;
+    }
+    picker.at = does.at ?? picker.at;
+    picker.closed = does.close ?? false;
+    drawSkills();
+    $('skills').children[picker.at]?.scrollIntoView({ block: 'nearest' });
+    return;
+  }
+  if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
     event.preventDefault();
     if (!$('send').disabled && !event.repeat) {
       $('box').requestSubmit();

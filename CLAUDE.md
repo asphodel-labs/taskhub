@@ -22,6 +22,7 @@ See `README.md` for its use, `docs/plans/` for the design, `docs/checks.md` for 
 - `internal/demo`: the sample data of `serve --demo`. It goes through the store like real work, and is then moved into the past.
 - `internal/server`: the HTTP API and the page of one hub, on 127.0.0.1. Agent text becomes HTML here; `document.go` does it for a document to review, with the line numbers for the notes.
 - `internal/github`: read pull requests with `gh`, and get the token of the hub's account.
+- `internal/skills`: ask Claude Code which skills an agent has in a project.
 - `internal/images`: save the images of a hub.
 - `internal/e2e`: tests that run two hubs with the real `taskhub` program, a fake agterm and a fake Claude.
 - `web`: the page, plain HTML, CSS and JavaScript without a build step. `logic.js` has no DOM access and is tested with node; `dom.js` makes and changes elements, `view.js` builds the parts of the page, `review.js` shows an open document and its notes, `app.js` holds the state and sends. A new file goes into `embed.go`.

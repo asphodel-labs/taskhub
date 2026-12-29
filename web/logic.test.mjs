@@ -790,3 +790,29 @@ test('name, order and search of pull requests', () => {
     assert.equal(logic.matchesPull(pull(), search), found, search);
   }
 });
+
+test('skills that match what is typed', () => {
+  for (const [text, want] of [['/', ''], ['/Co', 'co'], ['/review:pr', 'review:pr'], ['', null], ['/commit ', null], ['/commit now', null], ['/tmp/x', null], ['see /co', null], ['/co\n', null]]) {
+    assert.equal(logic.skillSearch(text), want, text);
+  }
+  const skills = ['worktree-pr', 'review:pr', 'print', 'pr', 'docs'].map((name) => ({ name }));
+  const names = (search) => logic.findSkills(skills, search).map(({ name }) => name);
+  assert.deepEqual(names('pr'), ['pr', 'print', 'review:pr', 'worktree-pr']);
+  assert.deepEqual(names(''), ['worktree-pr', 'review:pr', 'print', 'pr', 'docs']);
+  assert.deepEqual(names('x'), []);
+});
+
+test('keys in the list of skills', () => {
+  const found = [{ name: 'pr' }, { name: 'print' }];
+  const press = (key, change = {}, event = {}) => logic.skillKey({ key, ...event }, { at: 0, found, text: '/p', ...change });
+  assert.deepEqual(press('ArrowDown'), { at: 1 });
+  assert.deepEqual(press('ArrowDown', { at: 1 }), { at: 0 });
+  assert.deepEqual(press('ArrowUp'), { at: 1 });
+  assert.deepEqual(press('Enter', { at: 1 }), { take: 'print' });
+  assert.deepEqual(press('Tab', { text: '/pr' }), { take: 'pr' });
+  assert.deepEqual(press('Escape'), { close: true });
+  assert.equal(press('Enter', { text: '/pr' }), null, 'a whole name is sent');
+  assert.equal(press('Enter', {}, { shiftKey: true }), null);
+  assert.equal(press('Enter', { found: [] }), null);
+  assert.equal(press('a'), null);
+});

@@ -21,6 +21,7 @@ import (
 	"github.com/asphodel-labs/taskhub/internal/github"
 	"github.com/asphodel-labs/taskhub/internal/prompts"
 	"github.com/asphodel-labs/taskhub/internal/server"
+	"github.com/asphodel-labs/taskhub/internal/skills"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
@@ -103,7 +104,8 @@ func serve(ctx context.Context, hubName string, runner execx.Runner, listen func
 
 	e := engine.New(engine.Options{Hub: hub, Store: db, Runner: runner, WindowID: window.ID, Binary: binary, Report: report})
 	srv, err := server.New(server.Options{Hub: hub, Store: db, DataDir: dir, Window: window, Wake: e.Wake, Report: report,
-		GitHub: github.Client{Runner: runner, Env: hub.Env, User: hub.GitHubUser}}, listener)
+		GitHub: github.Client{Runner: runner, Env: hub.Env, User: hub.GitHubUser},
+		Skills: skills.Client{Runner: runner, Command: hub.AgentCommand, Env: hub.Env}.List}, listener)
 	if err != nil {
 		return err
 	}
@@ -191,7 +193,7 @@ func serveDemo(ctx context.Context, stdout io.Writer, listen func(port int) (net
 	}
 	defer func() { _ = listener.Close() }() // Run has closed it, except after an early error
 	srv, err := server.New(server.Options{Hub: hub, Store: db, DataDir: dir, Window: agterm.NewWindow(noAgterm{}, "demo"),
-		Wake: func() {}, Report: report}, listener)
+		Wake: func() {}, Report: report, Skills: demo.Skills}, listener)
 	if err != nil {
 		return err
 	}

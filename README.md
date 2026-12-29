@@ -139,6 +139,12 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 
 **Follow a task.** The list shows the stage, the steps and the estimated time. Click a task for its conversation. A text that you write there goes to its agent, also while it works or after the task is finished.
 
+**Use a skill.** Type `/` in the box of a task. The list shows the skills that its agent has: yours, those of your plugins and those of the project. Keep typing to search, ↑ and ↓ move, Enter or Tab takes the name, and Esc closes the list. Add what the skill needs, and send it.
+
+- The hub asks Claude Code for the list each time you type `/`, without a prompt to a model. If that fails, the box says so, and a name that you type yourself still works.
+- Commands that are built into Claude Code are not in the list, see "Good to know".
+- There is no list for a new task, because the router chooses the project only later, and none while a question is open.
+
 **Answer.** "Needs you" at the top counts what waits for you:
 
 - a question of an agent: click an answer (or press Option+1 to 9, then Enter), or write your own

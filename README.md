@@ -141,6 +141,12 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 
 **Follow a task.** The list shows the stage, the steps and the estimated time. Click a task for its conversation. A text that you write there goes to its agent, also while it works or after the task is finished.
 
+**Use a skill.** Type `/` in the box of a task. The list shows the skills that its agent has: yours, those of your plugins and those of the project. Keep typing to search, ↑ and ↓ move, Enter or Tab takes the name, and Esc closes the list. Add what the skill needs, and send it.
+
+- The hub asks Claude Code for the list each time you type `/`, without a prompt to a model. If that fails, the box says so, and a name that you type yourself still works.
+- Commands that are built into Claude Code are not in the list, see "Good to know".
+- There is no list for a new task, because the router chooses the project only later, and none while a question is open.
+
 **Answer.** "Needs you" at the top counts what waits for you:
 
 - a question of an agent: click an answer (or press Option+1 to 9, then Enter), or write your own
@@ -152,18 +158,22 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 **Review a document.** An agent can ask you about a plan, a diff or a draft. The task then has a card "Needs your review" with the button Open document.
 
 - The document covers the page. Click a paragraph or a line to write a note, or "Whole file" at the top for a note on all of it. With the keyboard: ↑ and ↓ move, Enter writes a note, Cmd+Enter saves it, and Esc goes back to the task. While you write a note, Esc cancels what you typed.
-- Send notes sends only the notes. To add an answer, go back to the task: the notes go with every answer that you give there, with one that you pick, your own text, or an approval from Chat. The agent gets them in one message, with the line numbers.
+- The agent can also ask about certain lines. Such a question is a card below them: pick an answer, click it again to take it back, or write your own. The card in the task says how many you have answered. You can send with questions still open; the agent is told which ones. Autopilot answers a document only if each question in it has a recommended answer.
+- Send notes, or Send answers if the document has questions, sends only what you wrote in the document. To add an answer, go back to the task: the notes go with every answer that you give there, with one that you pick, your own text, or an approval from Chat. The agent gets them in one message, with the line numbers.
 - The notes stay when you go back to the task or load the page again. After the first note autopilot does not answer this question any more, also if you delete the note.
 - The document can be open in two pages: the hub keeps the notes of both. If both change the same note, it gets both texts, and the page says so. If the hub cannot save your notes, the page says so too: they are then only in that page.
 - A question can end without your answer, for example because the agent asks a new one or its session ends. The conversation then says how many notes "were not sent with an answer". Open the document there and click "Put the notes into the text box" to send them as a text.
 - The hub shows a copy from the moment of the question. The file must be text in UTF-8 of at most 512 KB.
-- The agents are told to use this instead of webrev or revdiff. If one opens such a page itself, you see it only in its session: click Open session.
+- The agents are told to use this instead of webrev or revdiff. If one opens webrev itself, the hub shows its document in the same way, with the answers "Submit the review" and "Cancel the review". Your notes, and words in the text box, go to webrev. You can also answer in the session: the card then goes away. The card waits while the task has another question for you.
+- revdiff is only in the session: click Open session.
 
 **Read a file.** If an agent or the router names a file in backticks or in a link, and the file exists, its name is a link. A click opens the file in an agterm panel over the page, at the line if the name has one, as in `src/list.go:42`.
 
 - Only files inside the hub's root open. A relative name starts in the folder of the task's project, and in Chat in the root. The agents are told to give the full path for a file in a worktree; if one does not, you see the file of the project folder, which can differ.
 - Markdown is shown rendered, from its start. Pictures and PDFs open too. agterm decides by the name which other files it shows: not HTML, SVG or `go.mod`, for example. The page then says "Agterm cannot show this file".
 - Close the open file before you open another one.
+
+**On a phone** the page shows one view at a time: the list with the box below it, Chat, or a task, which you close with ×. When nothing is open, the last working day takes the place of the list. The overview of the last 24 hours needs a wider screen.
 
 **Chat** has what you wrote to the hub, and the router's answers. Ask there about your tasks.
 
@@ -183,6 +193,12 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 - **Hide** removes an item until something changes in it on GitHub. An item that no longer waits disappears by itself.
 - Pull requests that your tasks created are in the tab PRs instead.
 - The hub asks GitHub as for the pull requests, with the account of `github_user`, and reads the last 100 items for each reason.
+
+**When nothing is open**, the page shows the last day on which a task was finished: how many were done, the hours of work, what ran at the same time, the stages that took the time, and how much code changed.
+
+- Time in which a task waited for you, or was closed, is not work. Click a bar to open its task.
+- The code is what everyone committed on that day to the main branch of the projects that had work, without merge commits. taskhub reads the local branch and the one of `origin` as you fetched it last.
+- A task whose session was closed before a result counts as open.
 
 **Buttons of a task.** Open session shows its terminal, Stop interrupts the agent, Close session ends it, and Start again continues a task whose session was closed: the new agent gets your waiting text or, if there is none, a note of the hub to read the conversation of the task and go on. A finished task closes its session by itself if you never opened it and it has no second agent.
 

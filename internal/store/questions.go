@@ -88,9 +88,11 @@ type Question struct {
 	Images []Attachment
 	// Document is what the user reviews. Only OpenQuestion uses it, without its notes; Store.Document reads it.
 	Document *Document
-	// DocumentName and Notes, the number of saved notes, are set when a question with a document is read.
-	DocumentName string
-	Notes        int
+	// These are set when a question with a document is read: its name, the number of saved notes, the number of
+	// questions in it, and how many of these have a saved answer.
+	DocumentName   string
+	Notes          int
+	Asked, Replied int
 	// Pane is where the second agent asks this on its screen, empty for every other question. SetDialog saves it.
 	Pane string
 }
@@ -207,7 +209,7 @@ func (s *Store) Question(ctx context.Context, id int64) (Question, error) {
 
 // Answer stores the answer of the user or of autopilot. Only the first answer to an open question
 // counts. Offers made for the question expire. The answer to a permission request is only shown: its
-// hook reads it from the question.
+// hook reads it from the question. So is the answer about a web page that the agent waits for: the caller gives it to the page.
 // Every other one waits as a message for the agent, with the saved notes on the question's document. The text may
 // be empty if there are notes. The user's answer clears the task's draft if that is this text for this question.
 func (s *Store) Answer(ctx context.Context, questionID int64, by Author, text string) error {
@@ -242,8 +244,15 @@ func answer(ctx context.Context, tx *sql.Tx, questionID int64, by Author, text s
 		if isOption {
 			text = strings.TrimSuffix(text, RecommendedMark)
 		}
-		if text, err = withNotes(ctx, tx, q.ID, text); err != nil {
+		if text, err = withNotes(ctx, tx, q.ID, by, text); err != nil {
 			return err
+		}
+		waits, err := pageWaits(ctx, tx, q)
+		if err != nil {
+			return err
+		}
+		if waits {
+			m.IdleOnly, m.State = false, MessageShown
 		}
 	}
 	m.Body = text
@@ -461,7 +470,7 @@ func (s *Store) SendOffer(ctx context.Context, offerID int64) error {
 		if err != nil {
 			return fmt.Errorf("send offer: %w", err)
 		}
-		if m.Body, err = withNotes(ctx, tx, question, m.Body); err != nil {
+		if m.Body, err = withNotes(ctx, tx, question, AuthorUser, m.Body); err != nil {
 			return err
 		}
 		if err := saveAnswer(ctx, tx, question, AuthorUser, m.Body); err != nil {
@@ -478,10 +487,10 @@ func expireOffers(ctx context.Context, tx *sql.Tx, taskID int64) error {
 }
 
 // newestQuestion returns the number of the task's last question that a text can answer, open or
-// not, or 0. A permission request is answered only by its options.
+// not, or 0. A permission request is answered only by its options, and the answer about a web page must reach the page.
 func newestQuestion(ctx context.Context, tx *sql.Tx, taskID int64) (id int64, err error) {
 	err = tx.QueryRowContext(ctx, `SELECT coalesce(max(id), 0) FROM questions
-		WHERE task_id = ? AND source IN ('need', 'silence')`, taskID).Scan(&id)
+		WHERE task_id = ? AND source IN ('need', 'silence') AND id NOT IN (SELECT question_id FROM web_pages)`, taskID).Scan(&id)
 	if err != nil {
 		return 0, fmt.Errorf("find newest question: %w", err)
 	}
@@ -538,7 +547,7 @@ func stale(ctx context.Context, tx *sql.Tx, m Message) (string, error) {
 		return "", nil
 	}
 	newest, err := newestQuestion(ctx, tx, m.TaskID)
-	if err != nil || newest == question {
+	if err != nil || newest <= question { // below it if the question is about a web page
 		return "", err
 	}
 	return reasonNewQuestion, nil
@@ -549,11 +558,13 @@ func getQuestion(ctx context.Context, q querier, id int64) (Question, error) {
 	var options string
 	err := q.QueryRowContext(ctx, `SELECT id, task_id, run_id, source, text, options, recommended, state, answer, answered_by,
 		held, coalesce(auto_at, 0), opened_at, coalesce(resolved_at, 0), coalesce(hook_pid, 0), coalesce(hook_started, 0), agent_id, prompt_id, tool, input,
-		coalesce(name, ''), coalesce(json_array_length(notes), 0), coalesce(pane_id, '')
+		coalesce(name, ''), (SELECT count(*) FROM json_each(notes) WHERE value ->> 'question' IS NULL),
+		(SELECT count(*) FROM document_questions WHERE document_questions.question_id = questions.id),
+		(SELECT count(*) FROM json_each(notes) WHERE value ->> 'question' IS NOT NULL), coalesce(pane_id, '')
 		FROM questions LEFT JOIN documents ON documents.question_id = id LEFT JOIN dialogs ON dialogs.question_id = id WHERE id = ?`, id).
 		Scan(&a.ID, &a.TaskID, &a.RunID, &a.Source, &a.Text, &options, &a.Recommended, &a.State, &a.Answer, &a.AnsweredBy,
 			&a.Held, &a.AutoAt, &a.OpenedAt, &a.ResolvedAt, &a.Hook.PID, &a.Hook.StartedAt, &a.AgentID, &a.PromptID, &a.Tool, &a.Input,
-			&a.DocumentName, &a.Notes, &a.Pane)
+			&a.DocumentName, &a.Notes, &a.Asked, &a.Replied, &a.Pane)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Question{}, fmt.Errorf("question %d: %w", id, ErrNotFound)
 	}

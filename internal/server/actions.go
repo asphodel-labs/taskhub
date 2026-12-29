@@ -19,6 +19,7 @@ import (
 	"github.com/asphodel-labs/taskhub/internal/claudelog"
 	"github.com/asphodel-labs/taskhub/internal/images"
 	"github.com/asphodel-labs/taskhub/internal/store"
+	"github.com/asphodel-labs/taskhub/internal/webrev"
 )
 
 const (
@@ -73,15 +74,64 @@ func (s *Server) answer(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if q.Pane != "" {
+	page, pageErr := s.Store.WebPage(r.Context(), id)
+	switch {
+	case q.Pane != "":
 		err = s.answerDialog(r, q, in.Text)
-	} else {
+	case pageErr == nil:
+		err = s.answerPage(r, q, page, in.Text)
+	case errors.Is(pageErr, store.ErrNotFound):
 		err = s.Store.Answer(r.Context(), id, store.AuthorUser, in.Text)
+	default:
+		return nil, pageErr
 	}
 	if errors.Is(err, store.ErrQuestionClosed) {
 		return nil, s.outdated(r, q.TaskID, err)
 	}
 	return nil, s.wakeAfter(err)
+}
+
+// answerPage gives the user's answer to the webrev that waits in the session of an agent, and then saves it. The question
+// stays open if agterm refuses.
+func (s *Server) answerPage(r *http.Request, q store.Question, page store.WebPage, text string) error {
+	closed := fmt.Errorf("question %d: %w", q.ID, store.ErrQuestionClosed)
+	if q.State != store.QuestionOpen {
+		return closed
+	}
+	d, err := s.Store.Document(r.Context(), q.ID)
+	if err != nil {
+		return err
+	}
+	words := "" // for the whole file
+	if text != store.AnswerSubmit && text != store.AnswerCancel && (text != "" || len(d.Notes) == 0) {
+		if words, err = store.CleanText(text); err != nil {
+			return err
+		}
+	}
+	run, err := s.Store.Run(r.Context(), q.RunID)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := agtermContext(r)
+	defer cancel()
+	tree, err := s.Window.Tree(ctx)
+	if err != nil {
+		return s.agtermFailed(err)
+	}
+	session, _ := tree.Local(run.SessionID)
+	// submit cannot name a page, so another one could get the answer
+	if !slices.ContainsFunc(session.Pages, func(p agterm.Page) bool { return p.ID == page.ID }) {
+		return errors.Join(s.Store.CloseQuestion(ctx, q.ID), closed)
+	}
+	if text == store.AnswerCancel {
+		err = s.Window.ClosePage(ctx, run.SessionID, page.Pane)
+	} else {
+		err = s.Window.SubmitPage(ctx, run.SessionID, page.Pane, webrev.Notes(page.Path, words, d.Notes))
+	}
+	if err != nil {
+		return s.agtermFailed(err)
+	}
+	return s.Store.Answer(ctx, q.ID, store.AuthorUser, text)
 }
 
 // answerDialog presses the digit of an answer in the pane of the second agent, if its screen still shows the question.
@@ -146,7 +196,17 @@ func (s *Server) document(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := documentJSON{Name: d.Name, Kind: d.Kind, Notes: d.Notes, Open: q.State == store.QuestionOpen}
+	if q.AnsweredBy == store.AuthorAutopilot { // it gave the recommended answers, and had no notes
+		d.Notes = d.Recommended()
+	}
+	out := documentJSON{Name: d.Name, Kind: d.Kind, Notes: d.Notes, Open: q.State == store.QuestionOpen, Questions: []placeJSON{}}
+	for _, one := range d.Questions {
+		text, err := toHTML(one.Text, folder{}) // without links to files, as in the document
+		if err != nil {
+			return nil, err
+		}
+		out.Questions = append(out.Questions, placeJSON{one.From, one.To, one.Text, text, one.Options, one.Recommended})
+	}
 	if out.HTML, err = documentHTML(d); err != nil {
 		return nil, err
 	}

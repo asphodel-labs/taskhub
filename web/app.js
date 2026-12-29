@@ -18,6 +18,7 @@ let tab = 'tasks';
 let filter = '';
 let older = false; // Done shows also what was finished more than a day ago
 let taskID = 0; // of the open task, 0 if there is none
+let lastDay = null; // the last answer of /api/quiet: {..., etag}, only while nothing is open
 let shown = null; // the last answer of /api/tasks/{id} for it: {now, task, messages, etag}
 let arriving = false; // the open task has not been drawn yet
 let closed = false; // another server has this address now
@@ -27,6 +28,8 @@ const held = new Set(); // questions that the user took over from autopilot
 const running = new Set(); // clicks that the hub works on
 
 const now = () => Date.now() + skew;
+/** Says whether the right side shows the last day, or would if it had it. */
+const quiet = () => tab === 'tasks' && !taskID && state !== null && logic.isQuiet(state);
 const openTask = () => shown?.task ?? state?.tasks.find(({ id }) => id === taskID);
 
 // --- requests ---
@@ -95,9 +98,11 @@ async function poll() {
   const mine = ++newest;
   try {
     const all = older && tab === 'done';
-    const [res, taskRes] = await Promise.all([get(all ? '/api/state?all=1' : '/api/state', etag), taskID ? get(`/api/tasks/${taskID}`, shown?.etag) : null]);
+    const [res, taskRes, dayRes] = await Promise.all([get(all ? '/api/state?all=1' : '/api/state', etag), taskID ? get(`/api/tasks/${taskID}`, shown?.etag) : null,
+      quiet() ? get('/api/quiet', lastDay?.etag) : null]);
     const next = res.status === 304 ? null : await res.json();
     const task = !taskRes || taskRes.status === 304 ? null : await taskRes.json();
+    const day = !dayRes || dayRes.status === 304 ? null : await dayRes.json();
     if (mine !== newest || closed) {
       return;
     }
@@ -110,8 +115,17 @@ async function poll() {
     if (task) {
       shown = { ...task, etag: taskRes.headers.get('ETag') ?? '' };
     }
-    if (next || task) {
+    if (day) {
+      lastDay = { ...day, etag: dayRes.headers.get('ETag') ?? '' };
+    } else if (!logic.isQuiet(state)) {
+      lastDay = null; // the next one is another one
+    }
+    if (next || task || day) {
       draw();
+    }
+    if (quiet() && !lastDay) {
+      poll(); // at once, so that the journal is not seen first
+      return;
     }
   } catch (error) {
     if (mine !== newest || closed) {
@@ -249,6 +263,9 @@ function drawSide(onlyTimes = false) {
   const time = now();
   const head = (name, line) => [h('h2', { id: 'side-title', tabindex: '-1' }, name), h('p', { id: 'summary' }, line)];
   document.body.classList.toggle('has-task', taskID !== 0);
+  document.body.classList.toggle('has-chat', tab === 'chat' && taskID === 0);
+  const isDay = quiet() && lastDay !== null && lastDay.ended_at > 0;
+  document.body.classList.toggle('has-day', isDay);
   if (taskID) {
     const task = openTask();
     if (task) {
@@ -270,6 +287,16 @@ function drawSide(onlyTimes = false) {
     drawInto($('side'), view.outcome(result));
     return;
   }
+  if (isDay !== showsDay) {
+    showsDay = isDay;
+    $('side').scrollTop = 0;
+  }
+  if (isDay) {
+    const day = logic.lastDay(lastDay, time);
+    patchChildren($('side-head'), head('All quiet', day.line));
+    drawInto($('side'), view.lastDay(day));
+    return;
+  }
   const chat = tab === 'chat';
   patchChildren($('side-head'), chat ? head('Chat', 'What you wrote to the hub, and its answers') : head('Last 24 hours', logic.summary(state, time)));
   const heldUp = logic.heldUp(state.chat);
@@ -278,7 +305,7 @@ function drawSide(onlyTimes = false) {
     : [h('ol', { class: chat ? 'chat' : 'journal', 'data-key': tab }, ...view.withDays(lines, time))], true);
 }
 
-const pickOf = (question) => ({ at: question.recommended ?? 0, picked: -1, sending: running.has(`reply${question.id}`), notes: logic.noteCount(question, noteDrafts.get(question.id)), ...picks.get(question.id) });
+const pickOf = (question) => ({ at: question.recommended ?? 0, picked: -1, sending: running.has(`reply${question.id}`), notes: logic.noteLine(question, noteDrafts.get(question.id)), ...picks.get(question.id) });
 
 const receipts = logic.receipts((name, upTo) => (name === 'chat' ? post('/api/chat/read', { message: upTo }) : post(`/api/tasks/${name}/read`, { finished_at: upTo })));
 
@@ -303,6 +330,11 @@ async function markRead() {
 
 // --- where the user is ---
 
+let showsDay = false; // the right side was last drawn with the last day
+
+/** Says whether the right side is read from its start and not from its end. */
+const startsAtTop = () => !taskID && (tab === 'done' || showsDay);
+
 /** Leaves the right side as it is drawn for the first time: its end is in view. */
 function toEnd() {
   $('side').scrollTop = $('side').scrollHeight;
@@ -325,7 +357,7 @@ function go(name, id = 0) {
     arriving = id !== 0;
   }
   draw();
-  if (moves && tab === 'done' && !id) {
+  if (moves && startsAtTop()) {
     $('side').scrollTop = 0;
   } else if (moves) {
     toEnd();
@@ -806,12 +838,12 @@ const review = reader({
 async function openDocument(question) {
   const task = taskID;
   await noteDrafts.flush(question);
-  const { name, html, notes, open } = await (await get(`/api/documents/${question}`)).json();
+  const { name, html, notes, questions, open } = await (await get(`/api/documents/${question}`)).json();
   if (closed || task !== taskID) {
     return;
   }
   const waiting = noteDrafts.get(question);
-  const opened = { ...logic.pageNotes(notes, waiting), question, name, html, open, at: reviews.get(question)?.at ?? 0, sending: false, problem: waiting ? notesProblem(question) : '', merged: reviews.get(question)?.merged ?? false };
+  const opened = { ...logic.pageNotes(notes, waiting), question, name, html, questions, open, at: reviews.get(question)?.at ?? 0, sending: false, problem: waiting ? notesProblem(question) : '', merged: reviews.get(question)?.merged ?? false };
   if (open || waiting) {
     reviews.set(question, opened);
   }
@@ -836,7 +868,7 @@ function drawDocument() {
     opened.open &&= questionOf(question) !== undefined;
   }
   const { text, html, unsent_notes: unsent, answered } = reviewEntry(question);
-  const can = logic.documentState({ open: opened.open, notes, unsaved: noteDrafts.get(question) !== null, unsent, answered });
+  const can = logic.documentState({ open: opened.open, notes, unsaved: noteDrafts.get(question) !== null, unsent, answered, asked: opened.questions.length });
   review.draw({ text, html, ...can, edit: can.edit && !opened.sending });
 }
 
@@ -1060,7 +1092,78 @@ function drawBox() {
   area.style.height = 'auto';
   area.style.height = `${area.scrollHeight}px`;
   drawNote();
+  drawSkills();
 }
+
+// --- the skills of the task's project, while the box has only "/" and a part of a name ---
+
+const skills = new Map(); // of each project: {list, error}, where list is null until the hub has answered
+const picker = { search: null, at: 0, closed: false, found: [] };
+
+/** Asks for the skills of the task. Those that the page has already stay in the list until then. */
+async function loadSkills({ id, project }) {
+  const known = skills.get(project) ?? { list: null, error: '', loading: false };
+  if (known.loading) {
+    return;
+  }
+  skills.set(project, known);
+  known.loading = true;
+  try {
+    known.list = await (await get(`/api/tasks/${id}/skills`)).json();
+    known.error = '';
+  } catch (error) {
+    known.error = error.message;
+  }
+  known.loading = false;
+  if (!closed) {
+    drawSkills();
+  }
+}
+
+/** Draws the list above the box. An answer to a question and a text for the router cannot call a skill. */
+function drawSkills() {
+  const task = openTask();
+  const usable = task && !area.readOnly && !asked() && document.activeElement === area;
+  const search = usable ? logic.skillSearch(area.value) : null;
+  if (search === null) {
+    picker.closed = false;
+  } else if (picker.search === null) {
+    loadSkills(task);
+  }
+  if (search !== picker.search) {
+    picker.at = 0;
+  }
+  picker.search = search;
+  const { list, error } = skills.get(task?.project) ?? {};
+  picker.found = search === null || picker.closed ? [] : logic.findSkills(list ?? [], search);
+  picker.at = Math.min(picker.at, Math.max(picker.found.length - 1, 0));
+  const line = list ? '' : error ? `The skills are not known: ${error}` : 'Loading the skills…';
+  $('skills').hidden = search === null || picker.closed || picker.found.length === 0 && !line;
+  patchChildren($('skills'), $('skills').hidden ? [] : line ? [h('li', { 'data-key': 'line', role: 'presentation' }, h('span', {}, line))]
+    : picker.found.map(({ name, description, hint }, index) => h('li', { id: `skill-${index}`, role: 'option', 'data-skill': name, 'aria-selected': String(index === picker.at), title: description },
+      h('b', {}, `/${name}`), hint ? h('span', { class: 'hint' }, hint) : null, h('span', {}, description))));
+  if (picker.found.length > 0) {
+    area.setAttribute('aria-activedescendant', `skill-${picker.at}`);
+  } else {
+    area.removeAttribute('aria-activedescendant');
+  }
+}
+
+/** Puts a skill into the box, for the user to go on with what it needs. */
+function takeSkill(name) {
+  write(current(), `/${name} `);
+  area.focus();
+}
+
+$('skills').addEventListener('pointerdown', (event) => event.preventDefault()); // the box keeps the focus
+$('skills').addEventListener('click', (event) => {
+  const option = event.target.closest('[data-skill]');
+  if (option) {
+    takeSkill(option.dataset.skill);
+  }
+});
+area.addEventListener('focus', drawSkills);
+area.addEventListener('blur', drawSkills);
 
 function removeImage(box, url) {
   box.images = box.images.filter((image) => image.url !== url);
@@ -1126,8 +1229,23 @@ area.addEventListener('input', () => { // also before the first answer of the hu
 });
 
 area.addEventListener('keydown', (event) => {
-  // 229 is a key that an input method still works with
-  if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.isComposing && event.keyCode !== 229) {
+  if (event.isComposing || event.keyCode === 229) { // an input method still works with this key
+    return;
+  }
+  const does = $('skills').hidden ? null : logic.skillKey(event, { at: picker.at, found: picker.found, text: area.value });
+  if (does) {
+    event.preventDefault();
+    if (does.take) {
+      takeSkill(does.take);
+      return;
+    }
+    picker.at = does.at ?? picker.at;
+    picker.closed = does.close ?? false;
+    drawSkills();
+    $('skills').children[picker.at]?.scrollIntoView({ block: 'nearest' });
+    return;
+  }
+  if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
     event.preventDefault();
     if (!$('send').disabled && !event.repeat) {
       $('box').requestSubmit();
@@ -1236,7 +1354,7 @@ $('side').addEventListener('scroll', ({ target }) => {
   following = atEnd(target);
 });
 new ResizeObserver(() => {
-  if (following && !closed && (tab !== 'done' || taskID) && mayFollow($('side'))) {
+  if (following && !closed && !startsAtTop() && mayFollow($('side'))) {
     toEnd();
   }
 }).observe($('side'));

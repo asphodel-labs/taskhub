@@ -48,8 +48,12 @@ type Pane struct {
 
 // Page is a page in an overlay.
 type Page struct {
+	ID   string `json:"id"`
 	Pane string `json:"pane"` // empty if it covers the whole session
 	URL  string `json:"url"`  // empty for a file
+	File string `json:"file"`
+	// State is loaded once the page can be read.
+	State string `json:"state"`
 }
 
 // Local returns the session with this id. A session that runs on another host is not found.

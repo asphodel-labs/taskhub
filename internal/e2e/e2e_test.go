@@ -722,6 +722,58 @@ func TestReview(t *testing.T) {
 	}
 }
 
+// TestWebrev: an agent opens webrev itself, and gets the notes of the hub from it.
+func TestWebrev(t *testing.T) {
+	d := newDesk(t)
+	d.up("work")
+	agent, u := d.startTask("work", "Make a plan")
+	d.agterm.mu.Lock()
+	agent.session.webrev = `{"path":"docs/plan.md","kind":"markdown","source":"# Plan\n\nFirst the table\n"}`
+	d.agterm.mu.Unlock()
+	var question int64
+	d.until("the review", func() bool {
+		got, _ := d.task("work", 1)
+		if len(got.Questions) == 1 {
+			question = got.Questions[0].ID
+		}
+		return question != 0
+	})
+	contains(t, "document", d.document("work", question).HTML, "First the table")
+	d.saveNotes("work", question, store.Note{From: 3, To: 3, Text: "Why first?"})
+	d.post("work", fmt.Sprintf("/api/questions/%d/answer", question), object{"text": ""})
+	d.agterm.mu.Lock()
+	submitted := slices.Clone(agent.session.submitted)
+	d.agterm.mu.Unlock()
+	if want := []string{"## docs/plan.md:3 ( )\nWhy first?\n"}; !slices.Equal(submitted, want) {
+		t.Errorf("webrev got %q, want %q", submitted, want)
+	}
+	d.passes("work")
+	u.run("finish 'The plan is ready.' --good")
+	u.end("")
+	if got, _ := d.task("work", 1); got.State != "done" || got.NeedsYou {
+		t.Errorf("task = %+v, want it in Done", got)
+	}
+}
+
+// TestReviewWithQuestions: the user answers one of two questions in the document, the server restarts, and the answer from
+// the card takes the saved one with it.
+func TestReviewWithQuestions(t *testing.T) {
+	d := newDesk(t)
+	d.up("work")
+	agent, u := d.startTask("work", "Plan the login")
+	d.must(os.WriteFile(filepath.Join(agent.dir, "plan.md"), []byte("# Plan\n\nFirst the table.\n"), 0o600))
+	u.run("review plan.md 'Right?' 'Approve' --at '3: Which table?\n- users (Recommended)\n- people' --at '1: What title?'")
+	u.end("")
+	got, _ := d.task("work", 1)
+	question := got.Questions[0].ID
+	d.saveNotes("work", question, store.Note{From: 3, To: 3, Text: "people", Question: 1})
+	d.must(d.killServer("work"))
+	d.up("work")
+	d.post("work", fmt.Sprintf("/api/questions/%d/answer", question), object{"text": "Approve"})
+	d.next(agent, "Approve\n\nAnswers on plan.md:\n\n## line 1\n> # Plan\nQuestion: What title?\nNot answered.\n\n"+
+		"## line 3\n> First the table.\nQuestion: Which table?\nAnswer: people").end("")
+}
+
 // TestSeparation: with two hubs at work, nothing of one is in the other, and no agent can act in the other one.
 func TestSeparation(t *testing.T) {
 	d := newDesk(t)

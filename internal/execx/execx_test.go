@@ -3,6 +3,7 @@ package execx
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -71,5 +72,15 @@ func TestExecEnv(t *testing.T) {
 	ctx := WithEnv(t.Context(), map[string]string{"TASKHUB_A": "new"})
 	if stdout, _, _, err := (Exec{}).Run(ctx, "", "/bin/sh", "-c", "echo $TASKHUB_A $TASKHUB_B"); err != nil || stdout != "new kept\n" {
 		t.Errorf("stdout = %q, %v", stdout, err)
+	}
+}
+
+func TestExecDir(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stdout, _, _, err := (Exec{}).Run(WithDir(t.Context(), dir), "", "/bin/sh", "-c", "pwd -P"); err != nil || stdout != dir+"\n" {
+		t.Errorf("stdout = %q, %v, want %q", stdout, err, dir)
 	}
 }

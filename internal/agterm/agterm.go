@@ -230,6 +230,39 @@ func (w *Window) EnsurePage(ctx context.Context, session, url string) (opened bo
 	return false, refused
 }
 
+// ReadPage returns the HTML of a page over a session, or over one of its panes if pane is not empty.
+func (w *Window) ReadPage(ctx context.Context, session, pane string) (string, error) {
+	res, err := w.onPage(ctx, session, pane, "page")
+	if err == nil && res.Document == nil {
+		err = errors.New("agtermctl session overlay page: the reply has no document")
+	}
+	if err != nil {
+		return "", err
+	}
+	return res.Document.HTML, nil
+}
+
+// SubmitPage closes a page with an answer, as the page itself would. The program that waits for the page gets the answer.
+// It can be empty: agtermctl takes that only as an argument of its own, not as "--value=". A value cannot start with "-".
+func (w *Window) SubmitPage(ctx context.Context, session, pane, value string) error {
+	_, err := w.onPage(ctx, session, pane, "submit", "--value", value)
+	return err
+}
+
+// ClosePage closes a page without an answer.
+func (w *Window) ClosePage(ctx context.Context, session, pane string) error {
+	_, err := w.onPage(ctx, session, pane, "close")
+	return err
+}
+
+func (w *Window) onPage(ctx context.Context, session, pane string, args ...string) (result, error) {
+	args = append([]string{"session", "overlay"}, args...)
+	if pane != "" {
+		args = append(args, "--pane", pane)
+	}
+	return w.onSession(ctx, "", session, args...)
+}
+
 // OpenFile shows a file in a panel over a session, and over a page on one of its panes. line is 0 for none, and
 // counts only for a file that is shown as text.
 // agterm refuses it while another panel is open, and for a file that it cannot show.
@@ -291,7 +324,11 @@ type result struct {
 	Text    *string      `json:"text"`
 	Windows []WindowInfo `json:"windows"`
 	Tree    *Tree        `json:"tree"`
-	Cursor  *struct {
+	// Document is what an overlay shows.
+	Document *struct {
+		HTML string `json:"html"`
+	} `json:"document"`
+	Cursor *struct {
 		Column *int `json:"column"`
 	} `json:"cursor"`
 }

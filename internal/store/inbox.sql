@@ -1,4 +1,4 @@
--- Added in version 6. The items on GitHub that wait for the user, as the last check found them.
+-- Added in version 8. The items on GitHub that wait for the user, as the last check found them.
 CREATE TABLE inbox (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,      -- never used again: a click must not count for a later item
     url          TEXT    NOT NULL UNIQUE,

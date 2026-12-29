@@ -27,6 +27,14 @@ type pane struct {
 	Device string `json:"device,omitempty"`
 }
 
+type page struct {
+	ID    string `json:"id"`
+	Pane  string `json:"pane,omitempty"`
+	URL   string `json:"url,omitempty"`
+	File  string `json:"file,omitempty"`
+	State string `json:"state"`
+}
+
 type session struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
@@ -42,8 +50,11 @@ type session struct {
 	Presenters     *struct{} `json:"presenters,omitempty"`
 	ActivePanes    []string  `json:"activePanes"`
 	Surfaces       []pane    `json:"surfaces"`
+	Pages          []page    `json:"htmlOverlays,omitempty"`
 
 	page      string // over the left pane
+	html      string // of its pages
+	reads     int    // of its pages
 	hidesWork bool   // agterm does not say which panes work
 }
 
@@ -199,7 +210,12 @@ func (w *world) do(command string, value func(string) string, stdin string) any 
 	case "session status":
 		w.session(value("--target")).Status = strings.TrimSuffix(value("status"), "idle") // a session shows no idle
 	case "session overlay":
-		w.session(value("--target")).page = value("--url")
+		s := w.session(value("--target"))
+		if value("--url") == "" {
+			s.reads++
+			return map[string]any{"document": map[string]string{"html": s.html}}
+		}
+		s.page = value("--url")
 	case "session restart":
 		s := w.session(value("--target"))
 		if id != s.ID+"-right" {

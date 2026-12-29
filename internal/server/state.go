@@ -86,6 +86,8 @@ type questionJSON struct {
 	OpenedAt    int64        `json:"opened_at"`
 	Document    string       `json:"document"` // the name of the document to review, empty if there is none
 	Notes       int          `json:"notes"`    // the number of saved notes on it
+	Asked       int          `json:"asked"`    // the number of questions in it
+	Replied     int          `json:"replied"`  // how many of these have a saved answer
 	Second      bool         `json:"second"`   // the second agent asks it on its screen
 }
 
@@ -96,6 +98,17 @@ type documentJSON struct {
 	Notes     []store.Note       `json:"notes"`
 	NotesText string             `json:"notes_text"` // the notes as the agent gets them
 	Open      bool               `json:"open"`       // the question still waits for an answer
+	Questions []placeJSON        `json:"questions"`
+}
+
+// placeJSON is a question of the agent about some lines of a document.
+type placeJSON struct {
+	From        int      `json:"from"`
+	To          int      `json:"to"`
+	Text        string   `json:"text"`
+	HTML        string   `json:"html"` // safe
+	Options     []string `json:"options"`
+	Recommended *int     `json:"recommended"`
 }
 
 type offerJSON struct {
@@ -132,6 +145,7 @@ type entryJSON struct {
 	Question  int64              `json:"question"`
 	Document  string             `json:"document"`     // the name of the document that the question is about
 	Unsent    int                `json:"unsent_notes"` // saved notes on it, if the question closed without an answer
+	Asked     int                `json:"asked"`        // the number of questions in it
 	Answered  bool               `json:"answered"`     // the user answered the question about it, with the saved notes
 	Offer     int64              `json:"offer"`
 	Source    int64              `json:"source"`      // the message that this one belongs to
@@ -240,7 +254,7 @@ func (s *Server) taskJSON(c store.TaskCard) (taskJSON, error) {
 func (s *Server) questionJSON(q store.Question, project string) (questionJSON, error) {
 	text, err := toHTML(q.Text, s.folder(project))
 	out := questionJSON{ID: q.ID, Source: q.Source, Text: q.Text, HTML: text, Options: q.Options, Recommended: q.Recommended,
-		AutoAt: q.AutoAt, Held: q.Held, OpenedAt: q.OpenedAt, Document: q.DocumentName, Notes: q.Notes, Second: q.Pane != ""}
+		AutoAt: q.AutoAt, Held: q.Held, OpenedAt: q.OpenedAt, Document: q.DocumentName, Notes: q.Notes, Asked: q.Asked, Replied: q.Replied, Second: q.Pane != ""}
 	if q.Held {
 		out.AutoAt = 0 // the engine ends the countdown in its next pass
 	}
@@ -252,7 +266,7 @@ func (s *Server) entriesJSON(entries []store.Entry, path string) ([]entryJSON, e
 	list := []entryJSON{}
 	for _, e := range entries {
 		out := entryJSON{ID: e.ID, Task: e.TaskID, Recipient: e.Recipient, Author: e.Author, Kind: e.Kind, Text: e.Body, At: e.CreatedAt,
-			State: e.State, Reason: e.Reason, Images: []imageJSON{}, Question: e.QuestionID, Document: e.Document, Unsent: e.UnsentNotes, Answered: e.Answered, Offer: e.OfferID, Source: e.SourceID, Whole: e.Source,
+			State: e.State, Reason: e.Reason, Images: []imageJSON{}, Question: e.QuestionID, Document: e.Document, Unsent: e.UnsentNotes, Asked: e.Asked, Answered: e.Answered, Offer: e.OfferID, Source: e.SourceID, Whole: e.Source,
 			Delivery: e.Delivery, Resending: e.Resend, MayResend: e.MayResend, MayArrive: e.MayArrive, MayDiscard: e.MayDiscard, Discarded: e.Discarded(), Unfinished: e.Unfinished(), Handled: e.Handled,
 			WaitsFor: append([]int64{}, e.WaitsFor...), Actions: []actionJSON{}}
 		if e.Author == store.AuthorAgent || e.Author == store.AuthorRouter {

@@ -125,4 +125,8 @@ export function drawInto(pane, wanted, follow = false) {
   for (const bar of pane.querySelectorAll('[data-share]')) {
     bar.style.setProperty('--share', `${bar.dataset.share}%`);
   }
+  for (const node of pane.querySelectorAll('[data-place]')) {
+    node.style.setProperty('--place', `${node.dataset.place}%`);
+    node.style.setProperty('--size', `${node.dataset.size ?? 0}%`);
+  }
 }

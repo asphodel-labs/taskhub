@@ -539,6 +539,35 @@ Run on 2026-12-29 with Claude Code 2.1.358 and agterm 0.49.1, in one hub with a 
 - The first launch in a new project waited at Claude's trust question, as in "One task from start to end".
 - **Not checked:** real key presses and mouse clicks, how the document looks in agterm (the window was minimized, so there is no picture), scrolling, a diff, and a hub in which autopilot is on.
 
+### Questions at lines of a document: pass
+
+Run on 2026-12-29 with Claude Code 2.1.358.
+
+| Check | Observed |
+|---|---|
+| `claude -p` with Haiku, in the default permission mode, with a script in place of `taskhub` and the rule for `review` in a settings file: one `review` with two `--at`, the first with two answers on lines of their own | Ran without a refusal, and the script got all texts |
+| The same with an answer line that starts with `#` | Refused, as for other reports |
+| Page of the demo in headless Chromium: pick by click and by arrow and Space, own words, Esc, reload, "Send answers", open again | All three answers were there after the reload and in the message to the agent. Esc kept the document open. After sending, the cards could only be read. No error in the console. Light and dark themes looked right |
+
+- **Not checked:** an agent that chooses `--at` by itself, and the page inside agterm.
+
+### Webrev in the session of an agent: pass
+
+Run on 2026-12-29 with Claude Code 2.1.358 and agterm 0.49.1, in one hub with a minimized window of its own. The test build differed from the product in the folder for config and data, in that the window stayed minimized, and in that a linked git worktree counted as a project. The agent was asked in plain words to use the user's webrev skill. Answers were requests to the hub's API.
+
+| Check | Observed |
+|---|---|
+| The agent opens webrev | The task had the question with the document and both answers |
+| A note on a line and one on the whole file, with quotes and `$USER` | The agent applied both and opened webrev again, which gave a new question |
+| "Submit the review" without notes | First refused: `agtermctl` does not take an empty `--value=`. The question stayed open. With `--value ''` webrev ended without notes, and the agent went on |
+| The server restarts while the page is open | The same question was open, and its answer reached webrev |
+| Answered in the session | The question closed. A later answer in the hub got 409 |
+| "Cancel the review" | The agent reported the cancel and changed nothing |
+| Stop, then an answer while the page is still open | The agent got the answer as a prompt and followed it |
+
+- The branch was merged with `main` after this run. The tests ran again after the merge, this check did not.
+- **Not checked:** a webrev that its time limit ended (Stop stood in for it), one over a single pane, one of a second agent, and clicks in the page.
+
 ### Database of version 1: pass
 
 On 2026-12-29 a copy of a real database of version 1 was opened with the new program. It became version 3. Its 3 tasks, 89 messages, 7 questions and 19 deliveries were there before and after, all 3 conversations could be read, and `integrity_check` was `ok`.
@@ -564,11 +593,28 @@ On 2026-12-29 the page of `serve --demo` was used by a script with two headless 
 | Only the answer to a save lost, then the other page answers the question | The button put nothing into the text box and said that the agent already has the notes |
 | A note written too late for the answer of the other page | The text box got only this note |
 
+### The page at the size of a phone: pass in WebKit, not checked on a phone
+
+Run on 2026-12-29 with `serve --demo` in the WebKit of Playwright 1.50.1 (build 2123), with touch, at 320×568, 375×667, 390×763, 430×932 and 763×390. The iPhone app of agterm and the keyboard of a phone were not checked.
+
+- Before the change the page was 120 pixels wider than the screen at 390×763, so that it moved sideways, and Chat had 131 pixels of height. Fields had text of 14 pixels, and Safari on an iPhone zooms in on a field below 16.
+- Now no view is wider than the screen. These worked with taps: open and close a task, pick and send an answer, open a document and save a note, send a new task, and go from Chat to the tasks that need the user.
+- At 1400 and 900 pixels without touch, the parts of the page have the same places as before, to within one pixel.
+
 ### Faults found and fixed
 
 - `session restart` closes the page over its pane (agterm reference, and observed). So the first `up` ended without a page, and each new start of the router removed it. The engine now opens the page after each start; checked with `/exit` in the router's pane.
 - The page covered the trust question of the router, and Chat only said "open it". The text now names the folder and says to answer in another terminal.
 - The option for a directory behind a symlink named the target twice.
+
+### The list of skills
+
+Run on 2026-12-29 with Claude Code 2.1.358.
+
+- `claude --print` with `--input-format stream-json` and only the control request `initialize` listed 117 commands and ended with 0. It wrote no `assistant` or `result` line. Without hooks and MCP servers one call took 0.8 s and another 1.3 s; `internal/skills` with the real program took 1.3 s and returned 62 skills, without the 55 entries with `builtin: true`.
+- `builtin` is set for `/compact` and also for `/code-review` and `/simplify`. No other field in the entries that were compared tells commands and skills apart.
+- With `--setting-sources ""`, as for the router, the list had no entry without `builtin`. **Not checked:** what the router does with a text that starts with a skill's name.
+- The page of `serve --demo` in headless Chrome: opening, search, ↑ ↓, Enter, Tab, Esc, a click, sending a whole name, no list for a new task or an open question.
 
 ### Tests of the separation rules
 

@@ -79,6 +79,8 @@ type Entry struct {
 	// UnsentNotes is the number of saved notes on the document of this question that no answer has sent, because the
 	// question closed without one.
 	UnsentNotes int
+	// Asked is the number of questions in the document of this question.
+	Asked int
 	// Answered says that the user answered this question about a document, so the agent gets the saved notes.
 	Answered bool
 	// The rest is only for a message of the user to the router.
@@ -281,7 +283,7 @@ func entryOf(ctx context.Context, tx *sql.Tx, id int64) (e Entry, err error) {
 	}
 	if e.Recipient == ToUser {
 		if e.Document != "" {
-			e.UnsentNotes, e.Answered, err = notesOfEntry(ctx, tx, e.QuestionID)
+			e.UnsentNotes, e.Asked, e.Answered, err = notesOfEntry(ctx, tx, e.QuestionID)
 		}
 		return e, err
 	}

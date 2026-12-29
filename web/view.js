@@ -137,6 +137,33 @@ export function outcome({ projects }) {
       h('p', {}, bad ? h('span', { class: 'label result bad' }, 'Failed') : null, ' ', text)))))));
 }
 
+// --- nothing is open ---
+
+/** Makes the page of the last day. A bar has its place in data attributes, which drawInto turns into styles. */
+export function lastDay({ day, numbers, hours, projects, stages, code }) {
+  const part = (key, title, note, ...children) => h('section', { class: `quiet ${key}`, 'data-key': key },
+    h('div', { class: 'line' }, h('h3', {}, title), note ? h('span', { class: 'note' }, note) : null), ...children);
+  const parts = [h('dl', { class: 'numbers', 'data-key': 'numbers' }, ...numbers.map(([value, label]) => h('div', {}, h('dt', {}, label), h('dd', {}, value))))];
+  if (projects.length > 0) {
+    const bar = ({ id, place, size, label }) => h('button', { type: 'button', 'data-do': 'show', 'data-task': id, 'data-place': place, 'data-size': size, 'aria-label': label, title: label });
+    const row = ({ project, lanes }) => h('div', { class: 'lane-row', 'data-key': `p${project}` }, projectName('span', project, { title: project }),
+      h('div', { class: `c${logic.colorOf(project, colors)}` }, ...lanes.map((lane) => h('div', { class: 'lane' }, ...lane.map(bar)))));
+    parts.push(part('timeline', day, '', h('div', { class: 'lanes' },
+      h('div', { class: 'hours', 'aria-hidden': 'true' }, ...hours.map(({ label, place }) => h('span', { 'data-place': place }, label))), ...projects.map(row))),
+    part('stages', 'Where the time went', '',
+      h('div', { class: 'shares', 'aria-hidden': 'true' }, ...stages.map(({ key, share }) => h('span', { class: `s-${key}`, 'data-share': share }))),
+      h('ul', { class: 'legend' }, ...stages.map(({ key, label, percent }) => h('li', { class: `s-${key}` }, label, ' ', h('span', { class: 'count' }, percent))))));
+  }
+  if (code.length > 0) {
+    parts.push(part('code', 'What changed in the code', 'by everyone, on the main branch',
+      h('ul', {}, ...code.map(({ project, failed, commits, lines, added, removed }) => h('li', { 'data-key': `c${project}` }, projectName('span', project, { title: project }),
+        ...(failed ? [h('span', { class: 'note failed' }, 'Git gave no answer. The hub’s log has the reason.')]
+          : [h('span', {}, commits), h('div', { class: 'change', 'aria-hidden': 'true' }, added > 0 ? h('span', { class: 'added', 'data-share': added }) : null, removed > 0 ? h('span', { class: 'removed', 'data-share': removed }) : null),
+            h('span', { class: 'count' }, lines)]))))));
+  }
+  return parts;
+}
+
 // --- one task ---
 
 /** Makes the buttons of a task, for its head and for the menu of its row. */
@@ -303,7 +330,7 @@ function questionCard(question, task, entry, time, autopilot, { at, picked, send
     h('div', { 'data-key': 'asked' }, requestBody(question.text, question.html), pictures(entry?.images ?? [])),
     question.second ? h('div', { class: 'line', 'data-key': 'second' }, button('Open session', 'open', { task }),
       h('span', { class: 'help' }, options.length === 0 ? 'This can be answered only there.' : 'Shows the whole screen of the second agent.')) : null,
-    question.document ? documentLine(id, question.document, notes > 0 ? logic.several(notes, 'note') : '') : null,
+    question.document ? documentLine(id, question.document, notes) : null,
     options.length === 0 ? null : h('div', { class: 'options', 'data-key': 'options', role: 'radiogroup', 'aria-labelledby': title }, ...options.map((_, index) => {
       const { text, recommended, scope } = logic.option(question, index);
       return h('button', { type: 'button', role: 'radio', 'aria-checked': String(index === picked), tabindex: index === at ? '0' : '-1', 'data-do': 'pick', 'data-question': id, 'data-index': index,
@@ -313,7 +340,7 @@ function questionCard(question, task, entry, time, autopilot, { at, picked, send
     })),
     options.length === 0 ? null : h('div', { class: 'line send', 'data-key': 'send' },
       button(sending ? 'Sending…' : 'Send reply', 'reply', { question: id }, { class: 'reply', disabled: picked < 0 || sending }),
-      h('span', { class: 'help' }, '↑↓ move · Space picks · ↵ sends the picked answer')),
+      h('span', { class: 'help keys' }, '↑↓ move · Space picks · ↵ sends the picked answer')),
     question.held && autopilot && question.recommended !== null ? h('p', { class: 'help' }, 'You took over: autopilot does not answer this question.') : null);
 }
 
@@ -328,14 +355,14 @@ const offerCard = ({ id, text }) => h('section', { class: 'card', 'data-key': `o
 const mergedNotes = 'Another page has changed the notes too. This page shows all of them now. A note that both have changed has both texts.';
 
 /** Makes the head of an open document. */
-export const documentHead = ({ question, name, notes, sending, problem, merged }, { text, html, edit, put, line }) => [
+export const documentHead = ({ question, name, notes, questions, sending, problem, merged }, { text, html, edit, put, line }) => [
   h('div', { class: 'line head' }, h('h2', { id: 'review-title', tabindex: '-1' }, name),
-    h('span', { class: 'chip' }, logic.several(notes.length, 'note')),
-    edit || sending ? button(sending ? 'Sending…' : 'Send notes', 'send-notes', { question }, { class: 'reply', disabled: sending || notes.length === 0 }) : null,
-    put ? button('Put the notes into the text box', 'put-notes', { question }, { class: 'main' }) : null,
+    h('span', { class: 'chip' }, logic.countLine(questions.length, logic.countNotes(notes)) || 'no notes'),
+    edit || sending ? button(sending ? 'Sending…' : questions.length > 0 ? 'Send answers' : 'Send notes', 'send-notes', { question }, { class: 'reply', disabled: sending || notes.length === 0 }) : null,
+    put ? button(questions.length > 0 ? 'Put answers and notes into the text box' : 'Put the notes into the text box', 'put-notes', { question }, { class: 'main' }) : null,
     button('Back to the task', 'close-document', {}, { title: 'Back to the task (Esc)' })),
   h('div', { class: 'asked', 'data-key': 'asked' }, requestBody(text, html)),
-  h('p', { class: 'help', 'data-key': 'help' }, line || 'Click a paragraph or a line to write a note. ↑↓ move · ↵ writes a note · Esc goes back'),
+  h('p', { class: 'help', 'data-key': 'help' }, ...(line ? [line] : ['Click a paragraph or a line to write a note.', h('span', { class: 'keys' }, ' ↑↓ move · ↵ writes a note · Esc goes back')])),
   h('p', { class: 'problem', role: 'status', 'data-key': 'problem' }, problem || (merged ? mergedNotes : '')),
 ];
 
@@ -346,10 +373,20 @@ export const documentNote = (note, edit) => h('div', { class: 'review-note', 'da
   h('p', { class: 'label' }, logic.linesOf(note)), h('p', { class: 'words' }, note.text),
   edit ? h('div', { class: 'line' }, noteButton('Change', 'edit'), noteButton('Delete', 'delete')) : null);
 
+/** Makes the card of a question in the document. number is its place in the list, from 1. The reader sets the answer. */
+export const placeQuestion = (question, number) => h('section', { class: 'review-question', 'data-number': number, 'aria-label': `Question: ${logic.linesOf(question)}` },
+  h('p', { class: 'label' }, `Question · ${logic.linesOf(question)}`), body(question.text, question.html),
+  question.options.length === 0 ? null : h('div', { class: 'options', role: 'radiogroup', 'aria-label': 'Answers' }, ...question.options.map((_, index) => {
+    const { text, recommended } = logic.option(question, index);
+    return h('button', { type: 'button', role: 'radio', 'data-index': index }, h('span', { class: 'dot' }),
+      h('span', { class: 'choice' }, text, recommended ? h('span', { class: 'chip good' }, 'recommended') : null));
+  })),
+  h('textarea', { rows: '1', placeholder: question.options.length === 0 ? 'Your answer' : 'Or answer in your own words', 'aria-label': `Your answer: ${logic.linesOf(question)}` }));
+
 /** Makes the field for a note. */
 export const noteField = (lines) => h('div', { class: 'review-note field' },
   h('p', { class: 'label' }, logic.linesOf(lines)), h('textarea', { rows: '3', 'aria-label': `Note: ${logic.linesOf(lines)}` }),
-  h('div', { class: 'line' }, noteButton('Save', 'save', { class: 'main' }), noteButton('Cancel', 'cancel'), h('span', { class: 'help' }, '⌘↵ saves · Esc cancels')));
+  h('div', { class: 'line' }, noteButton('Save', 'save', { class: 'main' }), noteButton('Cancel', 'cancel'), h('span', { class: 'help keys' }, '⌘↵ saves · Esc cancels')));
 
 // --- Chat ---
 

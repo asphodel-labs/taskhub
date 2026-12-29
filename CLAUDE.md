@@ -38,7 +38,7 @@ See `README.md` for its use, `docs/plans/` for the design, `docs/checks.md` for 
 - `agtermctl`, `claude`, `gh` and `git` go through `execx.Runner`. Tests give a fake runner and never call the real programs. Two exceptions: `internal/e2e` uses the real runner with fake programs in its `PATH`, and the routing check behind `TASKHUB_EVAL=1` calls the real Claude.
 - `Runner.Run` returns an error only when the command cannot start or the context ends. A non-zero exit gives the exit code and a nil error.
 - A command serves exactly one hub, from `--hub` or `TASKHUB_HUB`. Only `up --all`, `status` and `serve --demo` run without one.
-- A new version of the database needs its own SQL file and a step in `upgrade` in `internal/store/store.go`. Hooks of running agents upgrade it as soon as the program is replaced.
+- A new version of the database needs its own SQL file, an entry in `laterTables` and a higher `schemaVersion` in `internal/store/store.go`. Hooks of running agents upgrade it as soon as the program is replaced.
 - Database tests use a real SQLite file in `t.TempDir()`, never `~/.local/share/taskhub`.
 - No personal path, name or company in tracked files.
 - Every change needs new or updated tests. Run `make test` and `make lint` before a commit.

@@ -145,7 +145,7 @@ function drawHeader() {
   setText($('autopilot').querySelector('b'), state.autopilot ? 'on' : 'off');
   const done = state.tasks.filter(logic.isDone);
   const { fresh, stuck } = logic.chatCount(state);
-  const counts = { tasks: state.tasks.length - done.length, done: done.filter((task) => logic.isRecent(task, now())).length, pulls: state.pulls.filter(logic.isOpenPull).length, chat: fresh + stuck };
+  const counts = { tasks: state.tasks.length - done.length, done: done.filter((task) => logic.isRecent(task, now())).length, pulls: state.pulls.filter(logic.isOpenPull).length, inbox: logic.inboxCount(state.inbox), chat: fresh + stuck };
   for (const node of $('tabs').children) {
     const name = node.dataset.tab;
     if (name === tab) {
@@ -153,7 +153,7 @@ function drawHeader() {
     } else {
       node.removeAttribute('aria-current');
     }
-    setText(node.querySelector('.count'), ['chat', 'pulls'].includes(name) && counts[name] === 0 ? '' : String(counts[name]));
+    setText(node.querySelector('.count'), ['chat', 'pulls', 'inbox'].includes(name) && counts[name] === 0 ? '' : String(counts[name]));
   }
   const chat = $('tabs').querySelector('[data-tab=chat]');
   chat.classList.toggle('new', fresh > 0);
@@ -166,6 +166,10 @@ function drawTasks() {
   const time = now();
   if (tab === 'pulls') {
     drawPulls(time);
+    return;
+  }
+  if (tab === 'inbox') {
+    drawInbox(time);
     return;
   }
   const done = tab === 'done';
@@ -188,14 +192,33 @@ function drawTasks() {
   drawInto($('tasks'), parts);
 }
 
+const refreshButton = () => h('button', { type: 'button', class: 'filter', 'data-key': 'refresh', 'data-do': 'refresh' }, 'Refresh');
+
 /** Draws the pull requests on the left. */
 function drawPulls(time) {
   const search = $('search').value;
   const found = logic.pullOrder(state.pulls).filter((pull) => logic.matchesPull(pull, search));
-  patchChildren($('filters'), state.pulls.length === 0 ? [] : [h('button', { type: 'button', class: 'filter', 'data-key': 'refresh', 'data-do': 'refresh' }, 'Refresh')]);
+  patchChildren($('filters'), state.pulls.length === 0 ? [] : [refreshButton()]);
   drawInto($('tasks'), found.length > 0
     ? [h('ul', { class: 'rows', 'data-key': 'pulls' }, ...found.map((pull) => view.pullRow(pull, state.tasks.find(({ id }) => id === pull.task), { time, selected: pull.task === taskID })))]
     : [h('p', { class: 'empty', 'data-key': 'empty' }, state.pulls.length > 0 ? `No pull request here matches “${search.trim()}”.` : 'No open pull requests. One that a task creates on GitHub appears here.')]);
+}
+
+/** Draws what waits for the user on GitHub on the left. */
+function drawInbox(time) {
+  const { items, error, checked_at: checked } = state.inbox;
+  const search = $('search').value;
+  const found = logic.inboxGroups(items.filter((item) => logic.matchesInbox(item, search)));
+  patchChildren($('filters'), [refreshButton(), checked ? h('span', { class: 'time', 'data-key': 'checked' }, `checked ${logic.duration(time - checked)} ago`) : null].filter(Boolean));
+  const parts = found.map(({ project, items: list }) => h('section', { 'data-key': `p${project}` }, view.projectName('h2', project),
+    h('ul', { class: 'rows' }, ...list.map((item) => view.inboxRow(item, state.tasks.find(({ id }) => id === item.task), { time, selected: item.task !== 0 && item.task === taskID })))));
+  if (error) {
+    parts.unshift(h('p', { class: 'empty', 'data-key': 'error' }, `GitHub could not be read: ${error}`));
+  }
+  if (found.length === 0 && (!error || items.length > 0)) {
+    parts.push(h('p', { class: 'empty', 'data-key': 'empty' }, items.length > 0 ? `Nothing here matches “${search.trim()}”.` : checked ? 'Nothing waits for you in the GitHub repositories of this hub’s projects.' : 'GitHub was not asked yet.'));
+  }
+  drawInto($('tasks'), parts);
 }
 
 function nothing(list, search) {
@@ -363,7 +386,7 @@ const actions = {
     return post(`/api/tasks/${task}/autopilot`, { on: on === 'true' });
   },
   refresh: async () => {
-    await post('/api/pulls/refresh');
+    await post('/api/github/refresh');
     say('Asking GitHub…');
   },
   fix: async ({ pull, what, task }) => {
@@ -371,6 +394,11 @@ const actions = {
     say(`Sent to the agent of #${task}.`);
   },
   file: ({ path, line }) => post('/api/files/open', { path, line: Number(line) }),
+  'inbox-start': async ({ id }) => {
+    const { task } = await (await post(`/api/inbox/${id}/start`)).json();
+    say(`Task #${task} started.`);
+  },
+  'inbox-hide': ({ id }) => post(`/api/inbox/${id}/hide`),
   open: ({ task }) => post(`/api/tasks/${task}/open`),
   stop: async ({ task, run, turnNo }) => {
     await post(`/api/tasks/${task}/stop`, { run, turn_no: Number(turnNo) });

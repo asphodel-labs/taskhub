@@ -801,3 +801,21 @@ test('name, order and search of pull requests', () => {
     assert.equal(logic.matchesPull(pull(), search), found, search);
   }
 });
+
+const item = (change = {}) => ({ id: 1, url: 'https://github.com/o/shop/issues/7', kind: 'issue', reason: 'assigned', title: 'Slow list', author: 'mira', project: 'web/shop', updated_at: 5, task: 0, ...change });
+
+test('labels, number and search of the inbox', () => {
+  assert.deepEqual(logic.inboxLabels(item()), { kind: 'Issue', reason: 'Assigned to you', start: 'Start task' });
+  assert.deepEqual(logic.inboxLabels(item({ kind: 'pull', reason: 'review' })), { kind: 'Pull request', reason: 'Review requested', start: 'Start review' });
+  assert.equal(logic.inboxCount({ items: [item(), item({ task: 3 }), item()] }), 2);
+  assert.equal(logic.pullName('https://github.com/o/docs/discussions/40'), 'docs#40');
+  for (const [search, found] of [['', true], ['slow MIRA', true], ['shop#7', true], ['#4', true], ['#7', false], ['assigned issue', true], ['review', false]]) {
+    assert.equal(logic.matchesInbox(item({ task: 4 }), search), found, search);
+  }
+});
+
+test('order of the inbox', () => {
+  const groups = logic.inboxGroups([item({ id: 1 }), item({ id: 2, reason: 'mentioned', updated_at: 9 }), item({ id: 3, reason: 'review', updated_at: 1 }),
+    item({ id: 4, updated_at: 8 }), item({ id: 5, project: 'api' })]);
+  assert.deepEqual(groups.map(({ project, items }) => [project, items.map(({ id }) => id)]), [['api', [5]], ['web/shop', [3, 4, 1, 2]]]);
+});

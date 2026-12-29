@@ -29,7 +29,7 @@ const agtermEnv = "E2E_AGTERM"
 
 // roles are the programs that the test program plays, by the name under which it is started. They only pass on
 // what they get: everything that agterm and Claude know is in the test itself.
-var roles = map[string]func() error{"agtermctl": playAgtermctl, "claude": playClaude, "ps": playPs, "watchdog": playWatchdog}
+var roles = map[string]func() error{"agtermctl": playAgtermctl, "claude": playClaude, "gh": playGH, "ps": playPs, "watchdog": playWatchdog}
 
 // hello is the first thing that a fake program sends to the test.
 type hello struct {
@@ -117,6 +117,16 @@ func playClaude() error {
 			_ = answers.Encode(out) // the test is gone if this fails
 		}()
 	}
+}
+
+// playGH answers with the file gh.json in the home folder.
+func playGH() error {
+	answer, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), "gh.json"))
+	if err != nil {
+		return err
+	}
+	_, err = os.Stdout.Write(answer)
+	return err
 }
 
 // playPs says that every process has the terminal: the panes of the fake agterm have none.

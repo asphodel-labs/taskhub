@@ -67,8 +67,8 @@ func TestRefreshPulls(t *testing.T) {
 	h, gh, _ := newPullHub(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
-	go func() { defer close(done); h.server.followPulls(ctx) }()
-	h.post(http.StatusNoContent, "/api/pulls/refresh", "")
+	go func() { defer close(done); h.server.followGitHub(ctx) }()
+	h.post(http.StatusNoContent, "/api/github/refresh", "")
 	select {
 	case <-gh.checks:
 	case <-time.After(5 * time.Second):

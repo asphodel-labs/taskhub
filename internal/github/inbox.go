@@ -1,0 +1,101 @@
+package github
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/asphodel-labs/taskhub/internal/store"
+)
+
+// inboxQuery finds the open items that wait for the user, at most 100 for each reason. The search for discussions does not
+// know @me: it finds those of strangers.
+const inboxQuery = `query($review:String!,$assigned:String!,$mentioned:String!,$discussions:String!){` +
+	`review:search(type:ISSUE,first:100,query:$review){nodes{...item}} ` +
+	`assigned:search(type:ISSUE,first:100,query:$assigned){nodes{...item}} ` +
+	`mentioned:search(type:ISSUE,first:100,query:$mentioned){nodes{...item}} ` +
+	`discussions:search(type:DISCUSSION,first:100,query:$discussions){nodes{...item}}} ` +
+	`fragment item on SearchResultItem{__typename ` +
+	`... on PullRequest{url title updatedAt author{login} repository{nameWithOwner}} ` +
+	`... on Issue{url title updatedAt author{login} repository{nameWithOwner}} ` +
+	`... on Discussion{url title updatedAt author{login} repository{nameWithOwner}}}`
+
+type found struct {
+	Nodes []struct {
+		Typename   string `json:"__typename"`
+		URL        string
+		Title      string
+		UpdatedAt  time.Time
+		Author     *struct{ Login string } // null if the account was deleted
+		Repository struct{ NameWithOwner string }
+	}
+}
+
+var kinds = map[string]store.InboxKind{"PullRequest": store.InboxPull, "Issue": store.InboxIssue, "Discussion": store.InboxDiscussion}
+
+// Inbox returns the open items in the given repositories that wait for the user of the account. repositories comes from
+// Repositories, env from Environ.
+func (c Client) Inbox(ctx context.Context, env, repositories map[string]string) ([]store.InboxItem, error) {
+	var who struct {
+		Data struct{ Viewer struct{ Login string } }
+	}
+	if err := c.graphql(ctx, env, &who, "query={viewer{login}}"); err != nil {
+		return nil, err
+	}
+	login := who.Data.Viewer.Login
+	if login == "" {
+		return nil, errors.New("GitHub did not return the name of the account")
+	}
+	const open = "is:open archived:false sort:updated-desc "
+	var answer struct {
+		Data struct{ Review, Assigned, Mentioned, Discussions found }
+	}
+	err := c.graphql(ctx, env, &answer, "query="+inboxQuery,
+		"review="+open+"is:pr review-requested:"+login,
+		"assigned="+open+"assignee:"+login,
+		"mentioned="+open+"mentions:"+login+" -author:"+login,
+		"discussions="+open+"mentions:"+login+" -author:"+login)
+	if err != nil {
+		return nil, err
+	}
+	var items []store.InboxItem
+	seen := map[string]bool{}
+	for _, search := range []struct {
+		reason store.InboxReason
+		found  found
+	}{{store.InboxReview, answer.Data.Review}, {store.InboxAssigned, answer.Data.Assigned},
+		{store.InboxMentioned, answer.Data.Mentioned}, {store.InboxMentioned, answer.Data.Discussions}} {
+		for _, n := range search.found.Nodes {
+			project := repositories[strings.ToLower(n.Repository.NameWithOwner)]
+			if project == "" || seen[n.URL] {
+				continue
+			}
+			seen[n.URL] = true
+			item := store.InboxItem{URL: n.URL, Kind: kinds[n.Typename], Reason: search.reason, Title: n.Title, ProjectPath: project, UpdatedAt: n.UpdatedAt.UnixMilli()}
+			if n.Author != nil {
+				item.Author = n.Author.Login
+			}
+			items = append(items, item)
+		}
+	}
+	return items, nil
+}
+
+// graphql sends a query with its variables, each as name=value, and reads the answer into v.
+func (c Client) graphql(ctx context.Context, env map[string]string, v any, fields ...string) error {
+	args := []string{"api", "graphql", "--hostname", host}
+	for _, field := range fields {
+		args = append(args, "-f", field)
+	}
+	out, err := c.run(ctx, env, args...)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal([]byte(out), v); err != nil {
+		return fmt.Errorf("read the answer of gh: %w", err)
+	}
+	return nil
+}

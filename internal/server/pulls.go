@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	pullsEvery = 2 * time.Minute // between two checks of a pull request
+	pullsEvery = 2 * time.Minute // between two checks of a pull request, and of the inbox
 	pullsTick  = 5 * time.Second // how soon a new one is checked
 	// pageOpen is how long after its last request a page counts as open. A browser lets a page in the background ask
 	// only once a minute.
@@ -46,8 +46,9 @@ func (s *Server) pullsJSON(pulls []store.Pull) []pullJSON {
 	return list
 }
 
-// followPulls checks the pull requests until the context ends, while a page is open.
-func (s *Server) followPulls(ctx context.Context) {
+// followGitHub checks the pull requests and the inbox until the context ends, while a page is open.
+func (s *Server) followGitHub(ctx context.Context) {
+	var inboxAt time.Time // when the inbox was checked last
 	tick := time.NewTicker(pullsTick)
 	defer tick.Stop()
 	for {
@@ -65,6 +66,13 @@ func (s *Server) followPulls(ctx context.Context) {
 		}
 		if err := s.checkPulls(ctx, since); err != nil && ctx.Err() == nil {
 			s.Report(fmt.Errorf("check pull requests: %w", err))
+		}
+		if inboxAt.After(since) {
+			continue
+		}
+		inboxAt = time.Now()
+		if err := s.checkInbox(ctx); err != nil && ctx.Err() == nil {
+			s.Report(fmt.Errorf("check the inbox: %w", err))
 		}
 	}
 }
@@ -95,7 +103,8 @@ func (s *Server) checkPulls(ctx context.Context, since time.Time) error {
 	return errors.Join(errs...)
 }
 
-func (s *Server) refreshPulls(*http.Request) (any, error) {
+// refreshGitHub asks for a check of the pull requests and the inbox now.
+func (s *Server) refreshGitHub(*http.Request) (any, error) {
 	select {
 	case s.refresh <- struct{}{}:
 	default: // one is already asked for

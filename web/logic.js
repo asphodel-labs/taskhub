@@ -631,9 +631,9 @@ function shorten(url) {
 }
 
 /** Returns finished tasks, the last one first. */
-/** Names a pull request as repo#number. */
+/** Names a pull request, an issue or a discussion as repo#number. */
 export function pullName(url) {
-  const [, repo, number] = url.match(/\/([^/]+)\/pull\/(\d+)$/) ?? [];
+  const [, repo, number] = url.match(/\/([^/]+)\/(?:pull|issues|discussions)\/(\d+)$/) ?? [];
   return repo ? `${repo}#${number}` : url;
 }
 
@@ -678,6 +678,32 @@ export function matchesPull(pull, search) {
 
 /** Sorts pull requests: the open ones first, then the newest. */
 export const pullOrder = (pulls) => [...pulls].sort((a, b) => isOpenPull(b) - isOpenPull(a) || b.id - a.id);
+
+const reasons = { review: 'Review requested', assigned: 'Assigned to you', mentioned: 'Mentions you' };
+const kinds = { pull: 'Pull request', issue: 'Issue', discussion: 'Discussion' };
+
+/** Says what an item of the inbox is, why it waits for the user, and what the button for a new task is called. */
+export const inboxLabels = ({ kind, reason }) => ({ kind: kinds[kind], reason: reasons[reason], start: reason === 'review' ? 'Start review' : 'Start task' });
+
+/** Returns the number of items for which the user has not started a task. */
+export const inboxCount = ({ items }) => items.filter(({ task }) => task === 0).length;
+
+/** Says whether an item of the inbox has all words of the search. #12 is the number of its task. */
+export function matchesInbox(item, search) {
+  const { kind, reason } = inboxLabels(item);
+  const all = [item.title, item.author, item.project, item.url, pullName(item.url), kind, reason].join('\n').toLowerCase();
+  return search.toLowerCase().split(/\s+/).filter(Boolean).every((word) => (/^#\d+$/.test(word) ? word === `#${item.task}` : all.includes(word)));
+}
+
+/** Groups the items of the inbox by project, by name. In a project requested reviews come first, then what is assigned. */
+export function inboxGroups(items) {
+  const found = new Map();
+  for (const item of [...items].sort((a, b) => a.project.localeCompare(b.project))) {
+    found.set(item.project, [...found.get(item.project) ?? [], item]);
+  }
+  const rank = Object.keys(reasons);
+  return [...found].map(([project, list]) => ({ project, items: list.sort((a, b) => rank.indexOf(a.reason) - rank.indexOf(b.reason) || b.updated_at - a.updated_at) }));
+}
 
 export const byEnd = (tasks) => [...tasks].sort((a, b) => b.finished_at - a.finished_at || b.id - a.id);
 

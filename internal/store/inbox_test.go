@@ -1,0 +1,85 @@
+package store
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestInbox(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	item := func(url string, updated int64) InboxItem {
+		return InboxItem{URL: url, Kind: InboxPull, Reason: InboxReview, Title: "T", Author: "a", ProjectPath: "/p", UpdatedAt: updated}
+	}
+	save := func(failure string, items ...InboxItem) {
+		t.Helper()
+		if err := s.SaveInbox(ctx, items, failure); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inbox := func(want ...string) Inbox {
+		t.Helper()
+		p, _, err := s.Page(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, i := range p.Inbox.Items {
+			got = append(got, i.URL)
+		}
+		if len(got) != len(want) {
+			t.Fatalf("inbox = %q, want %q", got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Errorf("inbox = %q, want %q", got, want)
+			}
+		}
+		return p.Inbox
+	}
+	if box := inbox(); box.CheckedAt != 0 {
+		t.Errorf("before the first check = %+v", box)
+	}
+	save("", item(pullA, 1), item(pullB, 2))
+	box := inbox(pullB, pullA)
+	b, a := box.Items[0].ID, box.Items[1].ID
+	save("offline")
+	if box := inbox(pullB, pullA); box.Error != "offline" || box.CheckedAt == 0 {
+		t.Errorf("after a failure = %+v", box)
+	}
+
+	words := func(i InboxItem) (string, string) { return "Review", "Look at " + i.URL }
+	first, err := s.StartInboxTask(ctx, a, words)
+	again, err2 := s.StartInboxTask(ctx, a, words)
+	if err := errors.Join(err, err2); err != nil || first == 0 || first != again {
+		t.Fatalf("tasks %d and %d, %v, want the same", first, again, err)
+	}
+	if _, messages, _, _, err := s.Conversation(ctx, first); err != nil || len(messages) != 1 || messages[0].Body != "Look at "+pullA || messages[0].Author != AuthorUser || messages[0].State != MessageQueued {
+		t.Errorf("messages = %+v, %v", messages, err)
+	}
+	if got := task(t, s, first); got.Title != "Review" || got.ProjectPath != "/p" || got.State != TaskNew {
+		t.Errorf("task = %+v", got)
+	}
+
+	if err := s.HideInboxItem(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	save("", item(pullA, 5), item(pullB, 2))
+	if box := inbox(pullA); box.Items[0].TaskID != first || box.Items[0].ID != a || box.Error != "" {
+		t.Errorf("after a change = %+v", box)
+	}
+	save("", item(pullB, 3))
+	inbox(pullB) // it has changed, and the other one no longer waits
+	save("", item(pullA, 6), item(pullB, 3))
+	if box := inbox(pullA, pullB); box.Items[0].TaskID != 0 || box.Items[0].ID == a {
+		t.Errorf("an item that came back = %+v, want a new one", box.Items[0])
+	}
+	if _, err := s.AddPull(ctx, activeRun(t, s, first), pullB); err != nil {
+		t.Fatal(err)
+	}
+	inbox(pullA)
+	_, err = s.StartInboxTask(ctx, a, words)
+	if hidden := s.HideInboxItem(ctx, 99); !errors.Is(err, ErrNotFound) || !errors.Is(hidden, ErrNotFound) {
+		t.Errorf("unknown items: %v, %v", err, hidden)
+	}
+}

@@ -80,6 +80,21 @@ export function pullRow(pull, task, { time, selected }) {
       ...pullLines(pull, time)));
 }
 
+/** Makes the row of an item in the inbox. task is the one that the user started for it, if the page has it. */
+export function inboxRow(item, task, { time, selected }) {
+  const { kind, reason, start } = logic.inboxLabels(item);
+  const { key, label } = task ? logic.status(task, time) : {};
+  return h('li', { class: `row${selected ? ' selected' : ''}`, 'data-key': `in${item.id}`, 'data-do': item.task ? 'show' : null, 'data-task': item.task || null },
+    h('div', { class: 'what' },
+      h('div', { class: 'line pull' }, h('a', { href: item.url, target: '_blank', rel: 'noopener noreferrer' }, logic.pullName(item.url)),
+        h('span', { class: 'chip', title: kind }, reason), h('span', { class: 'time' }, `updated ${logic.duration(time - item.updated_at)} ago`)),
+      h('div', { class: 'line' }, h('h3', { title: item.title }, item.title), item.author ? h('span', { class: 'text' }, `by ${item.author}`) : null),
+      item.task ? h('div', { class: 'line' }, show(item.task, 'Task'), number(item.task), task ? h('span', { class: `chip ${key}` }, label) : null) : null,
+      h('div', { class: 'tools' },
+        item.task ? null : button(start, 'inbox-start', { id: item.id }, { title: 'Starts a task in this project. The agent asks before it pushes or writes on GitHub.' }),
+        button('Hide', 'inbox-hide', { id: item.id }, { title: 'Hides this until something changes in it on GitHub' }))));
+}
+
 const rowButton = (task, selected) => h('button', { type: 'button', class: 'link', 'data-do': 'show', 'data-task': task.id, 'aria-current': selected ? 'true' : null }, task.title);
 
 const openButton = (task) => (task.run.session ? h('button', { type: 'button', class: 'open', 'data-do': 'open', 'data-task': task.id,

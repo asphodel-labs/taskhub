@@ -16,7 +16,7 @@ import (
 )
 
 // schemaVersion is the version of schema.sql with all of laterTables.
-const schemaVersion = 5
+const schemaVersion = 6
 
 // Keys of the meta table. schema.sql adds "revision" and the hub-wide autopilot, "0" or "1".
 const (
@@ -24,9 +24,12 @@ const (
 	metaChatDraft = "chat_draft" // missing before the first draft
 	metaChatRead  = "chat_read"
 	metaHub       = "hub"
-	metaVersion   = "schema_version"
-	metaRoot      = "root"
-	metaWindow    = "window_id"
+	// both are missing before the first check
+	metaInboxChecked = "inbox_checked_at"
+	metaInboxError   = "inbox_error"
+	metaVersion      = "schema_version"
+	metaRoot         = "root"
+	metaWindow       = "window_id"
 )
 
 const (
@@ -49,8 +52,12 @@ var noteSavesSchema string
 //go:embed dialogs.sql
 var dialogsSchema string
 
+//go:embed inbox.sql
+var inboxSchema string
+
 // laterTables has the table that each version after the first adds, from version 2 on.
-var laterTables = []struct{ name, schema string }{{"pulls", pullsSchema}, {"documents", documentsSchema}, {"note_saves", noteSavesSchema}, {"dialogs", dialogsSchema}}
+var laterTables = []struct{ name, schema string }{{"pulls", pullsSchema}, {"documents", documentsSchema}, {"note_saves", noteSavesSchema}, {"dialogs", dialogsSchema},
+	{"inbox", inboxSchema}}
 
 var (
 	// ErrMismatch means that the database belongs to another hub, root or window than the config names.

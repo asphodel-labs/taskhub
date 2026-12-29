@@ -1,0 +1,155 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strconv"
+)
+
+// InboxKind is what an item of the inbox is.
+type InboxKind string
+
+// The kinds of items.
+const (
+	InboxPull       InboxKind = "pull"
+	InboxIssue      InboxKind = "issue"
+	InboxDiscussion InboxKind = "discussion"
+)
+
+// InboxReason says why an item waits for the user.
+type InboxReason string
+
+// The reasons.
+const (
+	InboxReview    InboxReason = "review"
+	InboxAssigned  InboxReason = "assigned"
+	InboxMentioned InboxReason = "mentioned"
+)
+
+// InboxItem is a pull request, an issue or a discussion on GitHub that waits for the user.
+type InboxItem struct {
+	ID          int64 // in the hub
+	URL         string
+	Kind        InboxKind
+	Reason      InboxReason
+	Title       string // others wrote it
+	Author      string // empty if the account was deleted
+	ProjectPath string
+	UpdatedAt   int64
+	TaskID      int64 // that the user started for it, 0 if there is none
+}
+
+// Inbox is what the last check of GitHub found.
+type Inbox struct {
+	Items     []InboxItem
+	Error     string // why the last check failed; the items are then those of the one before
+	CheckedAt int64  // 0 before the first check
+}
+
+// SaveInbox replaces the items of the inbox. One that is still there keeps its task, and stays hidden if nothing has
+// changed in it. With a failure the items stay as they were.
+func (s *Store) SaveInbox(ctx context.Context, items []InboxItem, failure string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if err := errors.Join(setMeta(ctx, tx, metaInboxError, failure), setMeta(ctx, tx, metaInboxChecked, fmt.Sprint(nowMS()))); err != nil || failure != "" {
+			return err
+		}
+		old, err := queryTexts(ctx, tx, `SELECT url FROM inbox`)
+		if err != nil {
+			return err
+		}
+		gone := map[string]bool{}
+		for _, url := range old {
+			gone[url] = true
+		}
+		for _, i := range items {
+			delete(gone, i.URL)
+			if _, err := change(ctx, tx, "save item", `INSERT INTO inbox (url, kind, reason, title, author, project_path, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+				ON CONFLICT (url) DO UPDATE SET reason = excluded.reason, title = excluded.title, author = excluded.author, project_path = excluded.project_path,
+				hidden = hidden AND updated_at = excluded.updated_at, updated_at = excluded.updated_at`,
+				i.URL, i.Kind, i.Reason, i.Title, i.Author, i.ProjectPath, i.UpdatedAt); err != nil {
+				return err
+			}
+		}
+		for url := range gone {
+			if _, err := change(ctx, tx, "remove item", `DELETE FROM inbox WHERE url = ?`, url); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// HideInboxItem hides an item until it changes on GitHub.
+func (s *Store) HideInboxItem(ctx context.Context, id int64) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		n, err := change(ctx, tx, "hide item", `UPDATE inbox SET hidden = 1 WHERE id = ?`, id)
+		if err == nil && n == 0 {
+			return fmt.Errorf("item %d of the inbox: %w", id, ErrNotFound)
+		}
+		return err
+	})
+}
+
+// StartInboxTask creates the task for an item, with a text of the user, and returns its number. If the item has a task
+// already, it changes nothing.
+func (s *Store) StartInboxTask(ctx context.Context, id int64, words func(InboxItem) (title, text string)) (taskID int64, err error) {
+	err = s.write(ctx, func(tx *sql.Tx) error {
+		items, err := readInbox(ctx, tx, `id = ?`, id)
+		if err != nil {
+			return err
+		}
+		if len(items) == 0 {
+			return fmt.Errorf("item %d of the inbox: %w", id, ErrNotFound)
+		}
+		if taskID = items[0].TaskID; taskID != 0 {
+			return nil
+		}
+		title, text := words(items[0])
+		if taskID, err = createTask(ctx, tx, title, items[0].ProjectPath); err != nil {
+			return err
+		}
+		if _, err := addMessage(ctx, tx, Message{TaskID: taskID, Recipient: ToTask, Author: AuthorUser, Kind: KindText, Body: text, State: MessageQueued}); err != nil {
+			return err
+		}
+		_, err = change(ctx, tx, "save task of item", `UPDATE inbox SET task_id = ? WHERE id = ?`, taskID, id)
+		return err
+	})
+	return taskID, err
+}
+
+// inboxOf returns what the page shows: no hidden item, and no pull request that a task has created.
+func inboxOf(ctx context.Context, tx *sql.Tx) (box Inbox, err error) {
+	if box.Error, err = getMeta(ctx, tx, metaInboxError); errors.Is(err, sql.ErrNoRows) {
+		return box, nil // not checked yet
+	} else if err != nil {
+		return box, err
+	}
+	checked, err := getMeta(ctx, tx, metaInboxChecked)
+	if err != nil {
+		return box, err
+	}
+	if box.CheckedAt, err = strconv.ParseInt(checked, 10, 64); err != nil {
+		return box, fmt.Errorf("read %s: %w", metaInboxChecked, err)
+	}
+	box.Items, err = readInbox(ctx, tx, `hidden = 0 AND url NOT IN (SELECT url FROM pulls)`)
+	return box, err
+}
+
+func readInbox(ctx context.Context, tx *sql.Tx, where string, args ...any) (items []InboxItem, err error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, url, kind, reason, title, author, project_path, updated_at, coalesce(task_id, 0)
+		FROM inbox WHERE `+where+` ORDER BY updated_at DESC, id`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("read the inbox: %w", err)
+	}
+	defer func() { _ = rows.Close() }() // rows.Err has its failure
+	for rows.Next() {
+		var i InboxItem
+		if err := rows.Scan(&i.ID, &i.URL, &i.Kind, &i.Reason, &i.Title, &i.Author, &i.ProjectPath, &i.UpdatedAt, &i.TaskID); err != nil {
+			return nil, fmt.Errorf("read the inbox: %w", err)
+		}
+		items = append(items, i)
+	}
+	return items, rows.Err()
+}

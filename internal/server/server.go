@@ -51,7 +51,7 @@ type Options struct {
 	Window  *agterm.Window
 	Wake    func()        // starts a pass of the engine
 	Report  func(error)   // gets the failures that the user only sees as "failed"
-	GitHub  github.Client // without a Runner no pull request is checked
+	GitHub  github.Client // without a Runner nothing is checked
 }
 
 // Server is the HTTP server of one hub.
@@ -61,7 +61,7 @@ type Server struct {
 	page     []byte
 	// uploadAge is replaced in tests.
 	uploadAge time.Duration
-	refresh   chan struct{} // asks for a check of the pull requests now
+	refresh   chan struct{} // asks for a check of the pull requests and the inbox now
 	lastRead  atomic.Int64  // when a page asked last, in Unix milliseconds
 
 	mu    sync.Mutex         // also while a key is pressed
@@ -97,7 +97,7 @@ func (s *Server) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	wg.Go(func() { s.cleanUp(ctx) })
 	if s.GitHub.Runner != nil {
-		wg.Go(func() { s.followPulls(ctx) })
+		wg.Go(func() { s.followGitHub(ctx) })
 	}
 	stopped := make(chan error, 1)
 	wg.Go(func() {
@@ -165,8 +165,10 @@ func (s *Server) handler() http.Handler {
 		"/api/messages/{id}/discard": s.discard,
 		"/api/messages/{id}/dismiss": s.dismiss,
 		"/api/files/open":            s.openFile,
-		"/api/pulls/refresh":         s.refreshPulls,
+		"/api/github/refresh":        s.refreshGitHub,
 		"/api/pulls/{id}/fix":        s.fixPull,
+		"/api/inbox/{id}/start":      s.startInbox,
+		"/api/inbox/{id}/hide":       s.hideInbox,
 		"/api/tasks/{id}/stop":       s.stop,
 		"/api/tasks/{id}/restart":    s.restart,
 		"/api/tasks/{id}/close":      s.close,

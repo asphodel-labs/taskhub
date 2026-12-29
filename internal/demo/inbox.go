@@ -1,0 +1,21 @@
+package demo
+
+import (
+	"path/filepath"
+	"time"
+
+	"github.com/asphodel-labs/taskhub/internal/store"
+)
+
+// inbox adds what waits for the user on GitHub.
+func (f *filler) inbox() error {
+	item := func(ago time.Duration, project, address string, kind store.InboxKind, reason store.InboxReason, author, title string) store.InboxItem {
+		return store.InboxItem{URL: "https://github.com/example/" + address, Kind: kind, Reason: reason, Title: title, Author: author,
+			ProjectPath: filepath.Join(f.root, project), UpdatedAt: time.Now().Add(-ago).UnixMilli()}
+	}
+	return f.store.SaveInbox(f.ctx, []store.InboxItem{
+		item(20*time.Minute, "web/shop", "shop/pull/221", store.InboxPull, store.InboxReview, "mira", "Show the delivery date in the cart"),
+		item(3*time.Hour, "web/shop", "shop/issues/198", store.InboxIssue, store.InboxAssigned, "jonas", "The search forgets the filter after going back"),
+		item(26*time.Hour, "web/docs", "docs/discussions/40", store.InboxDiscussion, store.InboxMentioned, "lena", "Should the guide cover the old API?"),
+	}, "")
+}

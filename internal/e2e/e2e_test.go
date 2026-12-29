@@ -866,6 +866,7 @@ func TestSeparation(t *testing.T) {
 	d.agterm.mu.Unlock()
 
 	// the agent and the router of work try to act in personal, where task 1 and message 1 exist too
+	d.checkedInbox("personal") // it is a change too
 	d.passes("personal")
 	_, _, before := d.request("personal", "GET", "/api/state", "")
 	d.send("work", 0, "Try it")

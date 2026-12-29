@@ -34,6 +34,7 @@ type Page struct {
 	ChatDraft  string    // what the user has typed for the router and not sent
 	// Pulls are the pull requests of all tasks, without those that were closed more than a day ago.
 	Pulls []Pull
+	Inbox Inbox
 }
 
 // TaskCard is a task with what the page shows about it.
@@ -132,6 +133,9 @@ func (s *Store) Page(ctx context.Context, all bool) (p Page, revision int64, err
 			}
 		}
 		if p.Pulls, err = readPulls(ctx, tx, `closed_at IS NULL OR closed_at >= ?`, since); err != nil {
+			return err
+		}
+		if p.Inbox, err = inboxOf(ctx, tx); err != nil {
 			return err
 		}
 		for _, pull := range p.Pulls {

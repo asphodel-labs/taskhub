@@ -48,7 +48,10 @@ func Fill(ctx context.Context, s *store.Store, dir, root string) (err error) {
 			return fmt.Errorf("sample work %d minutes ago: %w", step.ago, err)
 		}
 	}
-	return f.passTime(0)
+	if err := f.passTime(0); err != nil {
+		return err
+	}
+	return f.inbox()
 }
 
 // Autopilot counts down and answers like the engine, until the context ends. Nothing else moves in the demo.

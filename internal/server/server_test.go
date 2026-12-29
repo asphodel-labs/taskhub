@@ -580,6 +580,13 @@ func TestNotesInState(t *testing.T) {
 			t.Errorf("%s has the document or a note: %s", path, body)
 		}
 	}
+	if m := h.task(1).Messages; m[1].Unsent != 0 {
+		t.Errorf("entry = %+v, want no unsent notes while the question is open", m[1])
+	}
+	h.need(c)
+	if body := h.do("GET", "/api/tasks/1", "").body; h.task(1).Messages[1].Unsent != 1 || !strings.Contains(body, `"unsent_notes":1`) {
+		t.Errorf("task = %s, want one unsent note after another question", body)
+	}
 }
 
 func TestAnswerWithNotes(t *testing.T) {

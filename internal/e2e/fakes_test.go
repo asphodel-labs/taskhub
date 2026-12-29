@@ -342,9 +342,9 @@ func (a *agterm) onSession(s *session, args []string, value func(string) string,
 	case "session text":
 		return object{"text": s.screen()}, ""
 	case "surface cursor":
-		return object{"cursor": object{"column": 2 + utf8.RuneCountInString(s.input)}}, ""
+		return object{"cursor": object{"column": 2 + utf8.RuneCountInString(s.shownInput())}}, ""
 	case "session paste":
-		if s.claude == nil || strings.Contains(stdin, "\n") || len(stdin) > screenWidth-4 {
+		if s.claude == nil || !collapses(stdin) && (strings.Contains(stdin, "\n") || len(stdin) > screenWidth-4) {
 			a.t.Errorf("the fake cannot take the paste %q in %q", stdin, s.command)
 		}
 		s.pasted = append(s.pasted, stdin)
@@ -368,13 +368,24 @@ func (a *agterm) onSession(s *session, args []string, value func(string) string,
 
 const screenWidth = 200
 
+// collapses says whether Claude shows only a marker for a pasted text. No test here pastes one that is only long.
+func collapses(text string) bool { return strings.Count(text, "\n") > 2 }
+
+// shownInput is what the input line shows of the text in it.
+func (s *session) shownInput() string {
+	if collapses(s.input) {
+		return fmt.Sprintf("[Pasted text #1 +%d lines]", strings.Count(s.input, "\n"))
+	}
+	return s.input
+}
+
 // screen draws Claude's input line, which is empty or holds one line.
 func (s *session) screen() string {
 	if s.claude == nil {
 		return ""
 	}
 	rule := strings.Repeat("─", screenWidth)
-	return "Claude\n\n" + rule + "\n❯\u00a0" + s.input + "\n" + rule + "\n  ? for shortcuts\n"
+	return "Claude\n\n" + rule + "\n❯\u00a0" + s.shownInput() + "\n" + rule + "\n  ? for shortcuts\n"
 }
 
 func (a *agterm) tree(windowID string) object {

@@ -186,7 +186,7 @@ function entryLine(entry, task, held) {
     }
     case 'question':
       parts.push(tag(recipient === 'user' ? 'Asked' : 'The router asks the agent', recipient === 'user' ? 'asks' : ''), requestBody(text, html),
-        entry.document ? documentLine(entry.question, entry.document) : null);
+        entry.document ? documentLine(entry.question, entry.document, logic.unsentNotes(entry.unsent_notes)) : null);
       break;
     case 'answer':
       parts.push(author === 'autopilot' ? h('span', { class: 'label auto' }, icon('autopilot'), notSent ? logic.autopilotLabel(true) : 'Autopilot answered, not you') : null, body(text, html));
@@ -250,9 +250,9 @@ const actionList = (actions, whole) => (actions.length === 0 ? null : h('ul', { 
   return h('li', {}, text, ' ', task ? show(task, `#${task}`) : null, action.text && action.text !== whole ? h('span', { class: 'quote' }, action.text) : null);
 })));
 
-/** Makes the button that opens the document of a question. */
-const documentLine = (question, name, notes = 0) => h('div', { class: 'line document', 'data-key': 'document' }, button('Open document', 'document', { question }),
-  h('span', { class: 'name' }, name), notes > 0 ? h('span', { class: 'chip' }, logic.several(notes, 'note')) : null);
+/** Makes the button that opens the document of a question. notes says something about the notes on it, or is empty. */
+const documentLine = (question, name, notes) => h('div', { class: 'line document', 'data-key': 'document' }, button('Open document', 'document', { question }),
+  h('span', { class: 'name' }, name), notes ? h('span', { class: 'chip' }, notes) : null);
 
 function questionCard(question, entry, time, autopilot, { at, picked, sending, notes }) {
   const { id, options, source } = question;
@@ -264,7 +264,7 @@ function questionCard(question, entry, time, autopilot, { at, picked, sending, n
         h('h3', { class: 'asks', id: title }, icon('autopilot'), logic.countdown(question, time)), button('Take over', 'hold', { question: id })),
     // with keys the options stay the same elements, and keep the focus, when the countdown comes or goes
     h('div', { 'data-key': 'asked' }, requestBody(question.text, question.html), pictures(entry?.images ?? [])),
-    question.document ? documentLine(id, question.document, notes) : null,
+    question.document ? documentLine(id, question.document, notes > 0 ? logic.several(notes, 'note') : '') : null,
     options.length === 0 ? null : h('div', { class: 'options', 'data-key': 'options', role: 'radiogroup', 'aria-labelledby': title }, ...options.map((_, index) => {
       const { text, recommended, scope } = logic.option(question, index);
       return h('button', { type: 'button', role: 'radio', 'aria-checked': String(index === picked), tabindex: index === at ? '0' : '-1', 'data-do': 'pick', 'data-question': id, 'data-index': index,

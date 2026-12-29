@@ -554,6 +554,37 @@ func TestDocumentOnPage(t *testing.T) {
 	}
 }
 
+// TestUnsentNotes: the entry of a question that closed without an answer tells how many saved notes it had.
+func TestUnsentNotes(t *testing.T) {
+	notes := []Note{{3, 4, "why?"}, {0, 0, "split it"}}
+	for _, tt := range []struct {
+		name  string
+		notes []Note
+		then  func(s *Store, c Caller, id int64) error
+		want  int
+	}{
+		{"still open", notes, func(*Store, Caller, int64) error { return nil }, 0},
+		{"answered", notes, func(s *Store, _ Caller, id int64) error { return s.Answer(t.Context(), id, AuthorUser, "Stop") }, 0},
+		{"asked again", notes, func(s *Store, c Caller, _ int64) error { need(t, s, c); return nil }, 2},
+		{"task finished", notes, func(s *Store, c Caller, _ int64) error { return s.Finish(t.Context(), c, "ready", ResultGood) }, 2},
+		{"finished without notes", nil, func(s *Store, c Caller, _ int64) error { return s.Finish(t.Context(), c, "ready", ResultGood) }, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newStore(t)
+			c := activeRun(t, s, newTask(t, s))
+			id := review(t, s, c)
+			saveNotes(t, s, id, tt.notes...)
+			if err := tt.then(s, c, id); err != nil {
+				t.Fatal(err)
+			}
+			_, entries, _, _, err := s.Conversation(t.Context(), 1)
+			if err != nil || entries[0].QuestionID != id || entries[0].UnsentNotes != tt.want {
+				t.Errorf("entries = %+v, %v, want %d unsent notes at the first", entries, err, tt.want)
+			}
+		})
+	}
+}
+
 // TestSourceOfOfferWithNotes: the notes on a document do not make an offer a part of the user's message.
 func TestSourceOfOfferWithNotes(t *testing.T) {
 	for message, want := range map[string]string{"push it": "", "push it and tell me": "push it and tell me"} {

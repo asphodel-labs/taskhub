@@ -418,6 +418,10 @@ export const notesText = ({ name, notes }) => [`Notes on ${name}:`, ...notes.map
 /** Returns the number of notes on a question's document. draft has those that the hub may not have yet, or is null. */
 export const noteCount = (question, draft) => draft?.text.notes.length ?? question.notes;
 
+/** Says at the entry of a closed question that its saved notes did not go to the agent with an answer, or returns ''. The
+ * user can still have sent them as a text of his own. */
+export const unsentNotes = (count) => (count === 0 ? '' : `${several(count, 'note')} ${count === 1 ? 'was' : 'were'} not sent with an answer`);
+
 /** Says what the user can do with an open document: edit is true while notes can be written, put offers to move the notes
  * into the text box, line says why. unsaved means that the hub does not have the last notes, answered that the agent
  * got those that the hub has. */

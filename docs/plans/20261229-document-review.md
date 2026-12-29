@@ -144,7 +144,7 @@ This contradicts task 3.
 - An answer goes only after the notes are saved. If saving fails, the page says so and sends nothing.
 - While the document is open, the keys of the task behind it do nothing: ⌥1–9 and Enter cannot pick or send an answer that the user does not see, and Esc closes only the document.
 - If the question is over while the document is open, the page says so, and "Put the notes into the text box" keeps them for the user to send.
-- In the conversation, the entry of an old review still opens its document, without editing.
+- In the conversation, the entry of an old review still opens its document, without editing. If the question closed without an answer, the entry says how many saved notes were not sent with one.
 
 ## What Goes Where
 
@@ -242,13 +242,15 @@ This contradicts task 3.
 
 **Files:**
 - Modify: `internal/e2e/e2e_test.go`, `internal/e2e/restart_test.go`, `internal/e2e/fakes_test.go`
+- ➕ Modify: `internal/store/documents.go`, `internal/store/page.go`, `internal/server/state.go`, `web/view.js`, `web/logic.js`, `web/style.css` and their tests
 
-- [ ] test: review → note → option → the agent gets the answer with the notes → finish
-- [ ] test that the file is deleted by the agent after `review`, and the document still opens
-- [ ] test an answer from the card after the page was loaded again, with the notes from before
-- [ ] test a restart of the server with unsent notes, and the end of the agent's session with an open review
-- [ ] test that the other hub cannot read the document or save notes
-- [ ] run tests with `-race` - must pass before task 8
+- [x] ➕ show at the question's entry in the conversation how many saved notes were not sent, if the question closed without an answer; tests in the store, the server and `web/logic.test.mjs`
+- [x] test: review → note → option → the agent gets the answer with the notes → finish
+- [x] test that the file is deleted by the agent after `review`, and the document still opens
+- [x] test an answer from the card after the page was loaded again, with the notes from before
+- [x] test a restart of the server with unsent notes, and the end of the agent's session with an open review
+- [x] test that the other hub cannot read the document or save notes
+- [x] run tests with `-race` - must pass before task 8
 
 ### Task 8: Verify acceptance criteria
 

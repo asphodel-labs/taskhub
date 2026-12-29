@@ -76,6 +76,8 @@ type Entry struct {
 	MayDiscard bool   // Discard is possible
 	Source     string // the user's whole message, if this is only a part of it
 	Document   string // the name of the document that this question asks the user to review
+	// UnsentNotes is the number of saved notes on it that no answer has sent, because the question closed without one.
+	UnsentNotes int
 	// The rest is only for a message of the user to the router.
 	Actions  []Action
 	WaitsFor []int64 // the tasks whose reply is missing
@@ -273,7 +275,7 @@ func entryOf(ctx context.Context, tx *sql.Tx, id int64) (e Entry, err error) {
 	}
 	if e.Recipient == ToUser {
 		if e.Kind == KindQuestion {
-			e.Document, err = documentName(ctx, tx, e.QuestionID)
+			e.Document, e.UnsentNotes, err = documentOfEntry(ctx, tx, e.QuestionID)
 		}
 		return e, err
 	}

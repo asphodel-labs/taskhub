@@ -418,9 +418,15 @@ func (d *desk) passes(hub string) {
 // request sends what the page of a hub sends, and returns the answer.
 func (d *desk) request(hub, method, path, body string) (code int, answer, tag string) {
 	d.Helper()
+	return d.requestAs(hub, hub, method, path, body)
+}
+
+// requestAs sends a request of the page of one hub to the server of another one.
+func (d *desk) requestAs(page, hub, method, path, body string) (code int, answer, tag string) {
+	d.Helper()
 	req, err := http.NewRequestWithContext(d.Context(), method, fmt.Sprintf("http://127.0.0.1:%d%s", d.port[hub], path), strings.NewReader(body))
 	d.must(err)
-	req.Header.Set("X-Taskhub-Hub", hub)
+	req.Header.Set("X-Taskhub-Hub", page)
 	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: timeLimit}
 	res, err := client.Do(req)
 	d.must(err)
@@ -478,6 +484,8 @@ type entry struct {
 	MayResend                     bool    `json:"may_resend"`
 	WaitsFor                      []int64 `json:"waits_for"`
 	Images                        []struct{ URL string }
+	Document                      string
+	Unsent                        int `json:"unsent_notes"`
 	Actions                       []struct{ Action, Target, Text string }
 }
 
@@ -493,11 +501,56 @@ type task struct {
 		Session         bool
 	}
 	Questions []struct {
-		ID      int64
-		Text    string
-		Options []string
-		AutoAt  int64 `json:"auto_at"`
+		ID       int64
+		Text     string
+		Options  []string
+		AutoAt   int64 `json:"auto_at"`
+		Document string
+		Notes    int
 	}
+}
+
+type document struct {
+	Name, Kind, HTML string
+	Notes            []store.Note
+	NotesText        string `json:"notes_text"`
+	Open             bool
+}
+
+func (d *desk) document(hub string, question int64) (doc document) {
+	d.Helper()
+	d.get(hub, fmt.Sprintf("/api/documents/%d", question), &doc)
+	return doc
+}
+
+func (d *desk) saveNotes(hub string, question int64, notes ...store.Note) {
+	d.Helper()
+	d.post(hub, fmt.Sprintf("/api/documents/%d/notes", question), object{"notes": notes})
+}
+
+// plan is a document with a paragraph in the lines 3 and 4.
+const plan = "# Plan\n\nFirst the table,\nthen the page.\n"
+
+// notesOnPlan is what the agent gets for the notes of startReview.
+const notesOnPlan = "Notes on docs/plan.md:\n\n## whole file\nSplit it.\n\n## lines 3-4\n> First the table,\nWhy first?"
+
+// startReview starts task 1, whose agent asks for a review of a plan, deletes the file and waits. The user has written
+// two notes. question is the number of the review.
+func (d *desk) startReview(hub string) (agent *claude, question int64) {
+	d.Helper()
+	agent, u := d.startTask(hub, "Make a plan")
+	file := filepath.Join(agent.dir, "docs/plan.md")
+	d.must(os.MkdirAll(filepath.Dir(file), 0o755), os.WriteFile(file, []byte(plan), 0o600))
+	u.run("review docs/plan.md 'Is this plan right?' 'Approve (Recommended)' 'Stop'")
+	d.must(os.Remove(file))
+	u.end("")
+	got, _ := d.task(hub, 1)
+	if !got.NeedsYou || len(got.Questions) != 1 || got.Questions[0].Document != "docs/plan.md" {
+		d.Fatalf("task = %+v, want a review of the plan", got)
+	}
+	question = got.Questions[0].ID
+	d.saveNotes(hub, question, store.Note{From: 3, To: 4, Text: "Why first?"}, store.Note{Text: "Split it."})
+	return agent, question
 }
 
 func (d *desk) task(hub string, id int64) (task, []entry) {
@@ -631,6 +684,42 @@ func TestWholePath(t *testing.T) {
 	}
 }
 
+// TestReview: the user reads a document that the agent has deleted since, and writes notes. The page is loaded again, and
+// the answer from the card takes the notes with it.
+func TestReview(t *testing.T) {
+	d := newDesk(t)
+	d.up("work")
+	agent, question := d.startReview("work")
+	// a page that was loaded again knows only what the hub gives it
+	if got, _ := d.task("work", 1); len(got.Questions) != 1 || got.Questions[0].Notes != 2 {
+		t.Errorf("task = %+v, want the review with 2 notes", got)
+	}
+	doc := d.document("work", question)
+	if doc.Name != "docs/plan.md" || doc.Kind != "markdown" || !doc.Open || len(doc.Notes) != 2 || doc.NotesText != notesOnPlan {
+		t.Errorf("document = %+v, want the open plan with the notes", doc)
+	}
+	contains(t, "document", doc.HTML, `data-from="3" data-to="4"`, "First the table")
+
+	d.post("work", fmt.Sprintf("/api/questions/%d/answer", question), object{"text": "Approve (Recommended)"})
+	u := d.next(agent, "Approve\n\n"+notesOnPlan)
+	if u.woken {
+		t.Error("the user's answer did not come as a prompt")
+	}
+	u.run("finish 'The plan is ready.' --good")
+	u.end("")
+	got, entries := d.task("work", 1)
+	if got.State != "done" || got.Result != "The plan is ready." || got.NeedsYou {
+		t.Errorf("task = %+v, want it in Done", got)
+	}
+	i := slices.IndexFunc(entries, func(e entry) bool { return e.Question == question && e.Kind == "question" })
+	if i < 0 || entries[i].Document != "docs/plan.md" || entries[i].Unsent != 0 {
+		t.Errorf("conversation = %+v, want the review without unsent notes", entries)
+	}
+	if doc := d.document("work", question); doc.Open || !strings.Contains(doc.HTML, "First the table") {
+		t.Errorf("document = %+v, want it closed and still readable", doc)
+	}
+}
+
 // TestSeparation: with two hubs at work, nothing of one is in the other, and no agent can act in the other one.
 func TestSeparation(t *testing.T) {
 	d := newDesk(t)
@@ -666,7 +755,11 @@ func TestSeparation(t *testing.T) {
 		clean("the list of other tasks", second.facts)
 		last[hub].run("stage planning '" + secret[hub] + "'") // the note waits since the second one has started
 		clean("the note about a new task", last[hub].added)
-		second.run("need '" + secret[hub] + "?' 'yes'")
+		if hub == "personal" { // its review gets a number that is no review in work, and the other way round
+			second.run("need '" + secret[hub] + "' 'yes'")
+		}
+		d.must(os.WriteFile(filepath.Join(d.home, hub, "api/plan.md"), []byte("Plan "+secret[hub]), 0o600))
+		second.run("review plan.md '" + secret[hub] + "?' 'yes'")
 		second.end("")
 
 		// the router's commands
@@ -704,6 +797,39 @@ func TestSeparation(t *testing.T) {
 		}))
 		if !bytes.Contains(data.Bytes(), []byte(secret[hub])) || bytes.Contains(data.Bytes(), []byte(secret[hubs[1-i]])) {
 			t.Errorf("the data folder of %s does not hold its own texts, or holds those of the other hub", hub)
+		}
+	}
+	// no hub gives the document of the other one, or takes notes on it
+	reviews := map[string]int64{}
+	for _, hub := range hubs {
+		got, _ := d.task(hub, 2)
+		reviews[hub] = got.Questions[0].ID
+		d.saveNotes(hub, reviews[hub], store.Note{Text: "Note " + secret[hub]})
+	}
+	if reviews["work"] == reviews["personal"] {
+		t.Fatalf("the reviews have the same number: %v", reviews)
+	}
+	for i, hub := range hubs {
+		other := hubs[1-i]
+		const notes = `{"notes":[{"from":0,"to":0,"text":"foreign"}]}`
+		for _, try := range []struct {
+			page string // whose page sends the request to hub
+			id   int64
+			want int
+		}{{other, reviews[hub], 421}, {hub, reviews[other], 404}} {
+			path := fmt.Sprintf("/api/documents/%d", try.id)
+			if code, answer, _ := d.requestAs(try.page, hub, "GET", path, ""); code != try.want || strings.Contains(answer, "Plan") {
+				t.Errorf("GET %s of %s from the page of %s = %d %s, want %d", path, hub, try.page, code, answer, try.want)
+			}
+			if code, answer, _ := d.requestAs(try.page, hub, "POST", path+"/notes", notes); code != try.want {
+				t.Errorf("POST %s/notes of %s from the page of %s = %d %s, want %d", path, hub, try.page, code, answer, try.want)
+			}
+		}
+	}
+	for _, hub := range hubs {
+		doc := d.document(hub, reviews[hub])
+		if !strings.Contains(doc.HTML, "Plan "+secret[hub]) || len(doc.Notes) != 1 || doc.Notes[0].Text != "Note "+secret[hub] {
+			t.Errorf("document of %s = %+v, want its own text and note", hub, doc)
 		}
 	}
 	// each Claude is in the window of its hub: the router works in the root, and the agents in their project, as

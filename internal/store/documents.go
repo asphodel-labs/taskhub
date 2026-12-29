@@ -154,13 +154,15 @@ func getDocument(ctx context.Context, q querier, questionID int64) (Document, er
 	return d, nil
 }
 
-// documentName returns the name of a question's document, or "" if it has none.
-func documentName(ctx context.Context, tx *sql.Tx, questionID int64) (string, error) {
-	names, err := queryTexts(ctx, tx, `SELECT name FROM documents WHERE question_id = ?`, questionID)
-	if err != nil || len(names) == 0 {
-		return "", err
+// documentOfEntry returns the name of a question's document, or "" if it has none, and the number of its saved notes if
+// the question closed without an answer.
+func documentOfEntry(ctx context.Context, tx *sql.Tx, questionID int64) (name string, unsent int, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT name, iif(state = 'closed', json_array_length(notes), 0)
+		FROM documents JOIN questions ON id = question_id WHERE question_id = ?`, questionID).Scan(&name, &unsent)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", 0, fmt.Errorf("read the document's name of question %d: %w", questionID, err)
 	}
-	return names[0], nil
+	return name, unsent, nil
 }
 
 // SaveNotes replaces all notes on the document of an open question. A note keeps the question for the user:

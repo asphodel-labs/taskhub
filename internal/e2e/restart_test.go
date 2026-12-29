@@ -293,6 +293,45 @@ func TestAgentKilled(t *testing.T) {
 	}
 }
 
+// TestServerKilledWithNotes: the server dies while the user writes notes. The next one still has them for the answer.
+func TestServerKilledWithNotes(t *testing.T) {
+	d := newDesk(t)
+	d.up("work")
+	agent, question := d.startReview("work")
+	d.must(d.killServer("work"))
+	d.up("work")
+	if doc := d.document("work", question); !doc.Open || doc.NotesText != notesOnPlan {
+		t.Errorf("document = %+v, want it open with the notes", doc)
+	}
+	d.post("work", fmt.Sprintf("/api/questions/%d/answer", question), object{"text": ""}) // Send notes
+	d.next(agent, notesOnPlan)
+}
+
+// TestAgentKilledWithNotes: the agent dies while the user writes notes. The conversation says that they were not sent,
+// and the user can send them to the next session.
+func TestAgentKilledWithNotes(t *testing.T) {
+	d := newDesk(t)
+	d.up("work")
+	old, question := d.startReview("work")
+	old.kill()
+	d.until("the end of the run", func() bool { got, _ := d.task("work", 1); return got.State == "lost" })
+	got, entries := d.task("work", 1)
+	i := slices.IndexFunc(entries, func(e entry) bool { return e.Question == question && e.Kind == "question" })
+	if len(got.Questions) != 0 || i < 0 || entries[i].Document != "docs/plan.md" || entries[i].Unsent != 2 {
+		t.Errorf("task = %+v, %+v, want the review only in the conversation, with 2 unsent notes", got, entries)
+	}
+	doc := d.document("work", question)
+	if doc.Open || doc.NotesText != notesOnPlan || !strings.Contains(doc.HTML, "First the table") {
+		t.Errorf("document = %+v, want it closed, with its text and the notes", doc)
+	}
+	code, answer, _ := d.request("work", "POST", fmt.Sprintf("/api/documents/%d/notes", question), `{"notes":[{"from":1,"to":1,"text":"late"}]}`)
+	if code != 409 || !strings.Contains(answer, "late") {
+		t.Errorf("late notes = %d %s, want 409 with their text", code, answer)
+	}
+	d.send("work", 1, doc.NotesText) // opens the task again
+	d.next(d.agent("work", 1, old), notesOnPlan)
+}
+
 // TestStartAgainWithoutText: the agent dies while no text waits. The next session learns from the hub which task it
 // continues, and starts to work without a word of the user.
 func TestStartAgainWithoutText(t *testing.T) {

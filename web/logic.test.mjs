@@ -610,6 +610,12 @@ test('notes on a document', () => {
   assert.equal(logic.noteCount({ notes: 2 }, { text: { notes: [] } }), 0);
 });
 
+test('notes that no answer has sent', () => {
+  assert.equal(logic.unsentNotes(0), '');
+  assert.equal(logic.unsentNotes(1), '1 note was not sent with an answer');
+  assert.equal(logic.unsentNotes(2), '2 notes were not sent with an answer');
+});
+
 test('keys while a document is open', () => {
   const none = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false };
   const does = (key, place, change = {}) => logic.documentKey({ ...none, key, ...change }, { inField: false, at: 4, count: 30, ...place });

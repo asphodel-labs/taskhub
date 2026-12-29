@@ -855,36 +855,48 @@ function mergeBlock(pull) {
   const { running } = pull;
   const state = pull.merge_state;
   const auto = state === 'BLOCKED' && running && pull.auto_allowed && !pull.auto_merge;
-  const why = pull.queued ? 'it is in the merge queue already'
-    : pull.draft ? 'it is a draft'
-      : pull.mergeable === 'CONFLICTING' || state === 'DIRTY' ? 'it has conflicts with its base branch'
-        : pull.queue ? 'its base branch has a merge queue. Add it to the queue on GitHub'
-          : pull.methods.length === 0 ? 'the repository allows no merge method'
-            : auto ? ''
-              : state === 'BLOCKED' && pull.auto_merge ? 'auto-merge is on already: GitHub merges it as soon as the rules of its base branch are met'
-                : state === 'BLOCKED' && running ? 'its checks still run, and the repository does not allow auto-merge'
-                : state === 'BLOCKED' ? 'the rules of its base branch are not met. A review or a check is missing, for example'
-                  : state === 'BEHIND' ? 'its branch is behind the base branch. Update it first'
-                    : pull.mergeable === 'UNKNOWN' || state === 'UNKNOWN' ? 'GitHub has not worked out yet whether that is possible. Try again in a moment' : '';
+  const why = pull.draft ? 'it is a draft'
+    : pull.mergeable === 'CONFLICTING' || state === 'DIRTY' ? 'it has conflicts with its base branch'
+      : !pull.queue && pull.methods.length === 0 ? 'the repository allows no merge method'
+        : auto ? ''
+          : state === 'BLOCKED' && pull.auto_merge ? 'auto-merge is on already: GitHub merges it as soon as the rules of its base branch are met'
+            : state === 'BLOCKED' && running ? 'its checks still run, and the repository does not allow auto-merge'
+              : state === 'BLOCKED' ? 'the rules of its base branch are not met. A review or a check is missing, for example'
+                : state === 'BEHIND' && !pull.queue ? 'its branch is behind the base branch. Update it first' // a queue tests it with the newest base
+                  : pull.mergeable === 'UNKNOWN' || state === 'UNKNOWN' ? 'GitHub has not worked out yet whether that is possible. Try again in a moment' : '';
   return { why, auto };
 }
 
-/** Returns the question before the user merges a pull request, with the methods to choose from, or only a note if it
- * cannot be merged. last is the method that the user took last in this repository. */
+/** Returns the question before the user merges a pull request, or only a note if it cannot be merged. path and body are the
+ * request after a yes, and done is what the user then sees. methods are those to choose from: none with a merge queue, which
+ * has its own. last is the method that the user took last in this repository. */
 export function merging(pull, last) {
   const name = pullName(pull.url);
   if (pull.state !== 'OPEN') {
     return { note: `${name} is not open any more: ${pullLabels(pull).map(({ text }) => text).join(', ')}.` };
   }
+  const now = `“${pull.title}” at the commit ${pull.commit.slice(0, 7)}, as ${pull.user}. Now: ${pullChips(pull).map(({ text }) => text).join(', ')}.`;
+  if (pull.queued) {
+    return { path: 'dequeue', body: { commit: pull.commit }, methods: [], question: `Take ${name} out of the merge queue?`, yes: 'Take it out', text: `${now} It stays open, and GitHub does not merge it.`,
+      done: `${name} is out of the merge queue.` };
+  }
   const { why, auto } = mergeBlock(pull);
   if (why) {
     return { note: `${name} cannot be merged now: ${why}.` };
   }
-  const now = `“${pull.title}” at the commit ${pull.commit.slice(0, 7)}, as ${pull.user}. Now: ${pullChips(pull).map(({ text }) => text).join(', ')}.`;
-  return { auto, method: [last, pull.method].find((one) => pull.methods.includes(one)) ?? pull.methods[0],
-    methods: pull.methods.map((value) => ({ value, label: mergeMethods[value] })),
-    question: auto ? `Switch on auto-merge for ${name}?` : `Merge ${name}?`, yes: auto ? 'Switch on auto-merge' : 'Merge',
-    text: auto ? `${now} Its checks still run. GitHub merges it later without another question, as soon as every rule of its base branch is met. That can include commits that somebody pushes until then.` : now };
+  const method = [last, pull.method].find((one) => pull.methods.includes(one)) ?? pull.methods[0];
+  const methods = pull.queue ? [] : pull.methods.map((value) => ({ value, label: mergeMethods[value] }));
+  if (auto) {
+    const what = pull.queue ? 'adds it to the merge queue' : 'merges it';
+    return { path: 'merge', body: pull.queue ? { commit: pull.commit, queue: true, auto } : { commit: pull.commit, method, auto }, methods, question: `Switch on auto-merge for ${name}?`, yes: 'Switch on auto-merge',
+      text: `${now} Its checks still run. GitHub ${what} later without another question, as soon as every rule of its base branch is met. That can include commits that somebody pushes until then.`,
+      done: pull.queue ? `GitHub adds ${name} to the merge queue as soon as it can.` : `GitHub merges ${name} as soon as it can.` };
+  }
+  if (pull.queue) {
+    return { path: 'merge', body: { commit: pull.commit, queue: true }, methods, question: `Add ${name} to the merge queue?`, yes: 'Add to the merge queue',
+      text: `${now} GitHub merges it when its turn comes and the checks of the queue pass.`, done: `${name} is in the merge queue.` };
+  }
+  return { path: 'merge', body: { commit: pull.commit, method, auto }, methods, question: `Merge ${name}?`, yes: 'Merge', text: now, done: `${name} is merged.` };
 }
 
 /** Returns owner/name of the repository of a pull request. */

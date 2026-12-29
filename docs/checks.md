@@ -652,6 +652,9 @@ Checked on 2026-12-29 with `gh api graphql`, read only.
 - The code of the inbox ran once for two real hubs with the same account.
 - **Not checked:** a real assigned issue, a real mention in a project's repository, and a real discussion. Tests cover them with made-up answers.
 - **Not checked:** a real merge and a real auto-merge from the inbox. They run `gh pr merge`; tests check its arguments.
+- In `NixOS/nixpkgs` and `leanprover/lean4`, which have a merge queue, open pull requests that were not queued had the merge state `CLEAN`, `UNSTABLE`, `BLOCKED`, `DIRTY` or `UNKNOWN`, as without a queue. One that was queued had `CLEAN`.
+- `gh pr merge` 2.106.0 always switches on auto-merge if there is a queue, and does not say whether the pull request is queued now (`pkg/cmd/pr/merge/merge.go`). So the inbox sends `enqueuePullRequest` itself.
+- **Not checked:** really adding to a merge queue and taking out of it. Tests check the requests.
 
 ## Fixtures
 

@@ -189,6 +189,7 @@ func (s *Server) handler() http.Handler {
 		"/api/inbox/{id}/browser":    s.openBrowser,
 		"/api/inbox/{id}/approve":    s.approveInbox,
 		"/api/inbox/{id}/merge":      s.mergeInbox,
+		"/api/inbox/{id}/dequeue":    s.dequeueInbox,
 		"/api/inbox/{id}/draft":      s.setDraft,
 		"/api/forms/{id}":            s.saveForm,
 		"/api/forms/{id}/submit":     s.submitForm,

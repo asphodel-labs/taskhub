@@ -997,22 +997,34 @@ test('question before a merge', () => {
   const open = (change) => pull({ title: 'Faster', commit: 'abcdef1234', user: 'me', merge_state: 'CLEAN', running: false, queued: false, queue: false, auto_merge: false, auto_allowed: true,
     methods: ['MERGE', 'SQUASH'], method: 'SQUASH', ...change });
   const got = logic.merging(open({ checks: 'FAILURE', merge_state: 'UNSTABLE' }), null);
-  assert.deepEqual(got, { auto: false, method: 'SQUASH', methods: [{ value: 'MERGE', label: 'Merge commit' }, { value: 'SQUASH', label: 'Squash and merge' }],
+  assert.deepEqual(got, { path: 'merge', body: { commit: 'abcdef1234', method: 'SQUASH', auto: false }, done: 'shop#12 is merged.', methods: [{ value: 'MERGE', label: 'Merge commit' }, { value: 'SQUASH', label: 'Squash and merge' }],
     question: 'Merge shop#12?', yes: 'Merge', text: '“Faster” at the commit abcdef1, as me. Now: ✗ CI failed, ⏳ Pending review.' });
-  assert.equal(logic.merging(open(), 'MERGE').method, 'MERGE');
-  assert.equal(logic.merging(open({ method: 'REBASE' }), 'REBASE').method, 'MERGE', 'a method that the repository no longer allows');
+  assert.equal(logic.merging(open(), 'MERGE').body.method, 'MERGE');
+  assert.equal(logic.merging(open({ method: 'REBASE' }), 'REBASE').body.method, 'MERGE', 'a method that the repository no longer allows');
   const later = logic.merging(open({ merge_state: 'BLOCKED', running: true, checks: 'FAILURE' }), null);
-  assert.deepEqual([later.auto, later.yes, later.question], [true, 'Switch on auto-merge', 'Switch on auto-merge for shop#12?']);
+  assert.deepEqual([later.body.auto, later.yes, later.question], [true, 'Switch on auto-merge', 'Switch on auto-merge for shop#12?']);
   assert.match(later.text, /without another question/);
   for (const [change, why] of [
     [{ state: 'MERGED' }, /not open any more: Merged/], [{ draft: true }, /draft/], [{ mergeable: 'CONFLICTING' }, /conflicts/], [{ merge_state: 'DIRTY' }, /conflicts/],
-    [{ queued: true, queue: true }, /queue already/], [{ queue: true }, /Add it to the queue/], [{ methods: [] }, /no merge method/], [{ merge_state: 'BLOCKED' }, /rules of its base branch/],
+    [{ queue: true, draft: true }, /draft/], [{ queue: true, merge_state: 'BLOCKED' }, /rules of its base branch/], [{ methods: [] }, /no merge method/], [{ merge_state: 'BLOCKED' }, /rules of its base branch/],
     [{ merge_state: 'BLOCKED', running: true, auto_allowed: false }, /does not allow auto-merge/], [{ merge_state: 'BLOCKED', auto_merge: true }, /on already/],
     [{ merge_state: 'BEHIND' }, /behind/], [{ merge_state: 'UNKNOWN' }, /not worked out/], [{ mergeable: 'UNKNOWN' }, /not worked out/],
   ]) {
     assert.match(logic.merging(open(change), null).note ?? '', why);
   }
   assert.equal(logic.repositoryOf('https://github.com/o/shop/pull/7'), 'o/shop');
+
+  for (const change of [{}, { merge_state: 'UNSTABLE' }, { merge_state: 'BEHIND' }, { methods: [] }]) {
+    const add = logic.merging(open({ queue: true, ...change }), 'MERGE');
+    assert.deepEqual([add.path, add.body, add.methods, add.question, add.done],
+      ['merge', { commit: 'abcdef1234', queue: true }, [], 'Add shop#12 to the merge queue?', 'shop#12 is in the merge queue.']);
+  }
+  const queueLater = logic.merging(open({ queue: true, merge_state: 'BLOCKED', running: true }), 'MERGE');
+  assert.deepEqual([queueLater.body, queueLater.methods, queueLater.done],
+    [{ commit: 'abcdef1234', queue: true, auto: true }, [], 'GitHub adds shop#12 to the merge queue as soon as it can.']);
+  assert.match(queueLater.text, /adds it to the merge queue later without another question/);
+  const out = logic.merging(open({ queue: true, queued: true, merge_state: 'BLOCKED' }), null);
+  assert.deepEqual([out.path, out.body, out.methods, out.question, out.yes], ['dequeue', { commit: 'abcdef1234' }, [], 'Take shop#12 out of the merge queue?', 'Take it out']);
 });
 
 test('forms of new tasks in the list', () => {

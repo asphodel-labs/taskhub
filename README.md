@@ -163,7 +163,7 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 - Markdown is shown rendered, from its start. Pictures and PDFs open too. agterm decides by the name which other files it shows: not HTML, SVG or `go.mod`, for example. The page then says "Agterm cannot show this file".
 - Close the open file before you open another one.
 
-**On a phone** the page shows one view at a time: the list with the box below it, Chat, or a task, which you close with ×. The overview of the last 24 hours needs a wider screen.
+**On a phone** the page shows one view at a time: the list with the box below it, Chat, or a task, which you close with ×. When nothing is open, the last working day takes the place of the list. The overview of the last 24 hours needs a wider screen.
 
 **Chat** has what you wrote to the hub, and the router's answers. Ask there about your tasks.
 

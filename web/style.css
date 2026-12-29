@@ -377,12 +377,12 @@ textarea { resize: none; border: 0; background: none; padding: 4px 0; max-height
   .choices li { grid-template-columns: 1fr; gap: 2px; justify-items: start; }
 }
 @media (max-width: 680px) {
-  /* one view at a time: the list with the box below it, Chat, or a task */
+  /* one view at a time: the list with the box below it, Chat, a task, or the last day */
   main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
   .side { border-left: 0; }
-  body:not(.has-task, .has-chat) :is(#side-head, #side) { display: none; }
-  .has-task main, .has-chat main { grid-template-rows: minmax(0, 1fr); }
-  :is(.has-task, .has-chat) .list, .has-task .end, .has-chat .search { display: none; }
+  body:not(.has-task, .has-chat, .has-day) :is(#side-head, #side) { display: none; }
+  :is(.has-task, .has-chat, .has-day) main { grid-template-rows: minmax(0, 1fr); }
+  :is(.has-task, .has-chat, .has-day) .list, .has-task .end, .has-chat .search { display: none; }
   .end { flex-wrap: wrap; }
   nav { flex: 1 0 100%; }
   nav button { flex: 1; padding-inline: 4px; }
@@ -395,6 +395,7 @@ textarea { resize: none; border: 0; background: none; padding: 4px 0; max-height
 }
 @media (pointer: coarse) {
   button:not(.link, .file) { min-height: 40px; }
+  .lane button { min-height: 0; } /* its height is that of the lane */
   .open { width: 40px; }
   .open .icon, .head .back .icon { margin: auto; }
   .head .back { min-width: 40px; }

@@ -241,6 +241,8 @@ function drawSide(onlyTimes = false) {
   const head = (name, line) => [h('h2', { id: 'side-title', tabindex: '-1' }, name), h('p', { id: 'summary' }, line)];
   document.body.classList.toggle('has-task', taskID !== 0);
   document.body.classList.toggle('has-chat', tab === 'chat' && taskID === 0);
+  const isDay = quiet() && lastDay !== null && lastDay.ended_at > 0;
+  document.body.classList.toggle('has-day', isDay);
   if (taskID) {
     const task = openTask();
     if (task) {
@@ -262,7 +264,6 @@ function drawSide(onlyTimes = false) {
     drawInto($('side'), view.outcome(result));
     return;
   }
-  const isDay = quiet() && lastDay !== null && lastDay.ended_at > 0;
   if (isDay !== showsDay) {
     showsDay = isDay;
     $('side').scrollTop = 0;

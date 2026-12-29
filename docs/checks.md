@@ -586,6 +586,15 @@ On 2026-12-29 the page of `serve --demo` was used by a script with two headless 
 
 Coverage of `internal/` without `internal/demo`, by all tests, also with the documents: 90.0% of the statements (`go test -coverpkg=… -coverprofile=… ./...`, then `go tool cover -func`).
 
+## Search on GitHub for the inbox
+
+Checked on 2026-12-29 with `gh api graphql`, read only.
+
+- `@me` works in a search for issues and pull requests, but not for discussions: `mentions:@me` with type `DISCUSSION` found 5,848, those listed in repositories of strangers. With the login name it found none. So the hub asks for the login name first.
+- A request with seven searches cost 1 point of the rate limit.
+- The code of the inbox ran once for two real hubs with the same account.
+- **Not checked:** a real assigned issue, a real mention in a project's repository, and a real discussion. Tests cover them with made-up answers.
+
 ## Fixtures
 
 - `internal/hook/testdata/*.json`: real hook inputs. `claude_log.jsonl`: Claude log lines for a typed prompt that starts with a literal tag, an answer, a long paste, a prompt typed while Claude works, a wake, `additionalContext` deliveries and an interrupt.

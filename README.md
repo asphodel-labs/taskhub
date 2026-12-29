@@ -174,6 +174,14 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 - **Resolve conflicts**, **Address comments** and **Fix checks** send a prepared text to the agent of the task, also if the task is finished. The click allows the agent to push normal commits to the branch of that pull request. It must still ask before it force-pushes, merges or writes on GitHub.
 - The number of open review comments counts the first 100 threads.
 
+**Inbox.** The tab Inbox lists open pull requests, issues and discussions on github.com that wait for you: your review is requested, also through a team, the item is assigned to you, or somebody mentions you.
+
+- It lists only repositories that are a git remote of a project of this hub. For a fork, add the original repository as a second remote if you want its items too. After a repository was renamed on GitHub, correct the address of the remote.
+- **Start review** and **Start task** start a task in that project with a prepared text. The agent must ask before it pushes, merges or writes on GitHub.
+- **Hide** removes an item until something changes in it on GitHub. An item that no longer waits disappears by itself.
+- Pull requests that your tasks created are in the tab PRs instead.
+- The hub asks GitHub as for the pull requests, with the account of `github_user`, and reads the last 100 items for each reason.
+
 **Buttons of a task.** Open session shows its terminal, Stop interrupts the agent, Close session ends it, and Start again continues a task whose session was closed: the new agent gets your waiting text or, if there is none, a note of the hub to read the conversation of the task and go on. A finished task closes its session by itself if you never opened it and it has no second agent.
 
 A right-click on a task in the list shows the same buttons in a menu, without opening the task. A task without buttons, such as a finished one whose session is closed, has no such menu.

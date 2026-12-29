@@ -56,7 +56,7 @@ An item is listed only if a project of the hub has its repository as a git remot
 
 The hub uses `github_user` from its config, as the tab PRs does. Without it the hub uses the active account of `gh`.
 
-- **For you:** neither hub in your config sets `github_user`, so both use the active account. If your personal repositories belong to your other `gh` account, the personal hub needs `github_user` with its name. You change that yourself, then `down` and `up`.
+- If two hubs need different accounts, each one needs its own `github_user`.
 
 ### 4. What the click sends
 
@@ -85,10 +85,10 @@ One read-only GraphQL request each, with the active account:
 
 - **`internal/github/inbox.go`:** `Inbox(ctx, env)` reads the login name, then runs four searches in one request, 100 results each, the last updated first. The same item from two searches is one item; the order of the reasons is review, assigned, mentioned.
 - **`internal/github/remotes.go`:** `Repositories(ctx, projects)` reads the remotes of each project with `git config`. It accepts `github.com` and an SSH alias without a dot, such as `git@work:owner/name.git`. Upper and lower case are equal. If two projects have the same repository, the first one gets the item.
-- **Database:** a new version adds the table `inbox` in `internal/store/inbox.sql`: address, kind, reason, title, author, project, time of the last change, `hidden_at` (that time when the user clicked Hide), `task_id`. Other tasks that run now can add a version too: the one that is merged later takes the next number.
-- **Saving:** a successful check replaces the list in one transaction, and keeps `hidden_at` and `task_id` of items that are still there. After a failure the old list stays and the tab says why.
+- **Database:** a new version adds the table `inbox` in `internal/store/inbox.sql`: address, kind, reason, title, author, project, time of the last change, `hidden`, `task_id`. Other tasks that run now can add a version too: the one that is merged later takes the next number.
+- **Saving:** a successful check replaces the list in one transaction, and keeps `task_id` of items that are still there, and `hidden` if nothing changed in them. After a failure the old list stays and the tab says why.
 - **Start:** one transaction creates the task and its first text, and saves the task at the item. A second click finds the task and changes nothing.
-- **Routes:** `POST /api/inbox/{id}/start`, `POST /api/inbox/{id}/hide`. `/api/pulls/refresh` also checks the inbox. The list is a part of `/api/state`.
+- **Routes:** `POST /api/inbox/{id}/start`, `POST /api/inbox/{id}/hide`. `/api/github/refresh` replaces `/api/pulls/refresh` and checks both. The list is a part of `/api/state`.
 
 ## Implementation steps
 
@@ -96,36 +96,36 @@ One read-only GraphQL request each, with the active account:
 
 **Files:** create `internal/github/inbox.go`, `internal/github/remotes.go` and their tests
 
-- [ ] read the login name and the four searches; keep each item once
-- [ ] read the repositories of the projects
-- [ ] tests: all kinds, an item in two searches, a failure of `gh`, no login, forms of remotes (HTTPS, SSH, alias, another host, none)
+- [x] read the login name and the four searches; keep each item once
+- [x] read the repositories of the projects
+- [x] tests: all kinds, an item in two searches, a failure of `gh`, no login, forms of remotes (HTTPS, SSH, alias, another host, none)
 
 ### Task 2: Save the inbox
 
 **Files:** create `internal/store/inbox.sql`, `internal/store/inbox.go`, `internal/store/inbox_test.go`; modify `internal/store/store.go`, `internal/store/page.go`
 
-- [ ] add the table with a new database version
-- [ ] save a check, hide an item, start a task
-- [ ] tests: upgrade, an item that goes and comes back, hidden until it changes, two clicks give one task, a failed check keeps the list, no pull request of a task
+- [x] add the table with a new database version
+- [x] save a check, hide an item, start a task
+- [x] tests: upgrade, an item that goes and comes back, hidden until it changes, two clicks give one task, a failed check keeps the list, no pull request of a task
 
 ### Task 3: Check it and add the routes
 
 **Files:** create `internal/server/inbox.go`, `internal/server/inbox_test.go`; modify `internal/server/server.go`, `internal/server/state.go`, `internal/server/pulls.go`
 
-- [ ] check every 2 minutes while a page is open, and after Refresh
-- [ ] add the routes and the prepared texts
-- [ ] tests: the token of the hub's account is used, an item outside the hub's projects is not saved, each route with success and refusal
+- [x] check every 2 minutes while a page is open, and after Refresh
+- [x] add the routes and the prepared texts
+- [x] tests: the token of the hub's account is used, an item outside the hub's projects is not saved, each route with success and refusal
 
 ### Task 4: Show the tab
 
 **Files:** modify `web/index.html`, `web/view.js`, `web/app.js`, `web/logic.js`, `web/style.css`, `web/logic.test.mjs`, `internal/demo`
 
-- [ ] add the tab with rows, search, buttons, the failure text and the empty text
-- [ ] add samples to the demo and look at them in light and dark
-- [ ] tests: labels, order, count, search
+- [x] add the tab with rows, search, buttons, the failure text and the empty text
+- [x] add samples to the demo and look at them in light and dark
+- [x] tests: labels, order, count, search
 
 ### Task 5: Finish
 
-- [ ] test the whole path in `internal/e2e`: item, click, the agent gets the text
-- [ ] run `make test`, `go test -race ./...` and `make lint`
-- [ ] update `README.md`, `CLAUDE.md` and `docs/checks.md`, delete the backlog item, move this plan to `completed/`
+- [x] test the whole path in `internal/e2e`: item, click, the agent gets the text
+- [x] run `make test`, `go test -race ./...` and `make lint`
+- [x] update `README.md`, `CLAUDE.md` and `docs/checks.md`, delete the backlog item, move this plan to `completed/`

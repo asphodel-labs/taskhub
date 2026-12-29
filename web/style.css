@@ -83,7 +83,7 @@ main > section { display: flex; flex-direction: column; min-width: 0; min-height
 .empty { padding: 24px 16px; color: var(--dim); }
 
 /* tasks */
-#filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 9px 10px 3px; }
+#filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 9px 10px 3px; }
 #filters:empty { display: none; }
 #filters:empty + #tasks { padding-top: 10px; }
 .filter { color: var(--tone, var(--fg)); padding-block: 3px; }

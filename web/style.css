@@ -212,7 +212,7 @@ nav .stuck .count { background: var(--yellow); color: #1b1200; }
 .outcome p { color: var(--dim); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .links { display: flex; flex: none; gap: 9px; margin-left: auto; max-width: 45%; overflow: hidden; white-space: nowrap; font-family: var(--mono); font-size: 12px; }
 
-/* the last day, when nothing is open */
+/* the last day */
 .numbers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 14px 0 6px; }
 .numbers > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
 .numbers dt { color: var(--dim); }

@@ -17,7 +17,7 @@ const (
 	codeTimeout = 5 * time.Second // for all projects; the page waits 8 s
 )
 
-// quietJSON is the last day on which a task was finished. The page shows it when nothing is open.
+// quietJSON is the last day on which a task was finished. The page shows it in Stats, and when nothing is open.
 type quietJSON struct {
 	From    int64      `json:"from"` // midnight
 	EndedAt int64      `json:"ended_at"`

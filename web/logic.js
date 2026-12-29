@@ -226,10 +226,10 @@ export function summary(state, now) {
   return parts.filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}`).join(' · ') || 'Nothing has happened yet';
 }
 
-// --- nothing is open ---
+// --- the last day ---
 
-/** Says whether the page can show the last day instead of the journal. */
-export const isQuiet = (state) => state.tasks.every(isDone);
+/** Says whether a tab shows the last day: Stats always, Tasks instead of the journal when nothing is open. */
+export const hasDay = (tab, state) => tab === 'stats' || tab === 'tasks' && state.tasks.every(isDone);
 
 /** Names a day in a sentence and as a title. */
 function dayName(at, now) {

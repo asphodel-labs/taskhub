@@ -184,7 +184,7 @@ The agent names its branch with the result, and is told to ask you before that w
 - Markdown is shown rendered, from its start. Pictures and PDFs open too. agterm decides by the name which other files it shows: not HTML, SVG or `go.mod`, for example. The page then says "Agterm cannot show this file".
 - Close the open file before you open another one.
 
-**On a phone** the page shows one view at a time: the list with the box below it, Chat, or a task, which you close with ×. When nothing is open, the last working day takes the place of the list. The overview of the last 24 hours needs a wider screen.
+**On a phone** the page shows one view at a time: the list with the box below it, Chat, Stats, or a task, which you close with ×. When nothing is open, the last working day takes the place of the list. The overview of the last 24 hours needs a wider screen.
 
 **Chat** has what you wrote to the hub, and the router's answers. Ask there about your tasks.
 
@@ -212,11 +212,11 @@ The agent names its branch with the result, and is told to ask you before that w
 - Pull requests that your tasks created are in the tab PRs instead.
 - The hub asks GitHub as for the pull requests, with the account of `github_user`, and reads the last 100 items for each reason.
 
-**When nothing is open**, the page shows the last day on which a task was finished: how many were done, the hours of work, what ran at the same time, the stages that took the time, and how much code changed.
+**Stats.** The tab Stats shows the last day on which a task was finished: how many were done, the hours of work, what ran at the same time, the stages that took the time, and how much code changed. When nothing is open, the tab Tasks shows it too.
 
 - Time in which a task waited for you, or was closed, is not work. Click a bar to open its task.
 - The code is what everyone committed on that day to the main branch of the projects that had work, without merge commits. taskhub reads the local branch and the one of `origin` as you fetched it last.
-- A task whose session was closed before a result counts as open.
+- Tasks without a result are not in the numbers, also those whose session was closed.
 
 **Buttons of a task.** Open session shows its terminal, Stop interrupts the agent, Close session ends it, and Start again continues a task whose session was closed: the new agent gets your waiting text or, if there is none, a note of the hub to read the conversation of the task and go on. A finished task closes its session by itself after you clicked Done, if you never opened it and it has no second agent.
 

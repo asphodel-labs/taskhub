@@ -882,12 +882,15 @@ const time = (hour, min = 0, day = 14) => new Date(2030, 0, day, hour, min).getT
 const span = (id, stage, from, to, project = 'web/shop') => ({ task: id, title: `Task ${id}`, project, stage, from, to });
 const dayOf = (spans, change = {}) => logic.lastDay({ from: time(0), ended_at: time(17), done: 3, failed: 0, spans, code: [], ...change }, now);
 
-test('the last day is shown only when nothing is open', () => {
-  assert.equal(logic.isQuiet(state([])), true);
-  assert.equal(logic.isQuiet(state([task({ state: 'done' }), task({ state: 'moved' })])), true);
-  assert.equal(logic.isQuiet(state([task({ state: 'done' }), task()])), false);
-  assert.equal(logic.isQuiet(state([task({ state: 'done', needs_you: true })])), false);
-  assert.equal(logic.isQuiet(state([task({ state: 'lost' })])), false);
+test('the last day is shown in Stats, and in Tasks only when nothing is open', () => {
+  const isQuiet = (now) => logic.hasDay('tasks', now);
+  assert.equal(isQuiet(state([])), true);
+  assert.equal(isQuiet(state([task({ state: 'done' }), task({ state: 'moved' })])), true);
+  assert.equal(isQuiet(state([task({ state: 'done' }), task()])), false);
+  assert.equal(isQuiet(state([task({ state: 'done', needs_you: true })])), false);
+  assert.equal(isQuiet(state([task({ state: 'lost' })])), false);
+  assert.equal(logic.hasDay('stats', state([task()])), true);
+  assert.equal(logic.hasDay('done', state([])), false);
 });
 
 test('numbers of the last day', () => {

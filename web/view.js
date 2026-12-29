@@ -144,7 +144,7 @@ export function outcome({ projects }) {
       h('p', {}, bad ? h('span', { class: 'label result bad' }, 'Failed') : null, ' ', text)))))));
 }
 
-// --- nothing is open ---
+// --- the last day ---
 
 /** Makes the page of the last day. A bar has its place in data attributes, which drawInto turns into styles. */
 export function lastDay({ day, numbers, hours, projects, stages, code }) {

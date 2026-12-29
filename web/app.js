@@ -20,7 +20,7 @@ const inboxFilter = { by: '', author: '', label: '', ready: false };
 let others = false; // the inbox shows the pull requests that do not wait for the user
 let older = false; // Done shows also what was finished more than a day ago
 let taskID = 0; // of the open task, 0 if there is none
-let lastDay = null; // the last answer of /api/quiet: {..., etag}, only while nothing is open
+let lastDay = null; // the last answer of /api/quiet: {..., etag}, only while the tab shows it
 let shown = null; // the last answer of /api/tasks/{id} for it: {now, task, messages, etag}
 let arriving = false; // the open task has not been drawn yet
 let closed = false; // another server has this address now
@@ -31,7 +31,7 @@ const running = new Set(); // clicks that the hub works on
 
 const now = () => Date.now() + skew;
 /** Says whether the right side shows the last day, or would if it had it. */
-const quiet = () => tab === 'tasks' && !taskID && state !== null && logic.isQuiet(state);
+const quiet = () => !taskID && state !== null && logic.hasDay(tab, state);
 const openTask = () => shown?.task ?? state?.tasks.find(({ id }) => id === taskID);
 
 // --- requests ---
@@ -119,7 +119,7 @@ async function poll() {
     }
     if (day) {
       lastDay = { ...day, etag: dayRes.headers.get('ETag') ?? '' };
-    } else if (!logic.isQuiet(state)) {
+    } else if (!logic.hasDay(tab, state)) {
       lastDay = null; // the next one is another one
     }
     if (next || task || day) {
@@ -168,6 +168,9 @@ function drawHeader() {
       node.setAttribute('aria-current', 'true');
     } else {
       node.removeAttribute('aria-current');
+    }
+    if (name === 'stats') {
+      continue; // it has no number
     }
     setText(node.querySelector('.count'), ['chat', 'pulls', 'inbox'].includes(name) && counts[name] === 0 ? '' : String(counts[name]));
   }
@@ -292,7 +295,7 @@ function drawSide(onlyTimes = false) {
   document.body.classList.toggle('has-task', taskID !== 0);
   document.body.classList.toggle('has-chat', tab === 'chat' && taskID === 0);
   const isDay = quiet() && lastDay !== null && lastDay.ended_at > 0;
-  document.body.classList.toggle('has-day', isDay);
+  document.body.classList.toggle('has-day', isDay || tab === 'stats' && taskID === 0);
   if (taskID) {
     const task = openTask();
     if (task) {
@@ -320,8 +323,13 @@ function drawSide(onlyTimes = false) {
   }
   if (isDay) {
     const day = logic.lastDay(lastDay, time);
-    patchChildren($('side-head'), head('All quiet', day.line));
+    patchChildren($('side-head'), head(tab === 'stats' ? 'Stats' : 'All quiet', day.line));
     drawInto($('side'), view.lastDay(day));
+    return;
+  }
+  if (tab === 'stats') {
+    patchChildren($('side-head'), head('Stats', 'The last day on which a task was finished'));
+    drawInto($('side'), [h('p', { class: 'empty', 'data-key': 'empty' }, lastDay ? 'No task was finished yet.' : 'Loading…')]);
     return;
   }
   const chat = tab === 'chat';

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/asphodel-labs/taskhub/internal/git"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
@@ -363,5 +364,97 @@ func TestCloseFails(t *testing.T) {
 	w.wantNewSession(run, "more")
 	if got := w.run(run.TaskID).SessionID; got == run.SessionID {
 		t.Errorf("the new run uses the old session %s", got)
+	}
+}
+
+const secondAgent = "[hubs.work.agent]\nsecond = ['codex']\n"
+
+// visited returns the run of a done task whose session has a second agent and was opened by the user just now.
+func (w *world) visited() store.Run {
+	w.t.Helper()
+	run := w.finished()
+	addSecond(w, run)
+	w.session(run.SessionID).LastSelectedAt = float64(time.Now().Add(w.clock).UnixMilli()) / 1000
+	return run
+}
+
+func TestCloseOld(t *testing.T) {
+	w := newWorld(t, secondAgent)
+	run := w.visited()
+	w.clock += 24*time.Hour - time.Minute
+	w.passes()
+	if len(w.closed) > 0 {
+		t.Fatal("closed before it is old")
+	}
+	w.clock += time.Minute
+	w.pass()
+	if !slices.Equal(w.closed, []string{run.SessionID}) {
+		t.Fatalf("closed %q, want %s", w.closed, run.SessionID)
+	}
+	w.send(run.TaskID, "more")
+	w.wantNewSession(run, "more")
+}
+
+func TestOldStaysOpen(t *testing.T) {
+	branch := func(place git.Place) func(*world, store.Run) {
+		return func(w *world, run store.Run) {
+			w.must(w.store.SetTaskState(w.t.Context(), run.TaskID, store.TaskNew), // goes on in the same run
+				w.store.FinishOn(w.t.Context(), callerOf(run), "Works.", store.ResultGood, &store.Branch{Name: "topic", Commit: "a", Place: place, Missing: 1}))
+			w.must(w.store.Confirm(w.t.Context(), run.TaskID, w.task(run.TaskID).FinishedAt))
+			w.stop(run)
+		}
+	}
+	pull := func(state string) func(*world, store.Run) {
+		return func(w *world, run store.Run) {
+			_, err := w.store.AddPull(w.t.Context(), callerOf(run), "https://github.com/o/r/pull/1")
+			w.must(err)
+			if state != "" {
+				pulls, err := w.store.DuePulls(w.t.Context(), 0)
+				w.must(err)
+				w.must(w.store.SavePull(w.t.Context(), pulls[0].ID, store.PullStatus{State: state}, ""))
+			}
+		}
+	}
+	for name, test := range map[string]struct {
+		config string
+		change func(*world, store.Run)
+		closed bool
+	}{
+		"off":            {config: "close_after_hours = 0\n" + secondAgent},
+		"other time":     {config: "close_after_hours = 48\n" + secondAgent},
+		"shorter time":   {config: "close_after_hours = 2\n" + secondAgent, closed: true},
+		"no second here": {config: "close_after_hours = 2\n"}, // the user made the pane
+		"visited later": {config: secondAgent, change: func(w *world, run store.Run) {
+			w.session(run.SessionID).LastSelectedAt = float64(time.Now().Add(time.Hour).UnixMilli()) / 1000
+		}},
+		"selected":    {config: secondAgent, change: func(w *world, run store.Run) { w.session(run.SessionID).Active = true }},
+		"agent works": {config: secondAgent, change: func(w *world, run store.Run) { w.session(run.SessionID).ActivePanes = []string{"right"} }},
+		"scratch terminal": {config: secondAgent, change: func(w *world, run store.Run) {
+			s := w.session(run.SessionID)
+			s.Surfaces = append(s.Surfaces, pane{ID: "x", Kind: "scratch"})
+		}},
+		"phone on the second pane": {config: secondAgent, change: func(w *world, run store.Run) { w.session(run.SessionID).Surfaces[1].Device = "iphone" }},
+		"open question":            {config: secondAgent, change: func(w *world, run store.Run) { w.permission(run) }},
+		"interrupted": {config: secondAgent, change: func(w *world, run store.Run) {
+			w.must(w.store.EndTurn(w.t.Context(), callerOf(run), "", store.BackgroundUnknown))
+		}},
+		"branch not merged": {config: secondAgent, change: branch(git.Unmerged)},
+		"branch merged":     {config: secondAgent, change: branch(git.Merged), closed: true},
+		"new pull request":  {config: secondAgent, change: pull("")},
+		"open pull request": {config: secondAgent, change: pull("OPEN")},
+		"merged":            {config: secondAgent, change: pull("MERGED"), closed: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, test.config)
+			run := w.visited()
+			if test.change != nil {
+				test.change(w, run)
+			}
+			w.clock += 24*time.Hour + time.Minute
+			w.passes()
+			if got := len(w.closed) > 0; got != test.closed {
+				t.Errorf("closed = %v, want %v", got, test.closed)
+			}
+		})
 	}
 }

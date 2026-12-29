@@ -487,7 +487,7 @@ func TestNoteWithoutProof(t *testing.T) {
 			}
 			endTurn(t, s, next)
 			confirmTask(t, s, 1)
-			if may, err := s.MayClose(ctx, next.RunID, time.Now().Add(time.Hour)); err != nil || !may {
+			if may, err := s.MayClose(ctx, next.RunID, time.Now().Add(time.Hour), false); err != nil || !may {
 				t.Errorf("may close = %v, %v, want true: the old note waits for nobody", may, err)
 			}
 		})
@@ -1035,7 +1035,7 @@ func TestEndFinished(t *testing.T) {
 	since := time.Now().Add(time.Hour)
 	end := func(log LogRead, idleSince time.Time, want bool, wantErr error) {
 		t.Helper()
-		ended, err := s.EndFinished(t.Context(), r.ID, "", log, idleSince)
+		ended, err := s.EndFinished(t.Context(), r.ID, "", log, idleSince, false)
 		if ended != want || !errors.Is(err, wantErr) {
 			t.Errorf("ended = %v, %v, want %v, %v", ended, err, want, wantErr)
 		}
@@ -1062,4 +1062,33 @@ func TestEndFinished(t *testing.T) {
 	if got, err := s.LastSession(t.Context(), id); err != nil || got != "" {
 		t.Errorf("session = %q, %v, want none to use again", got, err)
 	}
+}
+
+// An old session counts from the confirmation, not from the result, and needs no "finish".
+func TestMayCloseOld(t *testing.T) {
+	s := newStore(t)
+	id := newTask(t, s)
+	c := activeRun(t, s, id)
+	if err := s.Finish(t.Context(), c, "Works.", ResultGood); err != nil {
+		t.Fatal(err)
+	}
+	endTurn(t, s, c)
+	mustExec(t, s, `UPDATE tasks SET finished_at = 1000, reported = 0`)
+	mustExec(t, s, `UPDATE runs SET turn_ended_at = 900`)
+	check := func(what string, at int64, want bool) {
+		t.Helper()
+		if may, err := s.MayClose(t.Context(), c.RunID, time.UnixMilli(at), true); err != nil || may != want {
+			t.Errorf("%s: may close = %v, %v, want %v", what, may, err, want)
+		}
+	}
+	check("not confirmed", 2000, false)
+	confirmTask(t, s, id)
+	check("confirmed later", 2000, false)
+	mustExec(t, s, `UPDATE confirmations SET confirmed_at = 1500`)
+	check("confirmed before", 2000, true)
+	check("confirmed after that time", 1400, false)
+	mustExec(t, s, `DELETE FROM confirmations`)
+	check("confirmed by an older version", 1400, true)
+	mustExec(t, s, `UPDATE runs SET turn_ended_at = 1800`)
+	check("worked later", 1700, false)
 }

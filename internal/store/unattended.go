@@ -150,15 +150,28 @@ func (s *Store) ResetCountdowns(ctx context.Context) error {
 // MayClose says whether nothing in the database speaks against closing the session of a task's run: the
 // agent has called "finish" and ended its turn after that, not later than idleSince, nothing is known to run
 // in the background or could be running unnoticed, no question, offer or text of the task is open, and the user
-// has confirmed the result.
-func (s *Store) MayClose(ctx context.Context, runID string, idleSince time.Time) (bool, error) {
-	return mayClose(ctx, s.db, runID, idleSince)
+// has confirmed the result. With old, "finish" is not needed, but the user must have confirmed not later than idleSince
+// too, and no work of the task may wait to be merged.
+func (s *Store) MayClose(ctx context.Context, runID string, idleSince time.Time, old bool) (bool, error) {
+	return mayClose(ctx, s.db, runID, idleSince, old)
 }
 
-func mayClose(ctx context.Context, q querier, runID string, idleSince time.Time) (may bool, err error) {
+const (
+	justFinished = `tasks.reported = 1 AND runs.turn_ended_at >= tasks.finished_at`
+	// a task that was confirmed before version 17 has only the time of its result
+	longConfirmed = `coalesce((SELECT confirmed_at FROM confirmations WHERE task_id = tasks.id), tasks.finished_at) <= ?2
+		AND NOT EXISTS (SELECT 1 FROM pulls WHERE task_id = tasks.id AND state IN ('', 'OPEN'))
+		AND NOT EXISTS (SELECT 1 FROM branches WHERE task_id = tasks.id AND place = 'unmerged' AND ` + leftBranch + `)`
+)
+
+func mayClose(ctx context.Context, q querier, runID string, idleSince time.Time, old bool) (may bool, err error) {
+	finished := justFinished
+	if old {
+		finished = longConfirmed
+	}
 	err = q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM runs JOIN tasks ON tasks.id = runs.task_id
-		WHERE runs.id = ? AND runs.state = 'active' AND tasks.state = 'done' AND tasks.reported = 1 AND tasks.unread = 0
-		AND runs.turn = 'idle' AND runs.turn_ended_at BETWEEN tasks.finished_at AND ? AND runs.background = 0
+		WHERE runs.id = ?1 AND runs.state = 'active' AND tasks.state = 'done' AND tasks.unread = 0
+		AND runs.turn = 'idle' AND runs.turn_ended_at <= ?2 AND runs.background = 0 AND `+finished+`
 		AND NOT EXISTS (SELECT 1 FROM questions WHERE task_id = tasks.id AND state = 'open')
 		AND NOT EXISTS (SELECT 1 FROM offers WHERE task_id = tasks.id AND state = 'open')
 		AND NOT EXISTS (SELECT 1 FROM messages WHERE task_id = tasks.id AND recipient = 'task'

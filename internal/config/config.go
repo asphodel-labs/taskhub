@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/pelletier/go-toml/v2"
 
@@ -19,8 +20,9 @@ import (
 )
 
 const (
-	defaultScanDepth = 1
-	defaultWorkspace = "projects"
+	defaultScanDepth  = 1
+	defaultWorkspace  = "projects"
+	defaultCloseAfter = 24 * time.Hour
 )
 
 var (
@@ -58,6 +60,8 @@ type Hub struct {
 	AgentCommand  []string
 	// SecondCommand starts the agent in the right pane; empty means no second agent.
 	SecondCommand []string
+	// CloseAfter is how long the session of a done task stays open after its last use; 0 means until the user closes it.
+	CloseAfter time.Duration
 	// Env is the extra environment of the hub's sessions.
 	Env map[string]string
 
@@ -93,6 +97,7 @@ type fileHub struct {
 	Port       int               `toml:"port"`
 	ScanDepth  *int              `toml:"scan_depth"`
 	Exclude    []string          `toml:"exclude"`
+	CloseAfter *int              `toml:"close_after_hours"`
 	Router     fileRouter        `toml:"router"`
 	Agent      fileAgent         `toml:"agent"`
 	Env        map[string]string `toml:"env"`
@@ -310,6 +315,7 @@ func newHub(name string, fh fileHub, home string) (Hub, error) {
 		Window:          fh.Window,
 		Port:            fh.Port,
 		Env:             map[string]string{},
+		CloseAfter:      defaultCloseAfter,
 		scanDepth:       defaultScanDepth,
 		overrides:       slices.Clone(fh.Projects),
 	}
@@ -324,6 +330,12 @@ func newHub(name string, fh fileHub, home string) (Hub, error) {
 		if hub.scanDepth = *fh.ScanDepth; hub.scanDepth < 1 {
 			return Hub{}, fmt.Errorf("scan_depth %d must be at least 1", hub.scanDepth)
 		}
+	}
+	if fh.CloseAfter != nil {
+		if *fh.CloseAfter < 0 {
+			return Hub{}, fmt.Errorf("close_after_hours %d must be at least 0", *fh.CloseAfter)
+		}
+		hub.CloseAfter = time.Duration(*fh.CloseAfter) * time.Hour
 	}
 	if hub.RouterCommand, err = command("router.command", fh.Router.Command, defaultRouterCommand, home); err != nil {
 		return Hub{}, err

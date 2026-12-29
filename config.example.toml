@@ -14,6 +14,7 @@ port = 7801
 # peer_review_skill = "revmux"  # for the final review
 github_user = "octocat-work"  # account of gh for the hub and its agents, see: gh auth status
 scan_depth = 1             # look for git repos this deep under root
+# close_after_hours = 24   # when the session of a done task closes by itself, 0 for never
 # exclude = ["old-repo"]   # paths relative to root
 
 [hubs.work.router]         # after the program only --model and --effort

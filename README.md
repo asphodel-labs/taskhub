@@ -81,6 +81,7 @@ github_user = "octocat"
 | `window` | Name of the agterm window, created if missing. Each hub has its own | required |
 | `port` | Local port of the page. Each hub has its own | required |
 | `scan_depth` | How many folders deep to look for projects | `1` |
+| `close_after_hours` | Hours after which the session of a done task closes by itself, see [Daily use](#daily-use). `0` means never, except for a session that you never opened and that has no second agent | `24` |
 | `exclude` | Folders to leave out, relative to `root` | none |
 | `router.command` | Command of the router. Only `--model` and `--effort` may follow the program | `["claude", "--model", "opus", "--effort", "low"]` |
 | `agent.command` | Command of the agent of a task, with any options | `["claude"]` |
@@ -249,6 +250,13 @@ With the worktree goes its local branch, if its changes are in the main branch o
 - Tasks without a result are not in the numbers, also those whose session was closed.
 
 **Buttons of a task.** Open session shows its terminal, Stop interrupts the agent, Close session ends it, and Start again continues a task whose session was closed: the new agent gets your waiting text or, if there is none, a note of the hub to read the conversation of the task and go on. A finished task closes its session by itself after you clicked Done, if you never opened it and it has no second agent.
+
+**Old sessions of done tasks** close by themselves too, 24 hours after you clicked Done, or after you last had the session open or its agent last worked, if that is later. `close_after_hours` in the config changes the time. The task, its result and its conversation stay on the page. If you write to it again, a new agent starts, which can read that conversation. A session stays open while:
+
+- a pull request of the task is open, or its branch is not merged,
+- a text or a question of the task is open,
+- an agent reports work, or something runs or may run in the background, such as after you interrupted the agent,
+- you have it open, or it has a terminal that the hub did not open.
 
 A right-click on a task in the list shows the same buttons in a menu, without opening the task. A task without buttons, such as a finished one whose session is closed, has no such menu.
 

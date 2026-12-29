@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/asphodel-labs/taskhub/internal/agterm"
@@ -16,16 +17,30 @@ const logTime = 5 * time.Second
 
 const reasonFinished = "The task is finished, so the hub closes its session."
 
-// closeFinished closes the session of a run whose task is finished, if nobody needs it any more. Only
+// closeFinished closes the session of a run whose task is finished, if nobody needs it any more: soon if the
+// user has never opened it, otherwise when it is old. Only
 // the session that is saved for the run is closed. Whatever is unclear keeps it open. The run ends before
 // that, in the transaction that checks the task: a text that comes later gets a new session. If the session
 // is used in the meantime or cannot be closed, or the server stops in between, it stays open for the user to close.
 func (e *Engine) closeFinished(ctx context.Context, run store.Run, tree *agterm.Tree) error {
-	if run.TaskID == 0 || run.State != store.RunActive || !unusedSession(tree, run) {
+	if run.TaskID == 0 || run.State != store.RunActive {
 		return nil
 	}
-	idleSince := e.now().Add(-logTime)
-	if may, err := e.Store.MayClose(ctx, run.ID, idleSince); err != nil || !may {
+	idleSince, old := e.now().Add(-logTime), false
+	unneeded := unusedSession
+	if !unusedSession(tree, run) {
+		if e.Hub.CloseAfter == 0 {
+			return nil
+		}
+		idleSince, old = e.now().Add(-e.Hub.CloseAfter), true
+		unneeded = func(tree *agterm.Tree, run store.Run) bool {
+			return quietSession(tree, run, idleSince, len(e.Hub.SecondCommand) > 0)
+		}
+		if !unneeded(tree, run) {
+			return nil
+		}
+	}
+	if may, err := e.Store.MayClose(ctx, run.ID, idleSince, old); err != nil || !may {
 		return err
 	}
 	run, err := e.Store.Run(ctx, run.ID) // this pass has read its log
@@ -37,10 +52,10 @@ func (e *Engine) closeFinished(ctx context.Context, run store.Run, tree *agterm.
 		return err
 	}
 	// it can have changed since the start of the pass
-	if tree, err = e.window.Tree(ctx); err != nil || !unusedSession(tree, run) {
+	if tree, err = e.window.Tree(ctx); err != nil || !unneeded(tree, run) {
 		return err
 	}
-	ended, err := e.Store.EndFinished(ctx, run.ID, reasonFinished, log, idleSince)
+	ended, err := e.Store.EndFinished(ctx, run.ID, reasonFinished, log, idleSince, old)
 	if errors.Is(err, store.ErrLogMoved) {
 		return nil // the next pass tries again
 	}
@@ -48,7 +63,7 @@ func (e *Engine) closeFinished(ctx context.Context, run store.Run, tree *agterm.
 		return err
 	}
 	// the transaction can have waited for another writer; the user can still close a session that stays
-	if tree, err = e.window.Tree(ctx); err != nil || !unusedSession(tree, run) {
+	if tree, err = e.window.Tree(ctx); err != nil || !unneeded(tree, run) {
 		return err
 	}
 	if err := e.window.Close(ctx, run.SessionID); err != nil {
@@ -59,24 +74,46 @@ func (e *Engine) closeFinished(ctx context.Context, run store.Run, tree *agterm.
 
 // unusedSession says whether the tree shows that the user has never opened the session of a run, that no
 // agent works in it, and that it has only the agent's pane. A session with a second pane is refused, because
-// agterm cannot tell that an agent is idle, only that it does not report work. One with companions is
-// refused too: agterm closes them together.
+// agterm cannot tell that an agent is idle, only that it does not report work.
 func unusedSession(tree *agterm.Tree, run store.Run) bool {
-	var session agterm.Session
+	session, ok := freeSession(tree, run)
+	return ok && session.LastSelectedAt == 0 && !session.HasSplit && len(session.Panes) == 1
+}
+
+// quietSession says whether the tree shows that the user has not had the session of a run open since a time, that
+// no agent reports work in it, and that it has no pane that the hub did not make. agterm sets the time of the
+// selection also when the user leaves the session.
+func quietSession(tree *agterm.Tree, run store.Run, since time.Time, second bool) bool {
+	session, ok := freeSession(tree, run)
+	if !ok || session.LastSelectedAt > since.UnixMilli() || session.HasSplit && !second {
+		return false
+	}
+	for _, pane := range session.Panes {
+		if pane.Device != "" || pane.Kind != leftPane && pane.Kind != rightPane {
+			return false
+		}
+	}
+	return true
+}
+
+// freeSession returns the session of a run, if it still has the agent's pane, nobody looks at it and no agent reports
+// work in it. One with companions is refused: agterm closes them together.
+func freeSession(tree *agterm.Tree, run store.Run) (session agterm.Session, ok bool) {
 	for _, w := range tree.Workspaces {
 		for _, s := range w.Sessions {
 			if s.Parent == run.SessionID {
-				return false
+				return agterm.Session{}, false
 			}
 			if s.ID == run.SessionID {
 				session = s
 			}
 		}
 	}
-	if session.ID == "" || session.RemoteHost != "" || session.Active || session.LastSelectedAt != 0 || session.Presenters != nil ||
-		session.ActivePanes == nil || len(session.ActivePanes) > 0 || session.HasSplit || len(session.Panes) != 1 {
-		return false
+	if session.ID == "" || session.RemoteHost != "" || session.Active || session.Presenters != nil ||
+		session.ActivePanes == nil || len(session.ActivePanes) > 0 {
+		return agterm.Session{}, false
 	}
-	pane := session.Panes[0]
-	return pane.Kind == leftPane && pane.Device == "" && run.PaneID != "" && pane.ID == run.PaneID
+	return session, slices.ContainsFunc(session.Panes, func(p agterm.Pane) bool {
+		return p.Kind == leftPane && p.Device == "" && run.PaneID != "" && p.ID == run.PaneID
+	})
 }

@@ -88,6 +88,9 @@ type Question struct {
 	Images []Attachment
 	// Document is what the user reviews. Only OpenQuestion uses it, without its notes; Store.Document reads it.
 	Document *Document
+	// DocumentName and Notes, the number of saved notes, are set when a question with a document is read.
+	DocumentName string
+	Notes        int
 }
 
 // Permission is the part of a question that only a permission request has.
@@ -543,10 +546,12 @@ func getQuestion(ctx context.Context, q querier, id int64) (Question, error) {
 	var a Question
 	var options string
 	err := q.QueryRowContext(ctx, `SELECT id, task_id, run_id, source, text, options, recommended, state, answer, answered_by,
-		held, coalesce(auto_at, 0), opened_at, coalesce(resolved_at, 0), coalesce(hook_pid, 0), coalesce(hook_started, 0), agent_id, prompt_id, tool, input
-		FROM questions WHERE id = ?`, id).
+		held, coalesce(auto_at, 0), opened_at, coalesce(resolved_at, 0), coalesce(hook_pid, 0), coalesce(hook_started, 0), agent_id, prompt_id, tool, input,
+		coalesce(name, ''), coalesce(json_array_length(notes), 0)
+		FROM questions LEFT JOIN documents ON question_id = id WHERE id = ?`, id).
 		Scan(&a.ID, &a.TaskID, &a.RunID, &a.Source, &a.Text, &options, &a.Recommended, &a.State, &a.Answer, &a.AnsweredBy,
-			&a.Held, &a.AutoAt, &a.OpenedAt, &a.ResolvedAt, &a.Hook.PID, &a.Hook.StartedAt, &a.AgentID, &a.PromptID, &a.Tool, &a.Input)
+			&a.Held, &a.AutoAt, &a.OpenedAt, &a.ResolvedAt, &a.Hook.PID, &a.Hook.StartedAt, &a.AgentID, &a.PromptID, &a.Tool, &a.Input,
+			&a.DocumentName, &a.Notes)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Question{}, fmt.Errorf("question %d: %w", id, ErrNotFound)
 	}

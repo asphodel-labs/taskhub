@@ -538,3 +538,33 @@ func TestCurrentQuestion(t *testing.T) {
 	question := need(t, s, c)
 	want(question)
 }
+
+func TestDocumentOnPage(t *testing.T) {
+	s := newStore(t)
+	c := activeRun(t, s, newTask(t, s))
+	need(t, s, c)
+	id := review(t, s, c)
+	saveNotes(t, s, id, Note{3, 4, "why?"}, Note{0, 0, "split it"})
+	if q := card(t, s, 1).Questions; len(q) != 1 || q[0].DocumentName != "docs/plan.md" || q[0].Notes != 2 {
+		t.Errorf("questions = %+v, want docs/plan.md with 2 notes", q)
+	}
+	_, entries, _, _, err := s.Conversation(t.Context(), 1)
+	if err != nil || len(entries) != 2 || entries[0].Document != "" || entries[1].Document != "docs/plan.md" {
+		t.Errorf("entries = %+v, %v, want docs/plan.md only at the second", entries, err)
+	}
+}
+
+// TestSourceOfOfferWithNotes: the notes on a document do not make an offer a part of the user's message.
+func TestSourceOfOfferWithNotes(t *testing.T) {
+	for message, want := range map[string]string{"push it": "", "push it and tell me": "push it and tell me"} {
+		s := newStore(t)
+		id := review(t, s, activeRun(t, s, newTask(t, s)))
+		saveNotes(t, s, id, Note{0, 0, "split it"})
+		offerSent(t, s)
+		mustExec(t, s, `UPDATE messages SET body = '`+message+`' WHERE recipient = 'router'`)
+		_, entries, _, _, err := s.Conversation(t.Context(), 1)
+		if err != nil || len(entries) != 2 || entries[1].OfferID == 0 || entries[1].Source != want {
+			t.Errorf("entries = %+v, %v, want the source %q", entries, err, want)
+		}
+	}
+}

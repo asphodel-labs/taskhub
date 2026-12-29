@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -501,6 +502,111 @@ func TestAnswer(t *testing.T) {
 		t.Errorf("last message = %+v", last)
 	}
 	h.post(404, "/api/questions/99/answer", `{"text":"a"}`)
+}
+
+// review asks for a review of a document with 2 lines.
+func (h *hub) review(c store.Caller) int64 {
+	h.Helper()
+	id, err := h.store.OpenQuestion(h.Context(), c, store.Question{Source: store.SourceNeed, Text: "Right?", Options: []string{"Approve"},
+		Document: &store.Document{Name: "plan.md", Kind: store.DocumentMarkdown, Body: "# Secret\n<b>text</b>\n"}})
+	h.must(err)
+	return id
+}
+
+func (h *hub) document(id int64) (d documentJSON) {
+	h.Helper()
+	got := h.do("GET", fmt.Sprintf("/api/documents/%d", id), "")
+	if got.code != 200 {
+		h.Fatalf("document %d = %d %s", id, got.code, got.body)
+	}
+	h.must(json.Unmarshal([]byte(got.body), &d))
+	return d
+}
+
+func TestDocument(t *testing.T) {
+	h := newHub(t, "work")
+	c := h.active(h.newTask())
+	plain := h.need(c)
+	id := h.review(c)
+	got := h.document(id)
+	want := documentJSON{Name: "plan.md", Kind: store.DocumentMarkdown, Notes: []store.Note{}, Open: true,
+		HTML: "<h1 data-from=\"1\" data-to=\"1\">Secret</h1>\n<p data-from=\"2\" data-to=\"2\">&lt;b&gt;text&lt;/b&gt;</p>\n"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("document = %+v, want %+v", got, want)
+	}
+	for _, path := range []string{fmt.Sprintf("/api/documents/%d", plain), "/api/documents/99", "/api/documents/x"} {
+		if got := h.do("GET", path, ""); got.code != 404 {
+			t.Errorf("%s = %d, want 404", path, got.code)
+		}
+	}
+
+	notes := fmt.Sprintf("/api/documents/%d/notes", id)
+	h.wakes = 0
+	h.post(204, notes, `{"notes":[{"from":2,"to":2,"text":"why?"},{"from":0,"to":0,"text":"short"}]}`)
+	if h.wakes == 0 {
+		t.Error("the engine was not woken")
+	}
+	const text = "Notes on plan.md:\n\n## whole file\nshort\n\n## line 2\n> <b>text</b>\nwhy?"
+	if got := h.document(id); len(got.Notes) != 2 || got.NotesText != text {
+		t.Errorf("document = %+v, want two notes and the text %q", got, text)
+	}
+	before := h.revision()
+	h.post(400, notes, `{"notes":[{"from":3,"to":3,"text":"a"}]}`)
+	h.post(400, notes, `{"notes":[{"from":1,"to":1,"text":" "}]}`)
+	h.post(400, notes, `{}`)
+	h.post(404, fmt.Sprintf("/api/documents/%d/notes", plain), `{"notes":[]}`)
+	h.post(404, "/api/documents/99/notes", `{"notes":[]}`)
+	if h.revision() != before {
+		t.Error("refused notes have changed the database")
+	}
+}
+
+func TestNotesInState(t *testing.T) {
+	h := newHub(t, "work")
+	c := h.active(h.newTask())
+	h.need(c)
+	id := h.review(c)
+	h.post(204, fmt.Sprintf("/api/documents/%d/notes", id), `{"notes":[{"from":1,"to":1,"text":"why?"}]}`)
+	for _, q := range []questionJSON{h.state().Tasks[0].Questions[0], h.task(1).Task.Questions[0]} {
+		if q.Document != "plan.md" || q.Notes != 1 {
+			t.Errorf("question = %+v, want plan.md with one note", q)
+		}
+	}
+	if m := h.task(1).Messages; m[0].Document != "" || m[1].Document != "plan.md" || m[1].Question != id {
+		t.Errorf("messages = %+v, want plan.md only at the second", m)
+	}
+	for _, path := range []string{"/api/state", "/api/tasks/1"} {
+		if body := h.do("GET", path, "").body; strings.Contains(body, "Secret") || strings.Contains(body, "why?") {
+			t.Errorf("%s has the document or a note: %s", path, body)
+		}
+	}
+}
+
+func TestAnswerWithNotes(t *testing.T) {
+	h := newHub(t, "work")
+	id := h.review(h.active(h.newTask()))
+	answer, notes := fmt.Sprintf("/api/questions/%d/answer", id), fmt.Sprintf("/api/documents/%d/notes", id)
+	h.post(400, answer, `{"text":""}`)
+	h.post(204, notes, `{"notes":[{"from":1,"to":1,"text":"why?"}]}`)
+	h.post(204, answer, `{"text":""}`)
+	const text = "Notes on plan.md:\n\n## line 1\n> # Secret\nwhy?"
+	m := h.task(1).Messages
+	if last := m[len(m)-1]; last.Text != text || last.Author != store.AuthorUser || last.Document != "" {
+		t.Errorf("answer = %+v, want %q", last, text)
+	}
+
+	var late struct {
+		Error     string
+		NotesText string `json:"notes_text"`
+	}
+	h.must(json.Unmarshal([]byte(h.post(409, notes, `{"notes":[{"from":0,"to":0,"text":"late"}]}`).body), &late))
+	if late.Error == "" || late.NotesText != "Notes on plan.md:\n\n## whole file\nlate" {
+		t.Errorf("answer = %+v, want the text of the late note", late)
+	}
+	if got := h.document(id); got.Open || got.NotesText != text {
+		t.Errorf("document = %+v, want it closed with the notes that were sent", got)
+	}
+	h.post(400, notes, `{"notes":[{"from":9,"to":9,"text":"a"}]}`)
 }
 
 func TestHoldAndAutopilot(t *testing.T) {
@@ -1080,8 +1186,8 @@ func TestUnexpectedFailure(t *testing.T) {
 // TestRoutesNeedHub finds a new route that forgets the check.
 func TestRoutesNeedHub(t *testing.T) {
 	h := newHub(t, "work")
-	paths := map[string]string{"/api/state": "GET", "/api/tasks/1": "GET", "/api/attachments": "POST"}
-	for _, p := range []string{"/api/send", "/api/autopilot", "/api/questions/1/answer", "/api/questions/1/hold", "/api/offers/1/send",
+	paths := map[string]string{"/api/state": "GET", "/api/tasks/1": "GET", "/api/documents/1": "GET", "/api/attachments": "POST"}
+	for _, p := range []string{"/api/send", "/api/autopilot", "/api/questions/1/answer", "/api/questions/1/hold", "/api/documents/1/notes", "/api/offers/1/send",
 		"/api/offers/1/dismiss", "/api/messages/1/resend", "/api/messages/1/arrived", "/api/messages/1/discard", "/api/messages/1/dismiss", "/api/tasks/1/stop",
 		"/api/tasks/1/restart", "/api/tasks/1/close", "/api/tasks/1/open", "/api/tasks/1/autopilot", "/api/tasks/1/draft", "/api/tasks/1/read", "/api/chat/draft", "/api/chat/read"} {
 		paths[p] = "POST"

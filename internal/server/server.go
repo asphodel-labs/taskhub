@@ -148,6 +148,7 @@ func (s *Server) handler() http.Handler {
 
 	mux.HandleFunc("GET /api/state", s.read(s.state))
 	mux.HandleFunc("GET /api/tasks/{id}", s.read(s.task))
+	mux.HandleFunc("GET /api/documents/{id}", s.api(s.document))
 	mux.HandleFunc("POST /api/attachments", s.api(s.upload))
 	for path, do := range map[string]action{
 		"/api/send":                  s.send,
@@ -156,6 +157,7 @@ func (s *Server) handler() http.Handler {
 		"/api/chat/read":             s.markChatRead,
 		"/api/questions/{id}/answer": s.answer,
 		"/api/questions/{id}/hold":   s.hold,
+		"/api/documents/{id}/notes":  s.saveNotes,
 		"/api/offers/{id}/send":      s.sendOffer,
 		"/api/offers/{id}/dismiss":   s.dismissOffer,
 		"/api/messages/{id}/resend":  s.resend,
@@ -271,9 +273,10 @@ func isCurrent(tag string, revision int64, now time.Time) bool {
 
 // problem is an error with the answer that the page gets.
 type problem struct {
-	code     int
-	text     string
-	question *questionJSON // asked now, instead of the one that was answered
+	code      int
+	text      string
+	question  *questionJSON // asked now, instead of the one that was answered
+	notesText string        // the notes that came too late, as the agent would get them
 }
 
 func (p problem) Error() string { return p.text }
@@ -284,7 +287,7 @@ var errOtherHub = status(http.StatusMisdirectedRequest, "this is another hub, re
 
 // refusals are the errors whose text is meant for the user.
 var refusals = map[int][]error{
-	http.StatusBadRequest: {store.ErrEmptyText, store.ErrShellCommand, store.ErrOption},
+	http.StatusBadRequest: {store.ErrEmptyText, store.ErrShellCommand, store.ErrOption, store.ErrNote},
 	http.StatusNotFound:   {store.ErrNotFound},
 	http.StatusConflict: {store.ErrQuestionClosed, store.ErrOfferClosed, store.ErrNotUncertain, store.ErrStale, store.ErrNotStale,
 		store.ErrResending, store.ErrNotUnfinished, store.ErrAttachment, store.ErrSendKey, store.ErrChanged, store.ErrNoOpenSession, store.ErrTaskState,
@@ -312,9 +315,10 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		return
 	}
 	writeJSON(w, p.code, struct {
-		Error    string        `json:"error"`
-		Question *questionJSON `json:"question,omitempty"`
-	}{p.text, p.question})
+		Error     string        `json:"error"`
+		Question  *questionJSON `json:"question,omitempty"`
+		NotesText string        `json:"notes_text,omitempty"`
+	}{p.text, p.question, p.notesText})
 }
 
 func refusalCode(err error) int {

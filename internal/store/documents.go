@@ -154,6 +154,15 @@ func getDocument(ctx context.Context, q querier, questionID int64) (Document, er
 	return d, nil
 }
 
+// documentName returns the name of a question's document, or "" if it has none.
+func documentName(ctx context.Context, tx *sql.Tx, questionID int64) (string, error) {
+	names, err := queryTexts(ctx, tx, `SELECT name FROM documents WHERE question_id = ?`, questionID)
+	if err != nil || len(names) == 0 {
+		return "", err
+	}
+	return names[0], nil
+}
+
 // SaveNotes replaces all notes on the document of an open question. A note keeps the question for the user:
 // autopilot must not answer it any more, also if the note is deleted later.
 func (s *Store) SaveNotes(ctx context.Context, questionID int64, notes []Note) error {

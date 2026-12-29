@@ -211,13 +211,13 @@ This contradicts task 3.
 
 **Files:**
 - Modify: `internal/server/server.go`, `internal/server/state.go`, `internal/server/actions.go`, `internal/server/server_test.go`
-- Modify: `internal/store/page.go`, `internal/store/page_test.go`
+- Modify: `internal/store/page.go`, `internal/store/page_test.go`, `internal/store/questions.go`, `internal/store/documents.go`
 
-- [ ] add the two routes for documents, and allow an empty answer with saved notes; an outdated answer still gets 409 with the current question
-- [ ] give the name and the number of notes with each question, and the name with its entry in the conversation
-- [ ] write tests for each route: success, unknown question, question without a document, closed question (409 with the text of the notes), wrong notes, wrong hub name
-- [ ] write a test that the state and the task do not contain the text of the document
-- [ ] run tests - must pass before task 6
+- [x] add the two routes for documents, and allow an empty answer with saved notes; an outdated answer still gets 409 with the current question
+- [x] give the name and the number of notes with each question, and the name with its entry in the conversation
+- [x] write tests for each route: success, unknown question, question without a document, closed question (409 with the text of the notes), wrong notes, wrong hub name
+- [x] write a test that the state and the task do not contain the text of the document
+- [x] run tests - must pass before task 6
 
 ### Task 6: Show the document and take notes
 

@@ -83,6 +83,17 @@ type questionJSON struct {
 	AutoAt      int64        `json:"auto_at"` // when autopilot answers, 0 if it does not
 	Held        bool         `json:"held"`
 	OpenedAt    int64        `json:"opened_at"`
+	Document    string       `json:"document"` // the name of the document to review, empty if there is none
+	Notes       int          `json:"notes"`    // the number of saved notes on it
+}
+
+type documentJSON struct {
+	Name      string             `json:"name"`
+	Kind      store.DocumentKind `json:"kind"`
+	HTML      string             `json:"html"` // safe
+	Notes     []store.Note       `json:"notes"`
+	NotesText string             `json:"notes_text"` // the notes as the agent gets them
+	Open      bool               `json:"open"`       // the question still waits for an answer
 }
 
 type offerJSON struct {
@@ -117,6 +128,7 @@ type entryJSON struct {
 	Reason    string             `json:"reason"` // why it waits or was not sent
 	Images    []imageJSON        `json:"images"`
 	Question  int64              `json:"question"`
+	Document  string             `json:"document"` // the name of the document that the question is about
 	Offer     int64              `json:"offer"`
 	Source    int64              `json:"source"`      // the message that this one belongs to
 	Whole     string             `json:"source_text"` // the user's whole message, if Text is only a part of it
@@ -224,7 +236,7 @@ func (s *Server) taskJSON(c store.TaskCard) (taskJSON, error) {
 func newQuestionJSON(q store.Question) (questionJSON, error) {
 	text, err := toHTML(q.Text)
 	out := questionJSON{ID: q.ID, Source: q.Source, Text: q.Text, HTML: text, Options: q.Options, Recommended: q.Recommended,
-		AutoAt: q.AutoAt, Held: q.Held, OpenedAt: q.OpenedAt}
+		AutoAt: q.AutoAt, Held: q.Held, OpenedAt: q.OpenedAt, Document: q.DocumentName, Notes: q.Notes}
 	if q.Held {
 		out.AutoAt = 0 // the engine ends the countdown in its next pass
 	}
@@ -235,7 +247,7 @@ func (s *Server) entriesJSON(entries []store.Entry) ([]entryJSON, error) {
 	list := []entryJSON{}
 	for _, e := range entries {
 		out := entryJSON{ID: e.ID, Task: e.TaskID, Recipient: e.Recipient, Author: e.Author, Kind: e.Kind, Text: e.Body, At: e.CreatedAt,
-			State: e.State, Reason: e.Reason, Images: []imageJSON{}, Question: e.QuestionID, Offer: e.OfferID, Source: e.SourceID, Whole: e.Source,
+			State: e.State, Reason: e.Reason, Images: []imageJSON{}, Question: e.QuestionID, Document: e.Document, Offer: e.OfferID, Source: e.SourceID, Whole: e.Source,
 			Delivery: e.Delivery, Resending: e.Resend, MayResend: e.MayResend, MayArrive: e.MayArrive, MayDiscard: e.MayDiscard, Discarded: e.Discarded(), Unfinished: e.Unfinished(), Handled: e.Handled,
 			WaitsFor: append([]int64{}, e.WaitsFor...), Actions: []actionJSON{}}
 		if e.Author == store.AuthorAgent || e.Author == store.AuthorRouter {

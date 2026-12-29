@@ -75,6 +75,7 @@ type Entry struct {
 	MayArrive  bool   // "It arrived" is possible
 	MayDiscard bool   // Discard is possible
 	Source     string // the user's whole message, if this is only a part of it
+	Document   string // the name of the document that this question asks the user to review
 	// The rest is only for a message of the user to the router.
 	Actions  []Action
 	WaitsFor []int64 // the tasks whose reply is missing
@@ -267,7 +268,13 @@ func entries(ctx context.Context, tx *sql.Tx, query string, args ...any) (list [
 }
 
 func entryOf(ctx context.Context, tx *sql.Tx, id int64) (e Entry, err error) {
-	if e.Message, err = getMessage(ctx, tx, id); err != nil || e.Recipient == ToUser {
+	if e.Message, err = getMessage(ctx, tx, id); err != nil {
+		return e, err
+	}
+	if e.Recipient == ToUser {
+		if e.Kind == KindQuestion {
+			e.Document, err = documentName(ctx, tx, e.QuestionID)
+		}
 		return e, err
 	}
 	if e.Delivery, err = lastDelivery(ctx, tx, id); err != nil {
@@ -292,7 +299,13 @@ func entryOf(ctx context.Context, tx *sql.Tx, id int64) (e Entry, err error) {
 		if err != nil {
 			return e, err
 		}
-		if source.Body != e.Body {
+		words := e.Body
+		if e.OfferID != 0 { // the body can also have the notes on a document
+			if err := tx.QueryRowContext(ctx, `SELECT text FROM offers WHERE id = ?`, e.OfferID).Scan(&words); err != nil {
+				return e, fmt.Errorf("read offer %d: %w", e.OfferID, err)
+			}
+		}
+		if source.Body != words {
 			e.Source = source.Body
 		}
 	}

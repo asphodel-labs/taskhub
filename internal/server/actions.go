@@ -96,6 +96,55 @@ func (s *Server) outdated(r *http.Request, taskID int64, refused error) error {
 	return p
 }
 
+// document gives the document of a question to the page, also after the question is closed.
+func (s *Server) document(r *http.Request) (any, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return nil, err
+	}
+	d, err := s.Store.Document(r.Context(), id)
+	if err != nil {
+		return nil, err
+	}
+	q, err := s.Store.Question(r.Context(), id)
+	if err != nil {
+		return nil, err
+	}
+	out := documentJSON{Name: d.Name, Kind: d.Kind, Notes: d.Notes, Open: q.State == store.QuestionOpen}
+	if out.HTML, err = documentHTML(d); err != nil {
+		return nil, err
+	}
+	out.NotesText, err = d.NotesText()
+	return out, err
+}
+
+func (s *Server) saveNotes(r *http.Request) (any, error) {
+	var in struct {
+		Notes []store.Note `json:"notes"` // all of them
+	}
+	id, err := decodeFor(r, &in)
+	if err != nil {
+		return nil, err
+	}
+	if in.Notes == nil {
+		return nil, status(http.StatusBadRequest, `"notes" is missing`)
+	}
+	err = s.Store.SaveNotes(r.Context(), id, in.Notes)
+	if !errors.Is(err, store.ErrQuestionClosed) {
+		return nil, s.wakeAfter(err)
+	}
+	d, readErr := s.Store.Document(r.Context(), id)
+	if readErr != nil {
+		return nil, readErr
+	}
+	d.Notes = in.Notes
+	text, textErr := d.NotesText()
+	if textErr != nil {
+		return nil, textErr
+	}
+	return nil, problem{code: http.StatusConflict, text: err.Error(), notesText: text}
+}
+
 func (s *Server) hold(r *http.Request) (any, error) {
 	id, err := pathID(r)
 	if err != nil {

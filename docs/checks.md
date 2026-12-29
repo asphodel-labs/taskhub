@@ -576,6 +576,14 @@ On 2026-12-29 the page of `serve --demo` was used by a script with two headless 
 | Only the answer to a save lost, then the other page answers the question | The button put nothing into the text box and said that the agent already has the notes |
 | A note written too late for the answer of the other page | The text box got only this note |
 
+### The page at the size of a phone: pass in WebKit, not checked on a phone
+
+Run on 2026-12-29 with `serve --demo` in the WebKit of Playwright 1.50.1 (build 2123), with touch, at 320×568, 375×667, 390×763, 430×932 and 763×390. The iPhone app of agterm and the keyboard of a phone were not checked.
+
+- Before the change the page was 120 pixels wider than the screen at 390×763, so that it moved sideways, and Chat had 131 pixels of height. Fields had text of 14 pixels, and Safari on an iPhone zooms in on a field below 16.
+- Now no view is wider than the screen. These worked with taps: open and close a task, pick and send an answer, open a document and save a note, send a new task, and go from Chat to the tasks that need the user.
+- At 1400 and 900 pixels without touch, the parts of the page have the same places as before, to within one pixel.
+
 ### Faults found and fixed
 
 - `session restart` closes the page over its pane (agterm reference, and observed). So the first `up` ended without a page, and each new start of the router removed it. The engine now opens the page after each start; checked with `/exit` in the router's pane.

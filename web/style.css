@@ -341,12 +341,32 @@ textarea { resize: none; border: 0; background: none; padding: 4px 0; max-height
   .choices li { grid-template-columns: 1fr; gap: 2px; justify-items: start; }
 }
 @media (max-width: 680px) {
-  main { grid-template-columns: 1fr; grid-template-rows: 3fr 2fr; }
-  .side { border-left: 0; border-top: 1px solid var(--line); }
-  .search kbd { display: none; }
-  .has-task main { grid-template-rows: 1fr; }
-  .has-task .list { display: none; }
-  .has-task .side { border-top: 0; }
+  /* one view at a time: the list with the box below it, Chat, or a task */
+  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .side { border-left: 0; }
+  body:not(.has-task, .has-chat) :is(#side-head, #side) { display: none; }
+  .has-task main, .has-chat main { grid-template-rows: minmax(0, 1fr); }
+  :is(.has-task, .has-chat) .list, .has-task .end, .has-chat .search { display: none; }
+  .end { flex-wrap: wrap; }
+  nav { flex: 1 0 100%; }
+  nav button { flex: 1; padding-inline: 4px; }
+  #filters { flex: none; flex-wrap: nowrap; overflow-x: auto; }
+  .filter { flex: none; }
+  .facts { flex-wrap: wrap; row-gap: 2px; }
+  #side-head, #side, #review-head { padding-inline: 14px; }
+  .body.document { padding-left: 46px; padding-right: 12px; }
+  .document :is([data-from]:not(thead, tr), [data-line])::before { width: 38px; }
+}
+@media (pointer: coarse) {
+  button:not(.link, .file) { min-height: 40px; }
+  .open { width: 40px; }
+  .open .icon, .head .back .icon { margin: auto; }
+  .head .back { min-width: 40px; }
+  summary { padding-block: 8px; }
+  #side-head { max-height: 45%; overflow-y: auto; } /* on a low screen the conversation needs room too */
+  #images button { min-height: 0; padding: 6px; }
+  input, textarea, .review-note textarea { font-size: 16px; } /* Safari on an iPhone zooms in on a field with smaller text */
+  kbd, .keys { display: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .bar span { transition: width 1s linear; }

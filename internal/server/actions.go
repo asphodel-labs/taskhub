@@ -119,7 +119,7 @@ func (s *Server) document(r *http.Request) (any, error) {
 	}
 	out := documentJSON{Name: d.Name, Kind: d.Kind, Notes: d.Notes, Open: q.State == store.QuestionOpen, Questions: []placeJSON{}}
 	for _, one := range d.Questions {
-		text, err := toHTML(one.Text)
+		text, err := toHTML(one.Text, folder{}) // without links to files, as in the document
 		if err != nil {
 			return nil, err
 		}

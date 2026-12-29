@@ -1,11 +1,13 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -18,6 +20,9 @@ const (
 	DocumentDiff     DocumentKind = "diff"
 	DocumentText     DocumentKind = "text"
 )
+
+// maxQuote is how many characters of a line a note quotes: a file can be one very long line.
+const maxQuote = 200
 
 // ErrNote means that a note has no text, lines that the document does not have, or the lines of another note.
 var ErrNote = errors.New("not a valid note")
@@ -60,6 +65,65 @@ func (d Document) checkNotes(notes []Note) error {
 		seen[where] = true
 	}
 	return nil
+}
+
+// NotesText returns the notes as the agent gets them, in the order of the lines, or "" if there are none. It returns
+// ErrNote if a note does not fit the document.
+func (d Document) NotesText() (string, error) {
+	if len(d.Notes) == 0 {
+		return "", nil
+	}
+	if err := d.checkNotes(d.Notes); err != nil {
+		return "", err
+	}
+	lines := d.Lines()
+	var b strings.Builder
+	fmt.Fprintf(&b, "Notes on %s:", d.Name)
+	for _, n := range slices.SortedFunc(slices.Values(d.Notes), func(a, b Note) int {
+		return cmp.Or(cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To))
+	}) {
+		switch n.From {
+		case 0:
+			b.WriteString("\n\n## whole file\n")
+		case n.To:
+			fmt.Fprintf(&b, "\n\n## line %d\n%s\n", n.From, quote(lines[n.From-1]))
+		default:
+			fmt.Fprintf(&b, "\n\n## lines %d-%d\n%s\n", n.From, n.To, quote(lines[n.From-1]))
+		}
+		b.WriteString(strings.TrimSpace(n.Text))
+	}
+	return CleanText(b.String())
+}
+
+// quote returns the start of a line as a markdown quote.
+func quote(line string) string {
+	if runes := []rune(line); len(runes) > maxQuote {
+		line = string(runes[:maxQuote])
+	}
+	return strings.TrimSpace("> " + line)
+}
+
+// withNotes returns the user's words, cleaned, and after them the saved notes on the question's document. The words may
+// be empty only if there are notes.
+func withNotes(ctx context.Context, tx *sql.Tx, questionID int64, words string) (string, error) {
+	d, err := getDocument(ctx, tx, questionID)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return "", err
+	}
+	notes, err := d.NotesText()
+	if err != nil {
+		return "", err
+	}
+	words, err = CleanText(words)
+	switch {
+	case notes == "":
+		return words, err
+	case errors.Is(err, ErrEmptyText):
+		return notes, nil
+	case err != nil:
+		return "", err
+	}
+	return words + "\n\n" + notes, nil
 }
 
 func addDocument(ctx context.Context, tx *sql.Tx, questionID int64, d Document) error {

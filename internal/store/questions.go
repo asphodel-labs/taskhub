@@ -203,8 +203,8 @@ func (s *Store) Question(ctx context.Context, id int64) (Question, error) {
 // Answer stores the answer of the user or of autopilot. Only the first answer to an open question
 // counts. Offers made for the question expire. The answer to a permission request is only shown: its
 // hook reads it from the question.
-// Every other one waits as a message for the agent. The user's answer clears the task's draft if that is this
-// text for this question.
+// Every other one waits as a message for the agent, with the saved notes on the question's document. The text may
+// be empty if there are notes. The user's answer clears the task's draft if that is this text for this question.
 func (s *Store) Answer(ctx context.Context, questionID int64, by Author, text string) error {
 	return s.write(ctx, func(tx *sql.Tx) error { return answer(ctx, tx, questionID, by, text) })
 }
@@ -237,7 +237,7 @@ func answer(ctx context.Context, tx *sql.Tx, questionID int64, by Author, text s
 		if isOption {
 			text = strings.TrimSuffix(text, RecommendedMark)
 		}
-		if text, err = CleanText(text); err != nil {
+		if text, err = withNotes(ctx, tx, q.ID, text); err != nil {
 			return err
 		}
 	}
@@ -442,21 +442,21 @@ func addOffer(ctx context.Context, tx *sql.Tx, taskID, messageID int64, text str
 }
 
 // SendOffer handles the user's click on an offer: its text waits for the agent as the user's own.
-// If the question that the offer was made for is still open, this answers it. Only the first click
-// on an open offer counts.
+// If the question that the offer was made for is still open, this answers it, and the saved notes on its
+// document go with the text. Only the first click on an open offer counts.
 func (s *Store) SendOffer(ctx context.Context, offerID int64) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		m := Message{Recipient: ToTask, Author: AuthorUser, Kind: KindText, OfferID: offerID, IdleOnly: true, State: MessageQueued}
 		var question int64
 		err := tx.QueryRowContext(ctx, `UPDATE offers SET state = 'sent' WHERE id = ? AND state = 'open'
-			RETURNING task_id, coalesce(question_id, 0), message_id, text`, offerID).Scan(&m.TaskID, &question, &m.SourceID, &m.Body)
+			RETURNING task_id, coalesce((SELECT id FROM questions WHERE id = question_id AND state = 'open'), 0), message_id, text`, offerID).Scan(&m.TaskID, &question, &m.SourceID, &m.Body)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("offer %d: %w", offerID, ErrOfferClosed)
 		}
 		if err != nil {
 			return fmt.Errorf("send offer: %w", err)
 		}
-		if m.Body, err = CleanText(m.Body); err != nil {
+		if m.Body, err = withNotes(ctx, tx, question, m.Body); err != nil {
 			return err
 		}
 		if err := saveAnswer(ctx, tx, question, AuthorUser, m.Body); err != nil {

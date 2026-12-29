@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -165,5 +166,127 @@ func TestAutopilotAfterNote(t *testing.T) {
 			}
 			wantQuestion(t, s, id, tt.want)
 		})
+	}
+}
+
+func TestNotesText(t *testing.T) {
+	long := strings.Repeat("é", 100_000)
+	for _, tt := range []struct {
+		name  string
+		body  string
+		notes []Note
+		want  string
+	}{
+		{"none", "a", nil, ""},
+		{"order of the file", "a\nb\nc", []Note{{2, 3, "third"}, {2, 2, "second"}, {0, 0, "whole"}, {1, 1, "first"}},
+			"Notes on f.md:\n\n## whole file\nwhole\n\n## line 1\n> a\nfirst\n\n## line 2\n> b\nsecond\n\n## lines 2-3\n> b\nthird"},
+		{"tabs and CRLF", "\ta\tb\r\nc", []Note{{1, 1, "x"}}, "Notes on f.md:\n\n## line 1\n>     a    b\nx"},
+		{"empty line", "a\n\nb", []Note{{2, 2, "x"}}, "Notes on f.md:\n\n## line 2\n>\nx"},
+		{"line of spaces", "a\n \t \nb", []Note{{2, 3, "x"}}, "Notes on f.md:\n\n## lines 2-3\n>\nx"},
+		{"long line", long, []Note{{1, 1, "x"}}, "Notes on f.md:\n\n## line 1\n> " + long[:2*maxQuote] + "\nx"},
+		{"note of several lines", "a", []Note{{1, 1, "\nx\r\n\n\ty\n"}}, "Notes on f.md:\n\n## line 1\n> a\nx\n\n    y"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			before := slices.Clone(tt.notes)
+			got, err := Document{Name: "f.md", Body: tt.body, Notes: tt.notes}.NotesText()
+			if err != nil || got != tt.want {
+				t.Errorf("text = %q, %v, want %q", got, err, tt.want)
+			}
+			if !slices.Equal(tt.notes, before) {
+				t.Errorf("the notes changed to %+v", tt.notes)
+			}
+		})
+	}
+	if _, err := (Document{Body: "a", Notes: []Note{{2, 2, "x"}}}).NotesText(); !errors.Is(err, ErrNote) {
+		t.Errorf("line after the end: %v, want ErrNote", err)
+	}
+}
+
+const notesOnPlan = "Notes on docs/plan.md:\n\n## whole file\nsplit it\n\n## lines 3-4\n> first\nwhy?"
+
+func TestAnswerWithNotes(t *testing.T) {
+	for _, tt := range []struct {
+		name, text, want string
+	}{
+		{"option", "Approve (Recommended)", "Approve\n\n" + notesOnPlan},
+		{"own words", "Not\tyet\n", "Not    yet\n\n" + notesOnPlan},
+		{"only notes", "", notesOnPlan},
+		{"only spaces and notes", " \n", notesOnPlan},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newStore(t)
+			ctx := t.Context()
+			id := newTask(t, s)
+			c := activeRun(t, s, id)
+			q := review(t, s, c)
+			saveNotes(t, s, q, Note{3, 4, "why?"}, Note{0, 0, "split it"})
+			if err := s.SetDraft(ctx, id, tt.text, q); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Answer(ctx, q, AuthorAutopilot, "Approve (Recommended)"); !errors.Is(err, ErrNotForAutopilot) {
+				t.Errorf("autopilot: %v, want ErrNotForAutopilot", err)
+			}
+			if err := s.Answer(ctx, q, AuthorUser, tt.text); err != nil {
+				t.Fatal(err)
+			}
+			if got := question(t, s, q); got.State != QuestionAnswered || got.Answer != tt.want {
+				t.Errorf("question = %+v, want the answer %q", got, tt.want)
+			}
+			if got := task(t, s, id); got.Draft != "" || got.DraftQuestion != 0 {
+				t.Errorf("draft = %q for question %d, want none", got.Draft, got.DraftQuestion)
+			}
+			sent := lastMessage(t, s)
+			if err := s.Answer(ctx, q, AuthorUser, "Stop"); !errors.Is(err, ErrQuestionClosed) {
+				t.Errorf("second answer: %v, want ErrQuestionClosed", err)
+			}
+			if got := lastMessage(t, s).ID; got != sent.ID {
+				t.Errorf("the second answer added message %d", got)
+			}
+			if d := paste(t, s, c.RunID); d.MessageID != sent.ID || d.Text != tt.want {
+				t.Errorf("paste = %+v, want %q", d, tt.want)
+			}
+		})
+	}
+}
+
+func TestAnswerRefusedWithDocument(t *testing.T) {
+	s := newStore(t)
+	id := review(t, s, activeRun(t, s, newTask(t, s)))
+	if err := s.Answer(t.Context(), id, AuthorUser, " "); !errors.Is(err, ErrEmptyText) {
+		t.Errorf("neither words nor notes: %v, want ErrEmptyText", err)
+	}
+	saveNotes(t, s, id, Note{1, 1, "a"})
+	if err := s.Answer(t.Context(), id, AuthorUser, "!ls"); !errors.Is(err, ErrShellCommand) {
+		t.Errorf("shell command with notes: %v, want ErrShellCommand", err)
+	}
+	wantQuestion(t, s, id, QuestionOpen)
+}
+
+func TestAutopilotAnswersReview(t *testing.T) {
+	s := newStore(t)
+	id := review(t, s, activeRun(t, s, newTask(t, s)))
+	if err := s.Answer(t.Context(), id, AuthorAutopilot, "Approve (Recommended)"); err != nil {
+		t.Fatal(err)
+	}
+	if got := lastMessage(t, s); got.Author != AuthorAutopilot || got.Body != "Approve" {
+		t.Errorf("message = %+v, want Approve from autopilot", got)
+	}
+}
+
+func TestOfferWithNotes(t *testing.T) {
+	s := newStore(t)
+	id := review(t, s, activeRun(t, s, newTask(t, s)))
+	saveNotes(t, s, id, Note{3, 4, "why?"}, Note{0, 0, "split it"})
+	want := "push it\n\n" + notesOnPlan
+	offerSent(t, s)
+	if got := lastMessage(t, s).Body; got != want {
+		t.Errorf("message = %q, want %q", got, want)
+	}
+	if got := question(t, s, id); got.State != QuestionAnswered || got.Answer != want {
+		t.Errorf("question = %+v, want the answer %q", got, want)
+	}
+	offerSent(t, s) // the notes were sent with the first one
+	if got := lastMessage(t, s).Body; got != "push it" {
+		t.Errorf("later offer = %q, want no notes", got)
 	}
 }

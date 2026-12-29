@@ -173,12 +173,12 @@ This contradicts task 3.
 **Files:**
 - Modify: `internal/store/questions.go`, `internal/store/documents.go`, `internal/store/documents_test.go`
 
-- [ ] write the text of the notes as in "Text for the agent", with the quote from the saved copy
-- [ ] add the saved notes to the user's answer, in the transaction of `answer`; empty words are allowed only with notes
-- [ ] do the same in `SendOffer`, which answers the question without `answer`
-- [ ] compare the task's draft with the user's words without the notes, so that the draft is still cleared
-- [ ] write tests for: option with notes (without the recommended mark), own words with notes, only notes, neither, order and quotes, tabs and empty lines in the quoted line, a line of 100,000 characters, a second answer, an answer of autopilot, an offer that answers the question
-- [ ] run tests - must pass before task 3
+- [x] write the text of the notes as in "Text for the agent", with the quote from the saved copy
+- [x] add the saved notes to the user's answer, in the transaction of `answer`; empty words are allowed only with notes
+- [x] do the same in `SendOffer`, which answers the question without `answer`
+- [x] compare the task's draft with the user's words without the notes, so that the draft is still cleared
+- [x] write tests for: option with notes (without the recommended mark), own words with notes, only notes, neither, order and quotes, tabs and empty lines in the quoted line, a line of 100,000 characters, a second answer, an answer of autopilot, an offer that answers the question
+- [x] run tests - must pass before task 3
 
 ### Task 3: Add the command `review`
 

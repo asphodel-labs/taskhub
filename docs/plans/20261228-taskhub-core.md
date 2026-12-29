@@ -691,18 +691,18 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 ### Task 16: Build the task list and journal
 
 **Files:**
-- Create: `web/style.css`, `web/app.js`, `web/logic.js`, `web/logic.test.mjs`
-- Modify: `web/index.html`, `cmd/taskhub/main.go`
-- Create: `internal/demo/demo.go`, `internal/demo/demo_test.go`
+- Create: `web/style.css`, `web/app.js`, `web/logic.js`, `web/logic.test.mjs`, `web/icon.svg`
+- Modify: `web/index.html`, `web/embed.go`, `cmd/taskhub/serve.go`, `internal/server/`, `internal/store/page.go`, `internal/config/config.go`, `Makefile`
+- Create: `internal/demo/demo.go`, `internal/demo/work.go`, `internal/demo/demo_test.go`
 
-- [ ] show the header with the hub's title, "N need you", search, autopilot and the tabs Tasks, Done, Chat; use agterm's theme colours with fallbacks for a browser
-- [ ] show tasks grouped by project with stage, step, time, progress bar and autopilot mark; tasks that need the user are orange; add the filter buttons
-- [ ] show the day journal and the "New task" box with image paste; poll once a second and redraw only on change, without losing focus or typed text; times, countdown and progress bar move between changes
-- [ ] when the server answers with another hub's name, clear the page and ask to reopen it
-- [ ] add `serve --demo`: sample data in a temporary database, no agterm
-- [ ] write tests for grouping, filters, search, progress and durations, and that the demo data loads
-- [ ] compare `make demo` with the article's first screenshot in light and dark themes
-- [ ] run tests - must pass before task 17
+- [x] show the header with the hub's title, "N need you", search, autopilot and the tabs Tasks, Done, Chat; use agterm's theme colours with fallbacks for a browser
+- [x] show tasks grouped by project with stage, step, time, progress bar and autopilot mark; tasks that need the user are orange; add the filter buttons
+- [x] show the day journal and the "New task" box with image paste; poll once a second and redraw only on change, without losing focus or typed text; times, countdown and progress bar move between changes
+- [x] when the server answers with another hub's name, clear the page and ask to reopen it
+- [x] add `serve --demo`: sample data in a temporary database, no agterm
+- [x] write tests for grouping, filters, search, progress and durations, and that the demo data loads
+- [x] compare `make demo` with the article's first screenshot in light and dark themes
+- [x] run tests - must pass before task 17
 
 ### Task 17: Build the task view, Done and Chat
 

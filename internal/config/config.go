@@ -39,6 +39,9 @@ type Config struct {
 type Hub struct {
 	Name  string
 	Title string
+	// Color is the position of the hub's name in the sorted list of all hubs. The page chooses the hub's
+	// colour by it, so that two hubs look different.
+	Color int
 	// Root is the absolute path of the projects root, with symlinks resolved.
 	Root string
 	// Window is the name of the hub's agterm window.
@@ -140,6 +143,7 @@ func parse(data []byte, home string) (*Config, error) {
 				return nil, fmt.Errorf("hubs %q and %q: %w", other, name, err)
 			}
 		}
+		hub.Color = i
 		cfg.Hubs[name] = hub
 	}
 	return cfg, nil

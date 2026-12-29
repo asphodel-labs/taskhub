@@ -257,7 +257,18 @@ func TestPageAndHeaders(t *testing.T) {
 	if !strings.Contains(policy, "default-src 'none'; script-src 'self';") || strings.Contains(policy, "unsafe") {
 		t.Errorf("policy = %q", policy)
 	}
-	for _, path := range []string{"/index.html", "/embed.go", "/api", "/api/nothing"} {
+	for path, kind := range map[string]string{"/style.css": "text/css", "/app.js": "text/javascript", "/logic.js": "text/javascript", "/icon.svg": "image/svg+xml"} {
+		if !strings.Contains(got.body, path) && path != "/logic.js" {
+			t.Errorf("the page does not load %s", path)
+		}
+		if file := h.do("GET", path, "", header(hubHeader, "")); file.code != http.StatusOK || !strings.HasPrefix(file.header.Get("Content-Type"), kind) || file.header.Get(hubHeader) != "work" {
+			t.Errorf("%s = %d %v", path, file.code, file.header)
+		}
+	}
+	if strings.Contains(got.body, "style=") || strings.Contains(got.body, "<style") || strings.Contains(got.body, "://") {
+		t.Error("the page has something that its policy forbids")
+	}
+	for _, path := range []string{"/index.html", "/embed.go", "/logic.test.mjs", "/api", "/api/nothing"} {
 		if got := h.do("GET", path, ""); got.code != http.StatusNotFound {
 			t.Errorf("%s = %d, want 404", path, got.code)
 		}

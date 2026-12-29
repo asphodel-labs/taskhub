@@ -5,6 +5,7 @@ build:
 
 test:
 	go test ./...
+	@if command -v node >/dev/null 2>&1; then node --test web/logic.test.mjs; else echo "node not installed, the tests of the page are skipped"; fi
 
 lint:
 	@unformatted=$$(gofmt -l .); if [ -n "$$unformatted" ]; then echo "gofmt needed:"; echo "$$unformatted"; exit 1; fi

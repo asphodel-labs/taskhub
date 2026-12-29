@@ -6,9 +6,9 @@ See `docs/plans/` for the design.
 ## Commands
 
 - `make build`: build `bin/taskhub` from `./cmd/taskhub`.
-- `make test`: run `go test ./...`.
+- `make test`: run `go test ./...`, then `node --test web/logic.test.mjs` if node is installed.
 - `make lint`: check `gofmt -l .`, run `go vet ./...`, then run `golangci-lint run ./...` if it is installed.
-- `make demo`: run `taskhub serve --demo`.
+- `make demo`: run `taskhub serve --demo`: the page with sample data in a temporary folder, without config, agterm or Claude.
 - `go test -race ./...`: run the tests with the race detector.
 - `TASKHUB_EVAL=1 go test -v -count=1 -timeout 60m ./internal/route/eval`: check the router's decisions with the real model. It costs money; the last score is in `docs/checks.md`.
 
@@ -19,6 +19,8 @@ See `docs/plans/` for the design.
 - `internal/store`: the SQLite database of one hub: schema, revision, tasks, runs, messages, deliveries. A change that must be all-or-nothing is one exported method with one write transaction.
 - `internal/claudelog`: read the log that Claude Code writes for a conversation.
 - `internal/engine`: the pass every 1.5 s: open sessions, read logs, paste the user's texts, end runs. Only the process that holds `engine.Lock` may use it.
+- `internal/demo`: the sample data of `serve --demo`. It goes through the store like real work, and is then moved into the past.
+- `web`: the page, plain HTML, CSS and JavaScript without a build step. `logic.js` has no DOM access and is tested with node; `app.js` draws and sends.
 - `internal/execx`: the `Runner` interface for external commands.
 - `internal/agterm`: one agterm window through `agtermctl`: tree, sessions, paste, screen, the rules for an empty input line.
 - `internal/launch`: replace the process in a pane with Claude: flags, settings file, environment, first prompt. Tests replace `Launcher.Exec`.

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -109,6 +111,43 @@ func TestServe(t *testing.T) {
 	}
 }
 
+// TestServeDemo: the demo needs no config, and leaves nothing behind.
+func TestServeDemo(t *testing.T) {
+	home, temp := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("TMPDIR", temp)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	stdout, w := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		done <- serveDemo(ctx, w, func(err error) { t.Errorf("reported %v", err) })
+		_ = w.Close()
+	}()
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil {
+		t.Fatalf("no address: %v, %v", err, <-done)
+	}
+	address, _, _ := strings.Cut(line[strings.Index(line, "http"):], " ")
+	res, err := (&http.Client{Timeout: 5 * time.Second}).Get(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := io.ReadAll(res.Body)
+	if err := errors.Join(err, res.Body.Close()); err != nil || !strings.Contains(string(page), `data-hub="demo"`) {
+		t.Errorf("page = %s, %v", page, err)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Errorf("serveDemo = %v", err)
+	}
+	for _, dir := range []string{home, temp} {
+		if left, err := os.ReadDir(dir); err != nil || len(left) != 0 {
+			t.Errorf("%s has %v, %v, want nothing", dir, left, err)
+		}
+	}
+}
+
 func TestServeArguments(t *testing.T) {
 	t.Setenv("HOME", t.TempDir()) // has no config
 	for _, tt := range []struct {
@@ -118,7 +157,7 @@ func TestServeArguments(t *testing.T) {
 	}{
 		{[]string{"--hub", "work", "serve"}, 1, "read config"},
 		{[]string{"--hub", "work", "serve", "x"}, 2, `unexpected argument "x"`},
-		{[]string{"serve", "--demo"}, 1, "not implemented"},
+		{[]string{"serve", "--demo", "x"}, 2, `unexpected argument "x"`},
 	} {
 		var stdout, stderr bytes.Buffer
 		if code := dispatch(commands, tt.args, "", &stdout, &stderr); code != tt.code || !strings.Contains(stderr.String(), tt.want) {

@@ -89,7 +89,7 @@ port = 7802
 	}
 	want := map[string]Hub{
 		"work": {
-			Name: "work", Title: "Work", Root: filepath.Join(home, "work"), Window: "work", Port: 7801,
+			Name: "work", Title: "Work", Color: 1, Root: filepath.Join(home, "work"), Window: "work", Port: 7801,
 			RouterCommand: []string{"claude", "--model", "sonnet"},
 			AgentCommand:  []string{filepath.Join(home, "bin/claude"), "--verbose"},
 			SecondCommand: []string{"codex", "--no-daemon"},

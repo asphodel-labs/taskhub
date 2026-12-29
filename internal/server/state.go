@@ -13,8 +13,8 @@ import (
 
 type stateJSON struct {
 	Title string `json:"title"`
-	// Now is when the state was read. The page counts on from here: waited_ms of a task that waits for the
-	// user, or is closed, grows with the time, and that of another one stays.
+	// Now is when the state was read. The page counts on from here: waited_ms and left_waited_ms of a task
+	// that waits for the user, or is closed, grow with the time, and those of another one stay.
 	Now       int64 `json:"now"`
 	Autopilot bool  `json:"autopilot"`
 	// Correction multiplies left_min of each task.
@@ -50,8 +50,9 @@ type taskJSON struct {
 	Draft       string           `json:"draft"`
 	CreatedAt   int64            `json:"created_at"`
 	FinishedAt  int64            `json:"finished_at"`
-	ClosedAt    int64            `json:"closed_at"` // also set for a lost task
-	WaitedMS    int64            `json:"waited_ms"` // nobody worked on the task
+	ClosedAt    int64            `json:"closed_at"`      // also set for a lost task
+	WaitedMS    int64            `json:"waited_ms"`      // nobody worked on the task
+	LeftWaited  int64            `json:"left_waited_ms"` // the part of it since left_at
 	WaitingText int              `json:"waiting_texts"`
 	Run         runJSON          `json:"run"`
 	Questions   []questionJSON   `json:"questions"`
@@ -190,7 +191,7 @@ func (s *Server) taskJSON(c store.TaskCard) (taskJSON, error) {
 	t := taskJSON{ID: c.ID, Title: c.Title, Project: s.project(c.ProjectPath), State: c.State, NeedsYou: c.NeedsUser(),
 		Stage: c.Stage, Phrase: c.Phrase, Steps: c.Steps, StepsDone: c.StepsDone, LeftMin: c.LeftMin, LeftAt: c.LeftAt,
 		Autopilot: c.Autopilot, Result: c.Result, ResultKind: c.ResultKind, Unread: c.Unread, Draft: c.Draft,
-		CreatedAt: c.CreatedAt, FinishedAt: c.FinishedAt, ClosedAt: c.ClosedAt, WaitedMS: c.Waited, WaitingText: c.Texts,
+		CreatedAt: c.CreatedAt, FinishedAt: c.FinishedAt, ClosedAt: c.ClosedAt, WaitedMS: c.Waited, LeftWaited: c.LeftWaited, WaitingText: c.Texts,
 		Run:       runJSON{ID: c.Run.ID, State: c.Run.State, Turn: c.Run.Turn, TurnNo: c.Run.TurnNo, Session: c.Session},
 		Questions: []questionJSON{}, Offers: []offerJSON{}}
 	var err error

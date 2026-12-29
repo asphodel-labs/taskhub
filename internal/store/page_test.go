@@ -316,6 +316,44 @@ func TestPauseIsNoWork(t *testing.T) {
 	}
 }
 
+// TestLeftWaited: only the time that the task waited after the estimate slows the bar down.
+func TestLeftWaited(t *testing.T) {
+	s := newStore(t)
+	c := activeRun(t, s, newTask(t, s))
+	left := int64(30)
+	stage := func(name string) {
+		t.Helper()
+		if err := s.SetStage(t.Context(), c, name, "", &left); err != nil {
+			t.Fatal(err)
+		}
+	}
+	past := func(ms int) {
+		mustExec(t, s, fmt.Sprintf("UPDATE tasks SET created_at = created_at - %d, left_at = left_at - %[1]d", ms))
+		mustExec(t, s, fmt.Sprintf("UPDATE questions SET opened_at = opened_at - %d, resolved_at = resolved_at - %[1]d", ms))
+	}
+	if got := card(t, s, 1); got.LeftWaited != 0 {
+		t.Errorf("without an estimate = %d, want 0", got.LeftWaited)
+	}
+	stage("analyzing")
+	answer := func() {
+		t.Helper()
+		id := need(t, s, c)
+		past(60_000)
+		if err := s.Answer(t.Context(), id, AuthorUser, "yes"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answer()
+	if got := card(t, s, 1); got.LeftWaited != got.Waited || got.Waited < 60_000 {
+		t.Errorf("waited = %d, since the estimate %d, want both a minute", got.Waited, got.LeftWaited)
+	}
+	stage("planning")
+	answer()
+	if got := card(t, s, 1); got.Waited < 120_000 || got.LeftWaited < 60_000 || got.LeftWaited > 100_000 {
+		t.Errorf("waited = %d, since the estimate %d, want two minutes and one", got.Waited, got.LeftWaited)
+	}
+}
+
 func TestPageLeavesOutOldTasks(t *testing.T) {
 	s := newStore(t)
 	old := nowMS() - 2*recent.Milliseconds()

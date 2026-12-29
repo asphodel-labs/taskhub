@@ -39,6 +39,8 @@ type TaskCard struct {
 	ClosedAt  int64      // when the task was closed or lost, 0 if it is open
 	// Waited is the time in which nobody worked on the task, in milliseconds.
 	Waited int64
+	// LeftWaited is the part of Waited since the agent gave its estimate.
+	LeftWaited int64
 }
 
 // needsUser is TaskCard.NeedsUser for a row of tasks.
@@ -183,7 +185,9 @@ func taskCard(ctx context.Context, tx *sql.Tx, id, now int64) (c TaskCard, err e
 	if c.FinishedAt != 0 {
 		end = c.FinishedAt
 	}
-	c.Waited, err = waiting(ctx, tx, id, c.CreatedAt, end)
+	if c.Waited, err = waiting(ctx, tx, id, c.CreatedAt, end); err == nil && c.LeftAt != 0 {
+		c.LeftWaited, err = waiting(ctx, tx, id, c.LeftAt, end)
+	}
 	return c, err
 }
 

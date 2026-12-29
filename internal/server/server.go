@@ -139,6 +139,9 @@ func (s *Server) handler() http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(s.page) // the browser is gone if this fails
 	})
+	for _, name := range []string{"style.css", "app.js", "logic.js", "icon.svg"} {
+		mux.HandleFunc("GET /"+name, func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, web.Files, name) })
+	}
 	mux.HandleFunc("GET /attachments/{hub}/{id}", s.attachment)
 
 	mux.HandleFunc("GET /api/state", s.read(s.state))

@@ -4,14 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/asphodel-labs/taskhub/internal/agterm"
+	"github.com/asphodel-labs/taskhub/internal/config"
+	"github.com/asphodel-labs/taskhub/internal/demo"
 	"github.com/asphodel-labs/taskhub/internal/engine"
 	"github.com/asphodel-labs/taskhub/internal/execx"
 	"github.com/asphodel-labs/taskhub/internal/prompts"
@@ -24,17 +28,17 @@ func runServe(inv invocation) int {
 	report := func(err error) {
 		_, _ = fmt.Fprintf(inv.stderr, "%s taskhub: serve: %v\n", time.Now().Format(time.DateTime), err)
 	}
-	if inv.flags["demo"] {
-		report(errors.New("--demo is not implemented yet"))
-		return exitError
-	}
 	if len(inv.args) > 0 {
 		report(fmt.Errorf("unexpected argument %q", inv.args[0]))
 		return exitUsage
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := serve(ctx, inv.hub, execx.Exec{}, server.Listen, report); err != nil {
+	run := func() error { return serve(ctx, inv.hub, execx.Exec{}, server.Listen, report) }
+	if inv.flags["demo"] {
+		run = func() error { return serveDemo(ctx, inv.stdout, report) }
+	}
+	if err := run(); err != nil {
 		report(err)
 		return exitError
 	}
@@ -98,4 +102,53 @@ func serve(ctx context.Context, hubName string, runner execx.Runner, listen func
 	cancel()
 	wg.Wait() // the engine uses the database
 	return err
+}
+
+// serveDemo shows the page with sample data until the context ends. It reads no config, starts no other
+// program and writes only to a temporary folder.
+func serveDemo(ctx context.Context, stdout io.Writer, report func(error)) (err error) {
+	dir, err := os.MkdirTemp("", "taskhub-demo-")
+	if err != nil {
+		return fmt.Errorf("create a folder for the demo: %w", err)
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
+	hub := config.Hub{Name: "demo", Title: "Demo", Root: filepath.Join(dir, "projects")}
+	db, err := store.Open(ctx, dir, hub.Name)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	if err := db.Bind(ctx, hub.Root, "demo"); err != nil {
+		return err
+	}
+	if err := demo.Fill(ctx, db, dir, hub.Root); err != nil {
+		return err
+	}
+	listener, err := server.Listen(0)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = listener.Close() }() // Run has closed it, except after an early error
+	srv, err := server.New(server.Options{Hub: hub, Store: db, DataDir: dir, Window: agterm.NewWindow(noAgterm{}, "demo"),
+		Wake: func() {}, Report: report}, listener)
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(stdout, "The demo is at http://%s/ and ends with Ctrl-C.\n", listener.Addr()); err != nil {
+		return fmt.Errorf("write the address: %w", err)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() { demo.Autopilot(ctx, db, report) })
+	err = srv.Run(ctx)
+	cancel()
+	wg.Wait()
+	return err
+}
+
+// noAgterm refuses every command: the demo has no sessions.
+type noAgterm struct{}
+
+func (noAgterm) Run(context.Context, string, string, ...string) (string, string, int, error) {
+	return `{"ok":false,"error":"the demo has no agterm"}`, "", 1, nil
 }

@@ -1010,6 +1010,39 @@ export function saver(save, wait = 400) {
   };
 }
 
+// --- the skills in the box ---
+
+/** Returns the part of a skill's name that the user has typed after "/", or null if the text is something else. */
+export const skillSearch = (text) => /^\/([^\s/]*)$/.exec(text)?.[1].toLowerCase() ?? null;
+
+/** Returns the skills whose name has the search in it: first the one with exactly this name, then those where the name,
+ * or the part after a plugin's name, begins with it. */
+export function findSkills(skills, search) {
+  const rank = (name) => (name === search ? 0 : name.startsWith(search) ? 1 : name.includes(`:${search}`) ? 2 : name.includes(search) ? 3 : 4);
+  return skills.map((skill) => ({ skill, at: rank(skill.name.toLowerCase()) })).filter(({ at }) => at < 4).sort((a, b) => a.at - b.at).map(({ skill }) => skill);
+}
+
+/** Says what a key does while the list of skills is open: {at} moves, {take} puts the name into the box, {close} closes
+ * the list. null leaves the key to the box, also Enter behind a whole name, which sends the text. */
+export function skillKey({ key, shiftKey, altKey, ctrlKey, metaKey }, { at, found, text }) {
+  if (shiftKey || altKey || ctrlKey || metaKey) {
+    return null;
+  }
+  if (key === 'Escape') {
+    return { close: true };
+  }
+  if (found.length === 0) {
+    return null;
+  }
+  if (key === 'ArrowDown' || key === 'ArrowUp') {
+    return { at: (at + (key === 'ArrowDown' ? 1 : found.length - 1)) % found.length };
+  }
+  if (key === 'Tab' || key === 'Enter' && text !== `/${found[at].name}`) {
+    return { take: found[at].name };
+  }
+  return null;
+}
+
 // --- what was read ---
 
 /** Tells the hub up to where the user has read something, each number once. One that fails may be sent again. post

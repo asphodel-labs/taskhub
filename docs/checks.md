@@ -590,6 +590,15 @@ Run on 2026-12-29 with `serve --demo` in the WebKit of Playwright 1.50.1 (build 
 - The page covered the trust question of the router, and Chat only said "open it". The text now names the folder and says to answer in another terminal.
 - The option for a directory behind a symlink named the target twice.
 
+### The list of skills
+
+Run on 2026-12-29 with Claude Code 2.1.358.
+
+- `claude --print` with `--input-format stream-json` and only the control request `initialize` listed 117 commands and ended with 0. It wrote no `assistant` or `result` line. Without hooks and MCP servers one call took 0.8 s and another 1.3 s; `internal/skills` with the real program took 1.3 s and returned 62 skills, without the 55 entries with `builtin: true`.
+- `builtin` is set for `/compact` and also for `/code-review` and `/simplify`. No other field in the entries that were compared tells commands and skills apart.
+- With `--setting-sources ""`, as for the router, the list had no entry without `builtin`. **Not checked:** what the router does with a text that starts with a skill's name.
+- The page of `serve --demo` in headless Chrome: opening, search, ↑ ↓, Enter, Tab, Esc, a click, sending a whole name, no list for a new task or an open question.
+
 ### Tests of the separation rules
 
 | Rule | Tests |

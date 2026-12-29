@@ -24,6 +24,7 @@ import (
 	"github.com/asphodel-labs/taskhub/internal/execx"
 	"github.com/asphodel-labs/taskhub/internal/github"
 	"github.com/asphodel-labs/taskhub/internal/images"
+	"github.com/asphodel-labs/taskhub/internal/skills"
 	"github.com/asphodel-labs/taskhub/internal/store"
 	"github.com/asphodel-labs/taskhub/web"
 )
@@ -54,6 +55,8 @@ type Options struct {
 	Report  func(error)   // gets the failures that the user only sees as "failed"
 	GitHub  github.Client // without a Runner no pull request is checked
 	Git     execx.Runner  // nil: the page shows no changes in the code
+	// Skills returns the skills that an agent has in the folder of a project.
+	Skills func(ctx context.Context, dir string) ([]skills.Skill, error)
 }
 
 // Server is the HTTP server of one hub.
@@ -154,6 +157,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/state", s.read(s.state))
 	mux.HandleFunc("GET /api/tasks/{id}", s.read(s.task))
 	mux.HandleFunc("GET /api/quiet", s.read(s.quiet))
+	mux.HandleFunc("GET /api/tasks/{id}/skills", s.api(s.skills))
 	mux.HandleFunc("GET /api/documents/{id}", s.api(s.document))
 	mux.HandleFunc("POST /api/attachments", s.api(s.upload))
 	for path, do := range map[string]action{

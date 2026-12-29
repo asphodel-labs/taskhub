@@ -293,6 +293,13 @@ func (f *filler) need(task int64, q store.Question) (err error) {
 	return f.store.EndTurn(f.ctx, f.agents[task], q.Text, 0)
 }
 
+// second shows a question of the second agent.
+func second(ago int, task int64, text string, options ...string) step {
+	return step{ago, func(f *filler) error {
+		return f.store.SetDialog(f.ctx, f.agents[task].RunID, &store.Question{Text: store.SecondAsks + text, Options: options, Pane: "right"}, time.Now())
+	}}
+}
+
 // review asks the user to read a document.
 func review(ago int, task int64, d store.Document, text string, options ...string) step {
 	return step{ago, func(f *filler) error {

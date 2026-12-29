@@ -158,7 +158,7 @@ export function conversation({ task, messages, time, autopilot, state, notes }) 
   const held = logic.heldUp(messages, task.state === 'lost');
   const lines = logic.foldNotes(logic.conversation(messages, task)).map((entry) => ({ at: entry.at, line: entry.notes ? notesLine(entry) : entryLine(entry, task, held.get(entry.id), notes) }));
   const words = logic.openQuestion(task); // last, because the box below answers it
-  const card = (question) => questionCard(question, asked.get(question.id), time, autopilot || task.autopilot, state(question));
+  const card = (question) => questionCard(question, task.id, asked.get(question.id), time, autopilot || task.autopilot, state(question));
   const cards = [...task.questions.filter((question) => question !== words).map(card), ...task.offers.map(offerCard), words ? card(words) : null];
   return [h('ol', { class: 'chat', 'data-key': `task${task.id}` }, ...withDays(lines, time)), h('div', { class: task.questions.length > 1 ? 'cards several' : 'cards', 'data-key': `cards${task.id}` }, ...cards)];
 }
@@ -254,16 +254,18 @@ const actionList = (actions, whole) => (actions.length === 0 ? null : h('ul', { 
 const documentLine = (question, name, notes) => h('div', { class: 'line document', 'data-key': 'document' }, button('Open document', 'document', { question }),
   h('span', { class: 'name' }, name), notes ? h('span', { class: 'chip' }, notes) : null);
 
-function questionCard(question, entry, time, autopilot, { at, picked, sending, notes }) {
+function questionCard(question, task, entry, time, autopilot, { at, picked, sending, notes }) {
   const { id, options, source } = question;
   const title = `question${id}`;
   const left = question.auto_at ? Math.max(0, question.auto_at - time) : null;
   return h('section', { class: `card from-${source}`, 'data-key': `q${id}`, 'data-question': id, 'aria-labelledby': title },
-    left === null ? h('h3', { class: 'asks', id: title }, logic.cardTitle(source, entry?.author, question.document))
+    left === null ? h('h3', { class: 'asks', id: title }, logic.cardTitle(question.second ? 'need' : source, entry?.author, question.document))
       : h('div', { class: 'countdown', role: 'timer', 'data-share': Math.min(100, left / countdownTime * 100).toFixed(1) },
         h('h3', { class: 'asks', id: title }, icon('autopilot'), logic.countdown(question, time)), button('Take over', 'hold', { question: id })),
     // with keys the options stay the same elements, and keep the focus, when the countdown comes or goes
     h('div', { 'data-key': 'asked' }, requestBody(question.text, question.html), pictures(entry?.images ?? [])),
+    question.second ? h('div', { class: 'line', 'data-key': 'second' }, button('Open session', 'open', { task }),
+      h('span', { class: 'help' }, options.length === 0 ? 'This can be answered only there.' : 'Shows the whole screen of the second agent.')) : null,
     question.document ? documentLine(id, question.document, notes > 0 ? logic.several(notes, 'note') : '') : null,
     options.length === 0 ? null : h('div', { class: 'options', 'data-key': 'options', role: 'radiogroup', 'aria-labelledby': title }, ...options.map((_, index) => {
       const { text, recommended, scope } = logic.option(question, index);

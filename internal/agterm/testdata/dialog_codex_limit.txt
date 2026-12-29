@@ -1,0 +1,32 @@
+ 
+  >_ OpenAI Codex (v0.180.0)
+     ~/sources/private/example-project
+ 
+                                        
+› Run exactly this shell command,       
+  requesting escalated permissions:     
+  touch /private/tmp/claude-501/        
+  s/406433271770/scratchpad/probe/      
+  probe-one.txt                         
+                                        
+ 
+■ Your workspace is out of credits. Ask
+your workspace owner to refill in order
+to continue.
+ 
+ 
+ 
+ 
+ 
+ 
+                                        
+  Usage limit reached                   
+  Request a limit increase from your    
+  owner to continue using codex.        
+  Request increase?                     
+                                        
+                                        
+  1. Yes (y)                            
+› 2. No (default) (n)                   
+                                        
+  enter select · esc back               

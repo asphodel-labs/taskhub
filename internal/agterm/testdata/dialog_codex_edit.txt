@@ -1,0 +1,32 @@
+  >_ OpenAI Codex (v0.180.0)
+     ~/sources/private/example-project
+ 
+                                        
+› PROBE-PATCH                           
+                                        
+ 
+• Edited /private/tmp/claude-501/
+s/406433271770/scratchpad/probe/a.txt
+(+1 -0)
+    2 +world                            
+    + Show details                      
+ 
+                                        
+  Would you like to make the following  
+  edits?                                
+                                        
+  Description: Apply proposed file      
+  edits                                 
+  Destination:                          
+  /private/tmp/claude-501/s/4064332717  
+  70/scratchpad/probe/a.txt             
+                                        
+                                        
+› 1. Yes, proceed (y)                   
+  2. Yes, and don't ask again for these 
+     files (a)                          
+  3. No, and tell Codex what to do      
+     differently (esc)                  
+                                        
+  Press enter to confirm or esc to      
+  cancel                                

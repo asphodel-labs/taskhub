@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/asphodel-labs/taskhub/internal/execx"
@@ -150,14 +151,29 @@ func (w *Window) Paste(ctx context.Context, session, pane, text string) error {
 	return err
 }
 
+// PressDigit presses a digit from 1 to 9 in a pane.
+func (w *Window) PressDigit(ctx context.Context, session, pane string, digit int) error {
+	_, err := w.onPane(ctx, strconv.Itoa(digit), session, pane, "session", "type", "--stdin")
+	return err
+}
+
+// ReadText reads the visible text of a pane.
+func (w *Window) ReadText(ctx context.Context, session, pane string) (string, error) {
+	res, err := w.onPane(ctx, "", session, pane, "session", "text")
+	if err != nil {
+		return "", err
+	}
+	if res.Text == nil {
+		return "", errors.New("agtermctl session text: the reply has no text")
+	}
+	return *res.Text, nil
+}
+
 // ReadScreen reads the visible text of a pane, then its cursor column.
 func (w *Window) ReadScreen(ctx context.Context, session, pane string) (Screen, error) {
-	text, err := w.onPane(ctx, "", session, pane, "session", "text")
+	text, err := w.ReadText(ctx, session, pane)
 	if err != nil {
 		return Screen{}, err
-	}
-	if text.Text == nil {
-		return Screen{}, errors.New("agtermctl session text: the reply has no text")
 	}
 	cursor, err := w.onPane(ctx, "", session, pane, "surface", "cursor")
 	if err != nil {
@@ -166,7 +182,7 @@ func (w *Window) ReadScreen(ctx context.Context, session, pane string) (Screen, 
 	if cursor.Cursor == nil || cursor.Cursor.Column == nil {
 		return Screen{}, errors.New("agtermctl surface cursor: the reply has no column")
 	}
-	return Screen{Text: *text.Text, Column: *cursor.Cursor.Column}, nil
+	return Screen{Text: text, Column: *cursor.Cursor.Column}, nil
 }
 
 // Select selects a session.

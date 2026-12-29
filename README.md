@@ -170,7 +170,10 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 
 **Buttons of a task.** Open session shows its terminal, Stop interrupts the agent, Close session ends it, and Start again continues a task whose session was closed: the new agent gets your waiting text or, if there is none, a note of the hub to read the conversation of the task and go on. A finished task closes its session by itself if you never opened it and it has no second agent.
 
-**A second agent** does not report to the hub. Open the session to answer its questions.
+**A second agent** does not report to the hub, but the hub reads the questions on its screen, such as a permission for a command, and shows each one after a few seconds. Your click presses the key of that answer, if the question is still on the screen. Autopilot never answers these. Checked with Codex and Claude Code.
+
+- If a part of the question is not on the screen, or if it has no numbered answers or allows several, the hub only shows it. Open the session to answer.
+- A question for which you must type your own words is answered in the session too.
 
 **Good to know:**
 

@@ -83,7 +83,7 @@ func TestRemoveWorktrees(t *testing.T) {
 			h.must(h.store.AddWorktree(t.Context(), c, g.path, git.Origin{Commit: "a", MadeAt: 5}))
 			_, err = h.store.AddPull(t.Context(), c, "https://github.com/o/r/pull/1")
 			h.must(err)
-			h.must(h.store.SavePull(t.Context(), 1, store.PullStatus{State: "MERGED", ClosedAt: 1, Commit: "head"}, ""))
+			h.must(h.store.SavePull(t.Context(), 1, store.PullStatus{State: "MERGED", ClosedAt: 1, LastCommit: "head"}, ""))
 			h.must(h.store.FinishOn(t.Context(), c, "ok", store.ResultGood, &store.Branch{}))
 			h.must(h.server.removeWorktrees(t.Context()))
 			if g.gone {

@@ -102,7 +102,7 @@ export function inboxRow(item, task, { time, selected }) {
   return h('li', { class: `row${selected ? ' selected' : ''}`, 'data-key': `in${item.id}`, 'data-do': item.task ? 'show' : null, 'data-task': item.task || null },
     h('div', { class: 'what' },
       h('div', { class: 'line pull' }, h('a', { href: item.url, target: '_blank', rel: 'noopener noreferrer' }, logic.pullName(item.url)),
-        h('span', { class: 'chip', title: kind }, reason), item.draft ? h('span', { class: 'chip plain' }, 'Draft') : null, h('span', { class: 'time' }, `${item.author ? `by ${item.author}, ` : ''}updated ${logic.duration(time - item.updated_at)} ago`)),
+        h('span', { class: 'chip', title: kind }, reason), ...logic.pullChips(item).map(({ text, tone }) => h('span', { class: `chip ${tone}` }, text)), h('span', { class: 'time' }, `${item.author ? `by ${item.author}, ` : ''}updated ${logic.duration(time - item.updated_at)} ago`)),
       h('h3', { title: item.title }, item.title),
       item.labels.length > 0 ? h('div', { class: 'labels' }, ...item.labels.map(({ name, color }) => h('span', { class: `chip l${color}`, title: name }, name))) : null,
       item.task ? h('div', { class: 'line' }, show(item.task, 'Task'), number(item.task), task ? h('span', { class: `chip ${key}` }, label) : null) : null,
@@ -110,6 +110,7 @@ export function inboxRow(item, task, { time, selected }) {
         item.task ? null : button(start, 'inbox-start', { id: item.id }, { title: 'Starts a task in this project. The agent asks before it pushes or writes on GitHub.' }),
         item.kind === 'pull' ? button('Revdiff', 'inbox-revdiff', { id: item.id }, { title: 'Opens the changes in revdiff, in agterm. Your notes go to GitHub as comments after you confirm it.' }) : null,
         item.kind === 'pull' ? button('Approve…', 'inbox-approve', { id: item.id }, { title: 'Shows how the pull request is now, and asks before it approves it on GitHub' }) : null,
+        item.kind === 'pull' ? button('Merge…', 'inbox-merge', { id: item.id }, { title: 'Shows how the pull request is now, and asks before it merges it on GitHub' }) : null,
         item.kind === 'pull' ? button('Browser', 'inbox-browser', { id: item.id }, { title: 'Opens it in the browser of the Mac' }) : null,
         item.kind === 'pull' ? button(item.draft ? 'Mark ready' : 'Make draft', 'inbox-draft', { id: item.id, draft: String(!item.draft) }, { title: item.draft ? 'Marks the draft as ready for review on GitHub' : 'Makes the pull request a draft on GitHub' }) : null,
         button('Hide', 'inbox-hide', { id: item.id }, { title: 'Hides this until something changes in it on GitHub' }))));

@@ -49,7 +49,7 @@ func TestWorktrees(t *testing.T) {
 	unneeded() // the session
 	must(s.EndRun(ctx, c.RunID, "", LogRead{Path: "/log"}))
 	unneeded() // the pull request
-	must(s.SavePull(ctx, 1, PullStatus{State: "MERGED", ClosedAt: 1, Commit: "head"}, ""))
+	must(s.SavePull(ctx, 1, PullStatus{State: "MERGED", ClosedAt: 1, LastCommit: "head"}, ""))
 	unneeded(path)
 	list, err := s.UnneededWorktrees(ctx)
 	want := []Worktree{{Origin: git.Origin{Commit: "a", MadeAt: 5}, Path: path, ProjectPath: "/root/api", Merged: []string{"head"}}}

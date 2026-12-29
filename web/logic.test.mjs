@@ -979,6 +979,42 @@ test('question before an approval', () => {
   assert.deepEqual(logic.approval({ ...pull, state: 'MERGED' }), { note: 'shop#7 is not open any more: Merged.' });
 });
 
+test('status of a pull request in the inbox', () => {
+  for (const [change, want] of [
+    [{ mergeable: '' }, []],
+    [{ mergeable: '', draft: true }, ['◌ Draft']],
+    [{}, ['⏳ Pending review']],
+    [{ checks: 'SUCCESS', review: 'APPROVED' }, ['✓ CI passed', '✓ Approved']],
+    [{ checks: 'EXPECTED', review: 'REVIEW_REQUIRED' }, ['⏳ CI running', '⏳ Pending review']],
+    [{ checks: 'ERROR', review: 'CHANGES_REQUESTED', draft: true, mergeable: 'CONFLICTING', queued: true }, ['✗ CI failed', '✎ Changes requested', '◌ Draft', '⊘ Conflict', '⇥ In merge queue']],
+  ]) {
+    assert.deepEqual(logic.pullChips(pull(change)).map(({ text }) => text), want);
+  }
+  assert.equal(logic.matchesInbox(item({ mergeable: 'CONFLICTING', checks: 'FAILURE' }), 'conflict ci failed'), true);
+});
+
+test('question before a merge', () => {
+  const open = (change) => pull({ title: 'Faster', commit: 'abcdef1234', user: 'me', merge_state: 'CLEAN', running: false, queued: false, queue: false, auto_merge: false, auto_allowed: true,
+    methods: ['MERGE', 'SQUASH'], method: 'SQUASH', ...change });
+  const got = logic.merging(open({ checks: 'FAILURE', merge_state: 'UNSTABLE' }), null);
+  assert.deepEqual(got, { auto: false, method: 'SQUASH', methods: [{ value: 'MERGE', label: 'Merge commit' }, { value: 'SQUASH', label: 'Squash and merge' }],
+    question: 'Merge shop#12?', yes: 'Merge', text: '“Faster” at the commit abcdef1, as me. Now: ✗ CI failed, ⏳ Pending review.' });
+  assert.equal(logic.merging(open(), 'MERGE').method, 'MERGE');
+  assert.equal(logic.merging(open({ method: 'REBASE' }), 'REBASE').method, 'MERGE', 'a method that the repository no longer allows');
+  const later = logic.merging(open({ merge_state: 'BLOCKED', running: true, checks: 'FAILURE' }), null);
+  assert.deepEqual([later.auto, later.yes, later.question], [true, 'Switch on auto-merge', 'Switch on auto-merge for shop#12?']);
+  assert.match(later.text, /without another question/);
+  for (const [change, why] of [
+    [{ state: 'MERGED' }, /not open any more: Merged/], [{ draft: true }, /draft/], [{ mergeable: 'CONFLICTING' }, /conflicts/], [{ merge_state: 'DIRTY' }, /conflicts/],
+    [{ queued: true, queue: true }, /queue already/], [{ queue: true }, /Add it to the queue/], [{ methods: [] }, /no merge method/], [{ merge_state: 'BLOCKED' }, /rules of its base branch/],
+    [{ merge_state: 'BLOCKED', running: true, auto_allowed: false }, /does not allow auto-merge/], [{ merge_state: 'BLOCKED', auto_merge: true }, /on already/],
+    [{ merge_state: 'BEHIND' }, /behind/], [{ merge_state: 'UNKNOWN' }, /not worked out/], [{ mergeable: 'UNKNOWN' }, /not worked out/],
+  ]) {
+    assert.match(logic.merging(open(change), null).note ?? '', why);
+  }
+  assert.equal(logic.repositoryOf('https://github.com/o/shop/pull/7'), 'o/shop');
+});
+
 test('forms of new tasks in the list', () => {
   const forms = [{ id: 1, title: 'Dark mode', project: 'web/shop', description: 'softer' }, { id: 2, title: 'Backup', project: 'infra', description: 'daily' }];
   const found = (filter, search) => logic.findForms(forms, filter, search).map(({ id }) => id);

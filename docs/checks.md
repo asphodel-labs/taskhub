@@ -647,8 +647,11 @@ Checked on 2026-12-29 with `gh api graphql`, read only.
 
 - `@me` works in a search for issues and pull requests, but not for discussions: `mentions:@me` with type `DISCUSSION` found 5,848, those listed in repositories of strangers. With the login name it found none. So the hub asks for the login name first.
 - A request with seven searches cost 1 point of the rate limit.
+- A search for 100 pull requests of `cli/cli` or `kubernetes/kubernetes` took 0.8 to 0.9 seconds without their status and 3.0 to 6.3 seconds with it, twice each. In `pytorch/pytorch` GitHub answered 502 after about 10 seconds, also with 50. So the list comes without the status, which is read afterwards. With four requests at once in that repository, one of 4 with 25 pull requests failed, and none of 10 with 10.
+- The last 20 review threads of 100 pull requests cost 23 points of the 5,000 in an hour, without them 2. So the inbox does not show "Needs reply" as argus does.
 - The code of the inbox ran once for two real hubs with the same account.
 - **Not checked:** a real assigned issue, a real mention in a project's repository, and a real discussion. Tests cover them with made-up answers.
+- **Not checked:** a real merge and a real auto-merge from the inbox. They run `gh pr merge`; tests check its arguments.
 
 ## Fixtures
 

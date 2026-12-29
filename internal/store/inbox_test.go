@@ -70,7 +70,16 @@ func TestInbox(t *testing.T) {
 	}
 	save("", item(pullB, 3))
 	inbox(pullB) // it has changed, and the other one no longer waits
+	status := item(pullA, 6)
+	status.Mergeable, status.Review, status.Checks, status.Queued = "MERGEABLE", "APPROVED", "PENDING", true
+	save("", status, item(pullB, 3))
+	if got := inbox(pullA, pullB).Items[0]; got.Mergeable != "MERGEABLE" || got.Review != "APPROVED" || got.Checks != "PENDING" || !got.Queued {
+		t.Errorf("status = %+v", got)
+	}
 	save("", item(pullA, 6), item(pullB, 3))
+	if got := inbox(pullA, pullB).Items[0]; got.Mergeable+got.Review+got.Checks != "" || got.Queued {
+		t.Errorf("status after a change = %+v", got)
+	}
 	if box := inbox(pullA, pullB); box.Items[0].TaskID != 0 || box.Items[0].ID == a {
 		t.Errorf("an item that came back = %+v, want a new one", box.Items[0])
 	}

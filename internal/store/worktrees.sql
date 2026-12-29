@@ -1,4 +1,4 @@
--- Added in version 13. The worktrees that the agents of tasks have made or used.
+-- Added in version 14. The worktrees that the agents of tasks have made or used.
 CREATE TABLE worktrees (
     path         TEXT    NOT NULL,
     task_id      INTEGER NOT NULL REFERENCES tasks (id),

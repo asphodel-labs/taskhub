@@ -835,6 +835,61 @@ export function approval(pull) {
   return { question: `Approve ${name}?`, text: `“${pull.title}” at the commit ${pull.commit.slice(0, 7)}, as ${pull.user}.${labels.length > 0 ? ` Now: ${labels.join(', ')}.` : ''}` };
 }
 
+/** Says how the checks and a pull request of the inbox are, with the icons and names of argus. */
+export function pullChips(pull) {
+  if (!pull.mergeable) { // not a pull request, or not checked yet
+    return pull.draft ? [{ text: '◌ Draft', tone: 'plain' }] : [];
+  }
+  const running = ['⏳ CI running', 'working'];
+  const failed = ['✗ CI failed', 'bad'];
+  const checks = { SUCCESS: ['✓ CI passed', 'good'], PENDING: running, EXPECTED: running, FAILURE: failed, ERROR: failed }[pull.checks];
+  const states = [pull.review === 'CHANGES_REQUESTED' && ['✎ Changes requested', 'needs'], pull.draft && ['◌ Draft', 'plain'],
+    pull.mergeable === 'CONFLICTING' && ['⊘ Conflict', 'bad'], pull.queued && ['⇥ In merge queue', 'info'], pull.review === 'APPROVED' && ['✓ Approved', 'good']].filter(Boolean);
+  return [checks, ...(states.length > 0 ? states : [['⏳ Pending review', 'info']])].filter(Boolean).map(([text, tone]) => ({ text, tone }));
+}
+
+const mergeMethods = { MERGE: 'Merge commit', SQUASH: 'Squash and merge', REBASE: 'Rebase and merge' };
+
+/** Returns why a pull request cannot be merged now, or an empty text. auto says that GitHub can do it later. */
+function mergeBlock(pull) {
+  const { running } = pull;
+  const state = pull.merge_state;
+  const auto = state === 'BLOCKED' && running && pull.auto_allowed && !pull.auto_merge;
+  const why = pull.queued ? 'it is in the merge queue already'
+    : pull.draft ? 'it is a draft'
+      : pull.mergeable === 'CONFLICTING' || state === 'DIRTY' ? 'it has conflicts with its base branch'
+        : pull.queue ? 'its base branch has a merge queue. Add it to the queue on GitHub'
+          : pull.methods.length === 0 ? 'the repository allows no merge method'
+            : auto ? ''
+              : state === 'BLOCKED' && pull.auto_merge ? 'auto-merge is on already: GitHub merges it as soon as the rules of its base branch are met'
+                : state === 'BLOCKED' && running ? 'its checks still run, and the repository does not allow auto-merge'
+                : state === 'BLOCKED' ? 'the rules of its base branch are not met. A review or a check is missing, for example'
+                  : state === 'BEHIND' ? 'its branch is behind the base branch. Update it first'
+                    : pull.mergeable === 'UNKNOWN' || state === 'UNKNOWN' ? 'GitHub has not worked out yet whether that is possible. Try again in a moment' : '';
+  return { why, auto };
+}
+
+/** Returns the question before the user merges a pull request, with the methods to choose from, or only a note if it
+ * cannot be merged. last is the method that the user took last in this repository. */
+export function merging(pull, last) {
+  const name = pullName(pull.url);
+  if (pull.state !== 'OPEN') {
+    return { note: `${name} is not open any more: ${pullLabels(pull).map(({ text }) => text).join(', ')}.` };
+  }
+  const { why, auto } = mergeBlock(pull);
+  if (why) {
+    return { note: `${name} cannot be merged now: ${why}.` };
+  }
+  const now = `“${pull.title}” at the commit ${pull.commit.slice(0, 7)}, as ${pull.user}. Now: ${pullChips(pull).map(({ text }) => text).join(', ')}.`;
+  return { auto, method: [last, pull.method].find((one) => pull.methods.includes(one)) ?? pull.methods[0],
+    methods: pull.methods.map((value) => ({ value, label: mergeMethods[value] })),
+    question: auto ? `Switch on auto-merge for ${name}?` : `Merge ${name}?`, yes: auto ? 'Switch on auto-merge' : 'Merge',
+    text: auto ? `${now} Its checks still run. GitHub merges it later without another question, as soon as every rule of its base branch is met. That can include commits that somebody pushes until then.` : now };
+}
+
+/** Returns owner/name of the repository of a pull request. */
+export const repositoryOf = (url) => url.split('/').slice(3, 5).join('/');
+
 /** Returns what the agent can do for a pull request. */
 export function pullFixes(pull) {
   if (pull.state !== 'OPEN') {
@@ -869,7 +924,7 @@ export const inboxCount = ({ items }) => items.filter((item) => waitsForUser(ite
 /** Says whether an item of the inbox has all words of the search. #12 is the number of its task. */
 export function matchesInbox(item, search) {
   const { kind, reason } = inboxLabels(item);
-  const all = [item.title, item.author, item.project, item.url, pullName(item.url), kind, reason, item.draft ? 'Draft' : '', ...item.labels.map(({ name }) => name)].join('\n').toLowerCase();
+  const all = [item.title, item.author, item.project, item.url, pullName(item.url), kind, reason, ...pullChips(item).map(({ text }) => text), ...item.labels.map(({ name }) => name)].join('\n').toLowerCase();
   return search.toLowerCase().split(/\s+/).filter(Boolean).every((word) => (/^#\d+$/.test(word) ? word === `#${item.task}` : all.includes(word)));
 }
 

@@ -299,13 +299,21 @@ func TestGuard(t *testing.T) {
 		change func(*http.Request)
 		want   int
 	}{
-		"the page":              {header("Sec-Fetch-Site", "same-origin"), 200},
-		"own origin":            {header("Origin", h.url), 200},
-		"no hub":                {header(hubHeader, ""), 421},
-		"other hub":             {header(hubHeader, "personal"), 421},
-		"other name of host":    {hostIs("evil.example:" + port), 403},
-		"localhost":             {hostIs("localhost:" + port), 403},
-		"other port":            {hostIs("127.0.0.1:1"), 403},
+		"the page":           {header("Sec-Fetch-Site", "same-origin"), 200},
+		"own origin":         {header("Origin", h.url), 200},
+		"no hub":             {header(hubHeader, ""), 421},
+		"other hub":          {header(hubHeader, "personal"), 421},
+		"other name of host": {hostIs("evil.example:" + port), 403},
+		"localhost":          {hostIs("localhost:" + port), 403},
+		"forwarded port":     {hostIs("127.0.0.1:1"), 200},
+		"forwarded page": {func(r *http.Request) {
+			r.Host = "127.0.0.1:1"
+			r.Header.Set("Origin", "http://127.0.0.1:1")
+		}, 200},
+		"other origin, forwarded": {func(r *http.Request) {
+			r.Host = "127.0.0.1:1"
+			r.Header.Set("Origin", "http://127.0.0.1:2")
+		}, 403},
 		"no port":               {hostIs("127.0.0.1"), 403},
 		"other site":            {header("Sec-Fetch-Site", "cross-site"), 403},
 		"other port, same site": {header("Sec-Fetch-Site", "same-site"), 403},

@@ -614,6 +614,10 @@ Run on 2026-12-29 with `serve --demo` in the WebKit of Playwright 1.50.1 (build 
 - Now no view is wider than the screen. These worked with taps: open and close a task, pick and send an answer, open a document and save a note, send a new task, and go from Chat to the tasks that need the user.
 - At 1400 and 900 pixels without touch, the parts of the page have the same places as before, to within one pixel.
 
+### The page in the iPhone app of agterm
+
+Read on 2026-12-29 in agterm's source (`ios/App/Pages/PhoneForward.swift`), not checked on a phone after the change: the app forwards a page on `127.0.0.1` through ssh to a free port of the phone. It keeps the host and changes the port, so `Host` and `Origin` hold a port that the hub does not know. The hub refused that with "this address does not belong to the hub". It now accepts each port of `127.0.0.1`.
+
 ### Faults found and fixed
 
 - `session restart` closes the page over its pane (agterm reference, and observed). So the first `up` ended without a page, and each new start of the router removed it. The engine now opens the page after each start; checked with `/exit` in the router's pane.

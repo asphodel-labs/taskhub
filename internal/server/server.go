@@ -212,7 +212,6 @@ func (s *Server) handler() http.Handler {
 // guard refuses requests that other web pages could have made. The rule of CrossOriginProtection for
 // writes holds for reads too: another site must not even find out which images exist.
 func (s *Server) guard(next http.Handler) http.Handler {
-	host := s.listener.Addr().String()
 	origin := http.NewCrossOriginProtection()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -222,7 +221,9 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "same-origin")
 		// also images: after a change of ports the browser must not show one of another hub
 		h.Set("Cache-Control", "no-store")
-		if r.Host != host {
+		// Any port: the iPhone app of agterm forwards the page to a free port of the phone. A site that points its
+		// own name at this computer still sends that name.
+		if host, _, err := net.SplitHostPort(r.Host); err != nil || host != "127.0.0.1" {
 			s.fail(w, status(http.StatusForbidden, "this address does not belong to the hub"))
 			return
 		}

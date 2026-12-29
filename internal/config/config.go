@@ -28,6 +28,7 @@ var (
 	defaultAgentCommand  = []string{"claude"}
 
 	hubName    = regexp.MustCompile(`^[a-z0-9-]+$`)
+	skillName  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*(:[A-Za-z0-9_-]+)*$`)
 	githubUser = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 
 	// reservedEnv are the prefixes of the variables that taskhub and agterm set themselves.
@@ -62,6 +63,8 @@ type Hub struct {
 
 	// GitHubUser is the account of gh for the hub and its agents. The active account of gh is never used instead.
 	GitHubUser string
+	// ReviewSkill is the skill that a review from the inbox starts with, without the slash; empty means none.
+	ReviewSkill string
 
 	// rootInfo identifies the directory that was at Root when the config was loaded.
 	rootInfo  os.FileInfo
@@ -88,6 +91,7 @@ type fileHub struct {
 	Agent     fileAgent         `toml:"agent"`
 	Env       map[string]string `toml:"env"`
 	GitHub    string            `toml:"github_user"`
+	Review    string            `toml:"review_skill"`
 	Projects  []fileProject     `toml:"projects"`
 }
 
@@ -277,17 +281,20 @@ func newHub(name string, fh fileHub, home string) (Hub, error) {
 		return Hub{}, errors.New("github_user is missing: name the GitHub account of the hub, one that gh auth status shows")
 	case !githubUser.MatchString(fh.GitHub):
 		return Hub{}, fmt.Errorf("github_user %q is not the name of a GitHub account", fh.GitHub)
+	case fh.Review != "" && !skillName.MatchString(fh.Review):
+		return Hub{}, fmt.Errorf("review_skill %q is not the name of a skill; write it without a slash, such as \"pr\" or \"review:pr\"", fh.Review)
 	}
 
 	hub := Hub{
-		Name:       name,
-		GitHubUser: fh.GitHub,
-		Title:      fh.Title,
-		Window:     fh.Window,
-		Port:       fh.Port,
-		Env:        map[string]string{},
-		scanDepth:  defaultScanDepth,
-		overrides:  slices.Clone(fh.Projects),
+		Name:        name,
+		GitHubUser:  fh.GitHub,
+		ReviewSkill: fh.Review,
+		Title:       fh.Title,
+		Window:      fh.Window,
+		Port:        fh.Port,
+		Env:         map[string]string{},
+		scanDepth:   defaultScanDepth,
+		overrides:   slices.Clone(fh.Projects),
 	}
 	if err := checkNoParent(fh.Root); err != nil {
 		return Hub{}, fmt.Errorf("root: %w", err)

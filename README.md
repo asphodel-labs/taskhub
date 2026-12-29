@@ -86,6 +86,7 @@ github_user = "octocat"
 | `agent.command` | Command of the agent of a task, with any options | `["claude"]` |
 | `agent.second` | Command of a second agent in the right pane | none |
 | `github_user` | GitHub account for the hub, its agents and the second agent. `gh` must be logged in to it: `gh auth status` shows the accounts, `gh auth login` adds one. The hub never uses the active account of `gh` instead. Two hubs may name the same account | required |
+| `review_skill` | Skill for **Start review** in the Inbox, such as `pr` or `review:pr`, without a slash. The agents of the hub must have it. It decides how to review, also whether to run tests | none: a prepared text, which takes test results from the CI |
 | `env` | Extra environment of the router and the agents. Not `HOME`, `TASKHUB_*` or `AGTERM_*` | none |
 | `projects` | `workspace` (in agterm, default `projects`) and `description` (for the router) of a project | none |
 
@@ -189,7 +190,7 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 **Inbox.** The tab Inbox lists open pull requests, issues and discussions on github.com that wait for you: your review is requested, also through a team, the item is assigned to you, or somebody mentions you.
 
 - It lists only repositories that are a git remote of a project of this hub. For a fork, add the original repository as a second remote if you want its items too. After a repository was renamed on GitHub, correct the address of the remote.
-- **Start review** and **Start task** start a task in that project with a prepared text. The agent must ask before it pushes, merges or writes on GitHub. For a review it runs no tests on your Mac and reads the results of the CI.
+- **Start review** and **Start task** start a task in that project with a prepared text. The agent must ask before it pushes, merges or writes on GitHub. A review runs the skill in `review_skill`. Without one, the agent is told to run no tests on your Mac and to read the results of the CI.
 - **Hide** removes an item until something changes in it on GitHub. An item that no longer waits disappears by itself.
 - Pull requests that your tasks created are in the tab PRs instead.
 - The hub asks GitHub as for the pull requests, with the account of `github_user`, and reads the last 100 items for each reason.

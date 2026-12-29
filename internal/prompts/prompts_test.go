@@ -103,6 +103,13 @@ func TestRouterKnowsUserText(t *testing.T) {
 	}
 }
 
+// The store puts this before a text that starts with a slash.
+func TestRouterKnowsSlashCommand(t *testing.T) {
+	if !strings.Contains(Router(command), "`The user wrote: `") {
+		t.Error("router.md does not explain the words before a slash command")
+	}
+}
+
 func TestFacts(t *testing.T) {
 	images := []store.Attachment{{Path: "/data/1.png"}, {Path: "/data/2.png"}}
 	run := store.Run{ID: "r", TaskID: 12}

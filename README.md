@@ -211,7 +211,7 @@ With the worktree goes its local branch, if its changes are in the main branch o
 
 **On a phone** the page shows one view at a time: the list with the box below it, Chat, Stats, or a task, which you close with ×. When nothing is open, the last working day takes the place of the list. The overview of the last 24 hours needs a wider screen.
 
-**Chat** has what you wrote to the hub, and the router's answers. Ask there about your tasks.
+**Chat** has what you wrote to the hub, and the router's answers. Ask there about your tasks. The router cannot run a skill: a text such as `/pr 12` becomes the form of a new task, whose agent runs it.
 
 **Autopilot**, for one task or for all, gives the recommended answer after 10 seconds, unless you take over or write to the agent, on the page or in its terminal. If you write before the agent has the answer of autopilot, that answer is withdrawn and the question is open again. It does not answer permission requests or questions without a recommended answer. The agents are told to ask for push, merge and publishing without one.
 

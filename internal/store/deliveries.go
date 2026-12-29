@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 )
 
 // Way says how a message is given to Claude.
@@ -77,6 +78,10 @@ type Delivery struct {
 	State     DeliveryState
 	StartedAt int64 // Unix milliseconds
 }
+
+// routerCommandIntro goes before a text for the router that starts with a slash. Claude Code would take it for a
+// command, and the router has none of the user's: such a text never reaches the hook that proves its arrival.
+const routerCommandIntro = "The user wrote: "
 
 // Compose returns the complete text that a hook prints for a message, with the receipt in it, or
 // false if the message cannot go this way. It runs inside a write transaction, so it must be fast.
@@ -289,6 +294,9 @@ func (s *Store) claim(ctx context.Context, way Way, compose Compose, check func(
 			return nil
 		}
 		text, receipt := m.Body, ""
+		if compose == nil && m.Recipient == ToRouter && strings.HasPrefix(text, "/") {
+			text = routerCommandIntro + text
+		}
 		if compose != nil {
 			receipt = rand.Text()
 			var ok bool

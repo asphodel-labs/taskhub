@@ -354,6 +354,37 @@ func TestRouterMessages(t *testing.T) {
 	}
 }
 
+// The router has no commands of the user: Claude Code would refuse the text before a hook sees it.
+func TestSlashCommandForRouter(t *testing.T) {
+	const text = "/worktree-cleanup"
+	for _, tt := range []struct {
+		name string
+		task bool
+		want string
+	}{
+		{"router", false, "The user wrote: " + text},
+		{"task", true, text},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newStore(t)
+			var task int64
+			if tt.task {
+				task = newTask(t, s)
+			}
+			c := activeRun(t, s, task)
+			msg := queue(t, s, task, text)
+			if d := pasted(t, s, c.RunID); d.Text != tt.want {
+				t.Fatalf("pasted text = %q, want %q", d.Text, tt.want)
+			}
+			m, err := s.StartTurn(t.Context(), c, tt.want, "p1")
+			if err != nil || m == nil || m.ID != msg || m.Body != text {
+				t.Errorf("proven message = %+v, %v, want message %d with %q", m, err, msg, text)
+			}
+			wantState(t, s, msg, MessageDelivered)
+		})
+	}
+}
+
 func TestLateProof(t *testing.T) {
 	s := newStore(t)
 	c := activeRun(t, s, newTask(t, s))

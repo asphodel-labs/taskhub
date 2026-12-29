@@ -1,6 +1,7 @@
 package store
 
 import (
+	"crypto/rand"
 	"errors"
 	"reflect"
 	"slices"
@@ -19,11 +20,54 @@ func review(t *testing.T, s *Store, c Caller) int64 {
 		Document: &Document{Name: "docs/plan.md", Kind: DocumentMarkdown, Body: planBody}})
 }
 
+// saveNotes replaces all notes, from a page that was opened just before.
 func saveNotes(t *testing.T, s *Store, id int64, notes ...Note) {
 	t.Helper()
-	if err := s.SaveNotes(t.Context(), id, notes); err != nil {
+	p := openPage(t, s, id)
+	p.Notes, p.Number = notes, 1
+	p.save()
+}
+
+// openedPage is a page with an open document. It keeps its notes as the real one does.
+type openedPage struct {
+	t  *testing.T
+	s  *Store
+	id int64
+	NotesSave
+}
+
+func openPage(t *testing.T, s *Store, id int64) *openedPage {
+	t.Helper()
+	d, err := s.Document(t.Context(), id)
+	if err != nil {
 		t.Fatal(err)
 	}
+	return &openedPage{t, s, id, NotesSave{Page: rand.Text(), Was: d.Notes, Notes: d.Notes}}
+}
+
+// write changes the note on a line, or deletes it if the text is empty.
+func (p *openedPage) write(line int, text string) {
+	p.Number++
+	p.Notes = slices.DeleteFunc(slices.Clone(p.Notes), func(n Note) bool { return n.From == line })
+	if text != "" {
+		p.Notes = append(p.Notes, Note{line, line, text})
+	}
+}
+
+// send saves the notes, and the answer is lost.
+func (p *openedPage) send() []Note {
+	p.t.Helper()
+	notes, err := p.s.SaveNotes(p.t.Context(), p.id, p.NotesSave)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return notes
+}
+
+func (p *openedPage) save() {
+	p.t.Helper()
+	p.Was = p.send()
+	p.Notes, p.Seen = p.Was, p.Number
 }
 
 func wantNotes(t *testing.T, s *Store, id int64, want ...Note) {
@@ -42,9 +86,8 @@ func TestDocument(t *testing.T) {
 		t.Errorf("document = %+v, %v, want %+v", got, err, want)
 	}
 
-	notes := []Note{{0, 0, "split it"}, {3, 4, "why?"}, {3, 3, "a part of the lines"}}
-	saveNotes(t, s, id, notes...)
-	wantNotes(t, s, id, notes...)
+	saveNotes(t, s, id, Note{3, 4, "why?"}, Note{0, 0, "split it"}, Note{3, 3, "a part of the lines"})
+	wantNotes(t, s, id, Note{0, 0, "split it"}, Note{3, 3, "a part of the lines"}, Note{3, 4, "why?"})
 	saveNotes(t, s, id, Note{1, 1, "only this"})
 	wantNotes(t, s, id, Note{1, 1, "only this"})
 	saveNotes(t, s, id)
@@ -57,7 +100,7 @@ func TestDocumentOfUnknownQuestion(t *testing.T) {
 		if _, err := s.Document(t.Context(), id); !errors.Is(err, ErrNotFound) {
 			t.Errorf("document of question %d: %v, want ErrNotFound", id, err)
 		}
-		if err := s.SaveNotes(t.Context(), id, []Note{{0, 0, "a"}}); !errors.Is(err, ErrNotFound) {
+		if _, err := s.SaveNotes(t.Context(), id, NotesSave{Page: "p", Number: 1, Notes: []Note{{0, 0, "a"}}}); !errors.Is(err, ErrNotFound) {
 			t.Errorf("notes of question %d: %v, want ErrNotFound", id, err)
 		}
 	}
@@ -107,7 +150,7 @@ func TestSaveNotesRefuses(t *testing.T) {
 		"two for the file":   {{0, 0, "a"}, {0, 0, "b"}},
 		"second one invalid": {{1, 1, "a"}, {9, 9, "b"}},
 	} {
-		if err := s.SaveNotes(t.Context(), id, notes); !errors.Is(err, ErrNote) {
+		if _, err := s.SaveNotes(t.Context(), id, NotesSave{Page: "p", Number: 1, Notes: notes}); !errors.Is(err, ErrNote) {
 			t.Errorf("%s: %v, want ErrNote", name, err)
 		}
 	}
@@ -126,11 +169,120 @@ func TestSaveNotesForClosedQuestion(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []int64{replaced, answered} {
-		if err := s.SaveNotes(t.Context(), id, []Note{{1, 1, "late"}}); !errors.Is(err, ErrQuestionClosed) {
-			t.Errorf("notes of question %d: %v, want ErrQuestionClosed", id, err)
+		p := openPage(t, s, id)
+		p.write(4, "late")
+		notes, err := s.SaveNotes(t.Context(), id, p.NotesSave)
+		if want := []Note{kept, {4, 4, "late"}}; !errors.Is(err, ErrQuestionClosed) || !slices.Equal(notes, want) {
+			t.Errorf("notes of question %d: %+v, %v, want %+v and ErrQuestionClosed", id, notes, err, want)
 		}
 		wantNotes(t, s, id, kept)
+		p.write(4, "") // nothing is missing any more
+		p.save()
 	}
+}
+
+// Two pages have the same document open. A note of one is never lost by a save of the other, and a deleted one does not
+// come back.
+func TestSaveNotesFromTwoPages(t *testing.T) {
+	first, third, fourth := func(text string) Note { return Note{1, 1, text} }, func(text string) Note { return Note{3, 3, text} }, func(text string) Note { return Note{4, 4, text} }
+	for name, tt := range map[string]struct {
+		do   func(a, b *openedPage) // both were opened with "one" on line 1
+		want []Note
+	}{
+		"added in both": {func(a, b *openedPage) { a.write(3, "a"); a.save(); b.write(4, "b"); b.save() }, []Note{first("one"), third("a"), fourth("b")}},
+		"changed in one, added in the other": {func(a, b *openedPage) { a.write(1, "new"); a.save(); b.write(4, "b"); b.save() },
+			[]Note{first("new"), fourth("b")}},
+		"deleted in one, added in the other": {func(a, b *openedPage) { a.write(1, ""); a.save(); b.write(4, "b"); b.save() }, []Note{fourth("b")}},
+		"added on the same line":             {func(a, b *openedPage) { a.write(3, "a"); a.save(); b.write(3, "b"); b.save() }, []Note{first("one"), third("a\n\nb")}},
+		"the same text":                      {func(a, b *openedPage) { a.write(3, "a"); a.save(); b.write(3, "a"); b.save() }, []Note{first("one"), third("a")}},
+		"changed in both":                    {func(a, b *openedPage) { a.write(1, "a"); a.save(); b.write(1, "b"); b.save() }, []Note{first("a\n\nb")}},
+		"deleted in both":                    {func(a, b *openedPage) { a.write(1, ""); a.save(); b.write(1, ""); b.save() }, nil},
+		"deleted, then changed":              {func(a, b *openedPage) { a.write(1, ""); a.save(); b.write(1, "b"); b.save() }, []Note{first("b")}},
+		"changed, then deleted":              {func(a, b *openedPage) { a.write(1, "a"); a.save(); b.write(1, ""); b.save() }, []Note{first("a")}},
+		"goes on with the merged note": {func(a, b *openedPage) {
+			a.write(3, "a")
+			a.save()
+			b.write(3, "b")
+			b.save()
+			b.write(3, "b2")
+			b.save()
+		}, []Note{first("one"), third("b2")}},
+		"typed on before the answer": {func(a, b *openedPage) {
+			a.write(3, "a")
+			a.save()
+			for _, text := range []string{"b", "bc", "bcd"} { // the page has not got the text of the other one yet
+				b.write(3, text)
+				b.send()
+			}
+			b.save()
+		}, []Note{first("one"), third("a\n\nbcd")}},
+		"cancelled before the answer": {func(a, b *openedPage) {
+			a.write(3, "a")
+			a.save()
+			b.write(3, "b")
+			b.send()
+			b.write(3, "")
+			b.save()
+		}, []Note{first("one"), third("a")}},
+		"lost answer, nothing else": {func(a, _ *openedPage) { a.write(3, "a"); a.send(); a.save() }, []Note{first("one"), third("a")}},
+		"lost answer, added in the other": {func(a, b *openedPage) { a.write(3, "a"); a.send(); b.write(4, "b"); b.save(); a.save() },
+			[]Note{first("one"), third("a"), fourth("b")}},
+		"lost answer, deleted since": {func(a, b *openedPage) {
+			a.write(3, "a")
+			a.send()
+			*b = *openPage(a.t, a.s, a.id)
+			b.write(3, "")
+			b.save()
+			a.save()
+		}, []Note{first("one")}},
+		"lost answer, deleted since, and a new note": {func(a, b *openedPage) {
+			a.write(3, "a")
+			a.send()
+			*b = *openPage(a.t, a.s, a.id)
+			b.write(3, "")
+			b.save()
+			a.write(4, "more")
+			a.save()
+		}, []Note{first("one"), fourth("more")}},
+		"lost answer, changed since": {func(a, b *openedPage) {
+			a.write(3, "a")
+			a.send()
+			*b = *openPage(a.t, a.s, a.id)
+			b.write(3, "b")
+			b.save()
+			a.save()
+		}, []Note{first("one"), third("b")}},
+		"never arrived, other notes since": {func(a, b *openedPage) { a.write(1, "a"); b.write(4, "b"); b.save(); a.save() }, []Note{first("a"), fourth("b")}},
+		"arrived in the wrong order": {func(a, _ *openedPage) {
+			a.write(3, "a")
+			older := *a
+			a.write(4, "b")
+			a.send()
+			older.send()
+		}, []Note{first("one"), third("a"), fourth("b")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStore(t)
+			id := review(t, s, activeRun(t, s, newTask(t, s)))
+			saveNotes(t, s, id, first("one"))
+			tt.do(openPage(t, s, id), openPage(t, s, id))
+			wantNotes(t, s, id, tt.want...)
+		})
+	}
+}
+
+// The answer to a save was lost, and then the user has answered the question: no note is missing.
+func TestSaveNotesAgainAfterAnswer(t *testing.T) {
+	s := newStore(t)
+	id := review(t, s, activeRun(t, s, newTask(t, s)))
+	p := openPage(t, s, id)
+	p.write(3, "a")
+	p.send()
+	if err := s.Answer(t.Context(), id, AuthorUser, "Stop"); err != nil {
+		t.Fatal(err)
+	}
+	p.save()
+	wantNotes(t, s, id, Note{3, 3, "a"})
 }
 
 func TestAutopilotAfterNote(t *testing.T) {

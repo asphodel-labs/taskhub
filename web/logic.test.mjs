@@ -611,9 +611,33 @@ test('notes on a document', () => {
 });
 
 test('notes that no answer has sent', () => {
-  assert.equal(logic.unsentNotes(0), '');
-  assert.equal(logic.unsentNotes(1), '1 note was not sent with an answer');
-  assert.equal(logic.unsentNotes(2), '2 notes were not sent with an answer');
+  const of = (unsent, answered = false, draft = null) => logic.unsentNotes({ unsent_notes: unsent, answered }, draft);
+  assert.equal(of(0), '');
+  assert.equal(of(1), '1 note was not sent with an answer');
+  assert.equal(of(2), '2 notes were not sent with an answer');
+  assert.equal(of(0, true), '');
+  // with notes that the hub did not save
+  const draft = { text: { notes: [{ from: 1, to: 1, text: 'no' }] } };
+  assert.equal(of(0, false, draft), '1 note was not sent with an answer');
+  assert.equal(of(0, true, draft), 'your last changes to the notes were not sent');
+  assert.equal(of(1, false, { text: { notes: [] } }), '');
+});
+
+test('notes of a page and of another one', () => {
+  const note = (line, words) => ({ from: line, to: line, text: words });
+  const review = { name: 'plan.md', ...logic.pageNotes([note(1, 'one')], null) };
+  assert.deepEqual([review.number, review.seen, review.was, review.notes], [0, 0, [note(1, 'one')], [note(1, 'one')]]);
+  assert.notEqual(review.page, logic.pageNotes([], null).page);
+  Object.assign(review, { number: 1, notes: [note(1, 'one'), note(3, 'mine')] });
+  const sent = { ...review };
+  // the page is loaded again, or opens the document again, before the hub has the notes
+  const again = logic.pageNotes([note(1, 'one'), note(4, 'other')], { text: sent });
+  assert.deepEqual(again, { page: sent.page, number: 1, seen: 0, was: [note(1, 'one')], notes: sent.notes });
+  // the hub has saved them
+  assert.equal(logic.takeNotes(review, sent, [note(1, 'one'), note(3, 'mine')]), false);
+  const all = [note(1, 'one'), note(3, 'mine'), note(4, 'other')];
+  assert.equal(logic.takeNotes(review, sent, all), true);
+  assert.deepEqual([review.page, review.number, review.seen, review.was, review.notes], [sent.page, 1, 1, all, all]);
 });
 
 test('keys while a document is open', () => {
@@ -642,19 +666,18 @@ test('keys while a document is open', () => {
 
 test('what the user can do with a document', () => {
   const notes = [{ from: 1, to: 1, text: 'no' }];
-  const of = (change) => logic.documentState({ open: false, notes, unsaved: false, answered: false, ...change });
-  assert.deepEqual(of({ open: true }), { edit: true, put: false, line: '' });
-  assert.equal(of({ notes: [] }).put, false);
-  assert.equal(of({ answered: true }).put, false);
-  assert.equal(of({}).put, true);
-  assert.match(of({}).line, /did not get these notes/);
+  const of = (change) => logic.documentState({ open: false, notes, unsaved: false, unsent: 0, answered: false, ...change });
+  assert.deepEqual(of({ open: true, unsaved: true }), { edit: true, put: false, line: '' });
+  assert.equal(of({}).put, false);
+  assert.match(of({}).line, /can only be read/);
+  assert.equal(of({ answered: true }).put, false); // the agent got them, also if another page sent them
+  assert.equal(of({ unsent: 1 }).put, true);
+  assert.equal(of({ unsent: 1, notes: [] }).put, true); // another page has written it
+  assert.match(of({ unsent: 1 }).line, /did not get these notes/);
+  assert.equal(of({ unsaved: true, notes: [], unsent: 1 }).put, false);
+  assert.match(of({ unsaved: true }).line, /did not get these notes/);
   assert.equal(of({ unsaved: true, answered: true }).put, true);
   assert.match(of({ unsaved: true, answered: true }).line, /last changes/);
-  const written = 'Notes on plan.md:\n\n## line 1\n> a\nno';
-  assert.equal(logic.gotNotes([text({ question: 5 })], 5, written), true);
-  assert.equal(logic.gotNotes([text({ text: `yes\n\n${written}` })], 5, written), true); // an approval from Chat
-  assert.equal(logic.gotNotes([text(), text({ question: 5, author: 'autopilot' })], 5, written), false);
-  assert.equal(logic.gotNotes([text()], 5, ''), false);
 });
 
 test('an answer waits until the hub has the notes', async () => {
@@ -690,7 +713,7 @@ test('notes that were not saved stay, also without room in the browser', async (
     drafts.keep(5, { name: 'plan.md', notes: [{ from: 1, to: 1, text: 'no' }] });
     await assert.rejects(logic.saveNotes(drafts, 5, () => 'it is over'), { unsaved: true });
     const { notes } = drafts.get(5).text;
-    assert.equal(logic.documentState({ open: false, notes, unsaved: true, answered: false }).put, true);
+    assert.equal(logic.documentState({ open: false, notes, unsaved: true, unsent: 0, answered: false }).put, true);
     drafts.forget(5);
     assert.equal(drafts.get(5), null);
   }

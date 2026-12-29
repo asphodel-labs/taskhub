@@ -276,7 +276,7 @@ type problem struct {
 	code      int
 	text      string
 	question  *questionJSON // asked now, instead of the one that was answered
-	notesText string        // the notes that came too late, as the agent would get them
+	notesText string        // all notes, with those that came too late, as the agent would get them
 }
 
 func (p problem) Error() string { return p.text }

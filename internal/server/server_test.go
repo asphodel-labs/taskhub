@@ -523,6 +523,11 @@ func (h *hub) document(id int64) (d documentJSON) {
 	return d
 }
 
+// notesBody is the save of a page that opened the document when it had no notes. notes is a JSON list.
+func notesBody(notes string) string {
+	return `{"page":"p","number":1,"seen":0,"was":[],"notes":` + notes + `}`
+}
+
 func TestDocument(t *testing.T) {
 	h := newHub(t, "work")
 	c := h.active(h.newTask())
@@ -542,7 +547,10 @@ func TestDocument(t *testing.T) {
 
 	notes := fmt.Sprintf("/api/documents/%d/notes", id)
 	h.wakes = 0
-	h.post(204, notes, `{"notes":[{"from":2,"to":2,"text":"why?"},{"from":0,"to":0,"text":"short"}]}`)
+	saved := h.post(200, notes, "%s", notesBody(`[{"from":2,"to":2,"text":"why?"},{"from":0,"to":0,"text":"short"}]`)).body
+	if want := `{"notes":[{"from":0,"to":0,"text":"short"},{"from":2,"to":2,"text":"why?"}]}`; strings.TrimSpace(saved) != want {
+		t.Errorf("answer = %s, want %s", saved, want)
+	}
 	if h.wakes == 0 {
 		t.Error("the engine was not woken")
 	}
@@ -551,11 +559,15 @@ func TestDocument(t *testing.T) {
 		t.Errorf("document = %+v, want two notes and the text %q", got, text)
 	}
 	before := h.revision()
-	h.post(400, notes, `{"notes":[{"from":3,"to":3,"text":"a"}]}`)
-	h.post(400, notes, `{"notes":[{"from":1,"to":1,"text":" "}]}`)
-	h.post(400, notes, `{}`)
-	h.post(404, fmt.Sprintf("/api/documents/%d/notes", plain), `{"notes":[]}`)
-	h.post(404, "/api/documents/99/notes", `{"notes":[]}`)
+	h.post(400, notes, "%s", notesBody(`[{"from":3,"to":3,"text":"a"}]`))
+	h.post(400, notes, "%s", notesBody(`[{"from":1,"to":1,"text":" "}]`))
+	h.post(400, notes, "%s", notesBody(`null`))
+	for _, body := range []string{`{}`, `{"notes":[]}`, `{"page":"p","number":1,"notes":[]}`, `{"page":"","number":1,"was":[],"notes":[]}`,
+		`{"page":"p","number":0,"was":[],"notes":[]}`, `{"page":"` + strings.Repeat("p", maxKey+1) + `","number":1,"was":[],"notes":[]}`} {
+		h.post(400, notes, "%s", body)
+	}
+	h.post(404, fmt.Sprintf("/api/documents/%d/notes", plain), "%s", notesBody(`[]`))
+	h.post(404, "/api/documents/99/notes", "%s", notesBody(`[]`))
 	if h.revision() != before {
 		t.Error("refused notes have changed the database")
 	}
@@ -566,7 +578,7 @@ func TestNotesInState(t *testing.T) {
 	c := h.active(h.newTask())
 	h.need(c)
 	id := h.review(c)
-	h.post(204, fmt.Sprintf("/api/documents/%d/notes", id), `{"notes":[{"from":1,"to":1,"text":"why?"}]}`)
+	h.post(200, fmt.Sprintf("/api/documents/%d/notes", id), "%s", notesBody(`[{"from":1,"to":1,"text":"why?"}]`))
 	for _, q := range []questionJSON{h.state().Tasks[0].Questions[0], h.task(1).Task.Questions[0]} {
 		if q.Document != "plan.md" || q.Notes != 1 {
 			t.Errorf("question = %+v, want plan.md with one note", q)
@@ -594,7 +606,7 @@ func TestAnswerWithNotes(t *testing.T) {
 	id := h.review(h.active(h.newTask()))
 	answer, notes := fmt.Sprintf("/api/questions/%d/answer", id), fmt.Sprintf("/api/documents/%d/notes", id)
 	h.post(400, answer, `{"text":""}`)
-	h.post(204, notes, `{"notes":[{"from":1,"to":1,"text":"why?"}]}`)
+	h.post(200, notes, "%s", notesBody(`[{"from":1,"to":1,"text":"why?"}]`))
 	h.post(204, answer, `{"text":""}`)
 	const text = "Notes on plan.md:\n\n## line 1\n> # Secret\nwhy?"
 	m := h.task(1).Messages
@@ -609,14 +621,15 @@ func TestAnswerWithNotes(t *testing.T) {
 		Error     string
 		NotesText string `json:"notes_text"`
 	}
-	h.must(json.Unmarshal([]byte(h.post(409, notes, `{"notes":[{"from":0,"to":0,"text":"late"}]}`).body), &late))
-	if late.Error == "" || late.NotesText != "Notes on plan.md:\n\n## whole file\nlate" {
-		t.Errorf("answer = %+v, want the text of the late note", late)
+	h.must(json.Unmarshal([]byte(h.post(409, notes, "%s", strings.Replace(notesBody(`[{"from":0,"to":0,"text":"late"}]`), `"p"`, `"other"`, 1)).body), &late))
+	if late.Error == "" || late.NotesText != "Notes on plan.md:\n\n## whole file\nlate\n\n## line 1\n> # Secret\nwhy?" {
+		t.Errorf("answer = %+v, want the text of all notes with the late one", late)
 	}
+	h.post(200, notes, "%s", notesBody(`[{"from":1,"to":1,"text":"why?"}]`)) // has arrived before
 	if got := h.document(id); got.Open || got.NotesText != text {
 		t.Errorf("document = %+v, want it closed with the notes that were sent", got)
 	}
-	h.post(400, notes, `{"notes":[{"from":9,"to":9,"text":"a"}]}`)
+	h.post(400, notes, "%s", notesBody(`[{"from":9,"to":9,"text":"a"}]`))
 }
 
 func TestHoldAndAutopilot(t *testing.T) {

@@ -418,26 +418,41 @@ export const notesText = ({ name, notes }) => [`Notes on ${name}:`, ...notes.map
 /** Returns the number of notes on a question's document. draft has those that the hub may not have yet, or is null. */
 export const noteCount = (question, draft) => draft?.text.notes.length ?? question.notes;
 
-/** Says at the entry of a closed question that its saved notes did not go to the agent with an answer, or returns ''. The
- * user can still have sent them as a text of his own. */
-export const unsentNotes = (count) => (count === 0 ? '' : `${several(count, 'note')} ${count === 1 ? 'was' : 'were'} not sent with an answer`);
+/** Returns what a page needs to save the notes on a document that it opens, see NotesSave in the hub: the notes of the hub,
+ * or the draft that the hub may not have yet. */
+export const pageNotes = (notes, draft) => {
+  const { page, number, seen, was, notes: mine } = draft?.text ?? { page: crypto.randomUUID(), number: 0, seen: 0, was: notes, notes };
+  return { page, number, seen, was, notes: mine };
+};
+
+/** Takes over all notes that the hub has after it has saved those of the page. sent is what the page has saved. Returns
+ * whether another page has changed some. */
+export function takeNotes(review, sent, notes) {
+  Object.assign(review, { was: notes, seen: sent.number, notes });
+  return JSON.stringify(notes) !== JSON.stringify(sent.notes);
+}
+
+/** Says at the entry of a closed question that notes on its document did not go to the agent with an answer, or returns
+ * ''. The user can still have sent them as a text of his own. draft has notes that the hub did not save, or is null. */
+export function unsentNotes({ unsent_notes: unsent, answered }, draft) {
+  const count = draft?.text.notes.length ?? unsent;
+  if (count === 0) {
+    return '';
+  }
+  return answered ? 'your last changes to the notes were not sent' : `${several(count, 'note')} ${count === 1 ? 'was' : 'were'} not sent with an answer`;
+}
 
 /** Says what the user can do with an open document: edit is true while notes can be written, put offers to move the notes
- * into the text box, line says why. unsaved means that the hub does not have the last notes, answered that the agent
- * got those that the hub has. */
-export function documentState({ open, notes, unsaved, answered }) {
+ * into the text box, line says why. unsaved means that the hub does not have the last notes, unsent is the number of
+ * those that it has and no answer has sent, answered that the user answered the question with those that it had. */
+export function documentState({ open, notes, unsaved, unsent, answered }) {
   if (open) {
     return { edit: true, put: false, line: '' };
   }
-  const put = notes.length > 0 && (unsaved || !answered);
+  const put = unsaved ? notes.length > 0 : unsent > 0;
   const missing = answered ? 'your last changes to the notes' : 'these notes';
   return { edit: false, put, line: put ? `This question is over. The agent did not get ${missing}.` : 'This question is over, so the document can only be read.' };
 }
-
-/** Says whether the agent got the saved notes on a document. text is how the hub wrote them. A message of an approval
- * from Chat does not name the question that it answered. */
-export const gotNotes = (messages, question, text) => messages.some((entry) => entry.author === 'user' && entry.recipient === 'task' &&
-  (entry.question === question || text !== '' && entry.text.includes(text)));
 
 const pageOfBlocks = 10;
 
@@ -724,7 +739,7 @@ export function leftover(boxes, pending) {
 // --- drafts ---
 
 /** Keeps what the user has typed and not sent: {task, text, question}, where question is the one that aim returns. For
- * the notes on a document, task is the number of the question and text is {name, notes}.
+ * the notes on a document, task is the number of the question and text is {name, page, number, seen, was, notes}.
  * storage has a draft until the hub has saved it, so neither a hub that does not answer nor a reload loses it. save
  * gives one to the hub, see saver. Task 0 is the router. */
 export function drafts(storage, name, save, wait) {

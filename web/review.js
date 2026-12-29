@@ -30,8 +30,8 @@ function place(block, note) {
 const remove = (note) => (note.closest('td')?.parentNode ?? note).remove();
 
 /** Makes the reader of documents. on has what app.js does: change(review) after its notes have changed, touch(question)
- * for each click and key, and back. A review is {question, name, html, notes, at, sending, problem}; the reader changes
- * its notes and at, the number of the block where the user is. */
+ * for each click and key, and back. A review is {question, name, html, notes, at, sending, problem, merged} with the rest
+ * of logic.pageNotes; the reader changes its notes and at, the number of the block where the user is. */
 export function reader(on) {
   const pane = document.getElementById('review');
   const head = document.getElementById('review-head');
@@ -158,6 +158,20 @@ export function reader(on) {
         body.classList.toggle('edit', edit);
         drawNotes();
       }
+    },
+    /** Draws the notes again if app.js has changed them, also the text in the field. */
+    update() {
+      if (field) {
+        const area = field.node.querySelector('textarea');
+        const text = logic.noteAt(review.notes, linesOf(field.block))?.text ?? '';
+        if (text.trim() !== area.value.trim()) {
+          const toEnd = area.value.length - area.selectionEnd; // what another page has written is before the user's text
+          area.value = text;
+          area.selectionStart = area.selectionEnd = Math.max(0, text.length - toEnd);
+          field.before = text;
+        }
+      }
+      drawNotes();
     },
     finish,
     hide() {

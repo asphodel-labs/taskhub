@@ -118,26 +118,37 @@ func (s *Server) document(r *http.Request) (any, error) {
 	return out, err
 }
 
+// saveNotes takes all notes of a page, see store.NotesSave, and answers with those that the hub has now.
 func (s *Server) saveNotes(r *http.Request) (any, error) {
 	var in struct {
-		Notes []store.Note `json:"notes"` // all of them
+		Page   string       `json:"page"`
+		Number int64        `json:"number"`
+		Seen   int64        `json:"seen"`
+		Was    []store.Note `json:"was"`
+		Notes  []store.Note `json:"notes"`
 	}
 	id, err := decodeFor(r, &in)
 	if err != nil {
 		return nil, err
 	}
-	if in.Notes == nil {
-		return nil, status(http.StatusBadRequest, `"notes" is missing`)
+	if in.Page == "" || len(in.Page) > maxKey || in.Number < 1 || in.Was == nil || in.Notes == nil {
+		return nil, status(http.StatusBadRequest, "the notes are incomplete")
 	}
-	err = s.Store.SaveNotes(r.Context(), id, in.Notes)
+	notes, err := s.Store.SaveNotes(r.Context(), id, store.NotesSave(in))
+	if err == nil {
+		s.Wake()
+		return struct {
+			Notes []store.Note `json:"notes"`
+		}{append([]store.Note{}, notes...)}, nil
+	}
 	if !errors.Is(err, store.ErrQuestionClosed) {
-		return nil, s.wakeAfter(err)
+		return nil, err
 	}
 	d, readErr := s.Store.Document(r.Context(), id)
 	if readErr != nil {
 		return nil, readErr
 	}
-	d.Notes = in.Notes
+	d.Notes = notes
 	text, textErr := d.NotesText()
 	if textErr != nil {
 		return nil, textErr

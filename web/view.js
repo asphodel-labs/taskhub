@@ -152,18 +152,18 @@ export function taskHead({ task, messages, time, autopilot }) {
 }
 
 /** Makes the conversation of a task, with a card for everything that waits for the user at its end. state(question) is
- * what the user has done in its card: {at, picked, sending}. */
-export function conversation({ task, messages, time, autopilot, state }) {
+ * what the user has done in its card: {at, picked, sending}, notes(entry) says what became of the notes on its document. */
+export function conversation({ task, messages, time, autopilot, state, notes }) {
   const asked = new Map(messages.filter(logic.isAsked).map((entry) => [entry.question, entry]));
   const held = logic.heldUp(messages, task.state === 'lost');
-  const lines = logic.foldNotes(logic.conversation(messages, task)).map((entry) => ({ at: entry.at, line: entry.notes ? notesLine(entry) : entryLine(entry, task, held.get(entry.id)) }));
+  const lines = logic.foldNotes(logic.conversation(messages, task)).map((entry) => ({ at: entry.at, line: entry.notes ? notesLine(entry) : entryLine(entry, task, held.get(entry.id), notes) }));
   const words = logic.openQuestion(task); // last, because the box below answers it
   const card = (question) => questionCard(question, asked.get(question.id), time, autopilot || task.autopilot, state(question));
   const cards = [...task.questions.filter((question) => question !== words).map(card), ...task.offers.map(offerCard), words ? card(words) : null];
   return [h('ol', { class: 'chat', 'data-key': `task${task.id}` }, ...withDays(lines, time)), h('div', { class: task.questions.length > 1 ? 'cards several' : 'cards', 'data-key': `cards${task.id}` }, ...cards)];
 }
 
-function entryLine(entry, task, held) {
+function entryLine(entry, task, held, notes) {
   const { text, html, kind, author, recipient } = entry;
   const own = author === 'user' && kind !== 'stage';
   const notSent = entry.state === 'unsent' && !entry.discarded;
@@ -186,7 +186,7 @@ function entryLine(entry, task, held) {
     }
     case 'question':
       parts.push(tag(recipient === 'user' ? 'Asked' : 'The router asks the agent', recipient === 'user' ? 'asks' : ''), requestBody(text, html),
-        entry.document ? documentLine(entry.question, entry.document, logic.unsentNotes(entry.unsent_notes)) : null);
+        entry.document ? documentLine(entry.question, entry.document, notes(entry)) : null);
       break;
     case 'answer':
       parts.push(author === 'autopilot' ? h('span', { class: 'label auto' }, icon('autopilot'), notSent ? logic.autopilotLabel(true) : 'Autopilot answered, not you') : null, body(text, html));
@@ -286,8 +286,10 @@ const offerCard = ({ id, text }) => h('section', { class: 'card', 'data-key': `o
 
 // --- the document of a question ---
 
+const mergedNotes = 'Another page has changed the notes too. This page shows all of them now. A note that both have changed has both texts.';
+
 /** Makes the head of an open document. */
-export const documentHead = ({ question, name, notes, sending, problem }, { text, html, edit, put, line }) => [
+export const documentHead = ({ question, name, notes, sending, problem, merged }, { text, html, edit, put, line }) => [
   h('div', { class: 'line head' }, h('h2', { id: 'review-title', tabindex: '-1' }, name),
     h('span', { class: 'chip' }, logic.several(notes.length, 'note')),
     edit || sending ? button(sending ? 'Sending…' : 'Send notes', 'send-notes', { question }, { class: 'reply', disabled: sending || notes.length === 0 }) : null,
@@ -295,7 +297,7 @@ export const documentHead = ({ question, name, notes, sending, problem }, { text
     button('Back to the task', 'close-document', {}, { title: 'Back to the task (Esc)' })),
   h('div', { class: 'asked', 'data-key': 'asked' }, requestBody(text, html)),
   h('p', { class: 'help', 'data-key': 'help' }, line || 'Click a paragraph or a line to write a note. ↑↓ move · ↵ writes a note · Esc goes back'),
-  h('p', { class: 'problem', role: 'status', 'data-key': 'problem' }, problem),
+  h('p', { class: 'problem', role: 'status', 'data-key': 'problem' }, problem || (merged ? mergedNotes : '')),
 ];
 
 const noteButton = (label, action, attributes = {}) => h('button', { type: 'button', 'data-note': action, ...attributes }, label);

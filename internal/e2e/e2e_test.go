@@ -523,9 +523,10 @@ func (d *desk) document(hub string, question int64) (doc document) {
 	return doc
 }
 
+// saveNotes saves the first notes of a page that opened the document when it had none.
 func (d *desk) saveNotes(hub string, question int64, notes ...store.Note) {
 	d.Helper()
-	d.post(hub, fmt.Sprintf("/api/documents/%d/notes", question), object{"notes": notes})
+	d.post(hub, fmt.Sprintf("/api/documents/%d/notes", question), object{"page": fmt.Sprint(rand.Int64()), "number": 1, "was": []store.Note{}, "notes": notes})
 }
 
 // plan is a document with a paragraph in the lines 3 and 4.
@@ -535,7 +536,7 @@ const plan = "# Plan\n\nFirst the table,\nthen the page.\n"
 const notesOnPlan = "Notes on docs/plan.md:\n\n## whole file\nSplit it.\n\n## lines 3-4\n> First the table,\nWhy first?"
 
 // startReview starts task 1, whose agent asks for a review of a plan, deletes the file and waits. The user has written
-// two notes. question is the number of the review.
+// two notes, in two pages that have the document open. question is the number of the review.
 func (d *desk) startReview(hub string) (agent *claude, question int64) {
 	d.Helper()
 	agent, u := d.startTask(hub, "Make a plan")
@@ -549,7 +550,8 @@ func (d *desk) startReview(hub string) (agent *claude, question int64) {
 		d.Fatalf("task = %+v, want a review of the plan", got)
 	}
 	question = got.Questions[0].ID
-	d.saveNotes(hub, question, store.Note{From: 3, To: 4, Text: "Why first?"}, store.Note{Text: "Split it."})
+	d.saveNotes(hub, question, store.Note{From: 3, To: 4, Text: "Why first?"})
+	d.saveNotes(hub, question, store.Note{Text: "Split it."})
 	return agent, question
 }
 
@@ -811,7 +813,7 @@ func TestSeparation(t *testing.T) {
 	}
 	for i, hub := range hubs {
 		other := hubs[1-i]
-		const notes = `{"notes":[{"from":0,"to":0,"text":"foreign"}]}`
+		const notes = `{"page":"p","number":1,"was":[],"notes":[{"from":0,"to":0,"text":"foreign"}]}`
 		for _, try := range []struct {
 			page string // whose page sends the request to hub
 			id   int64

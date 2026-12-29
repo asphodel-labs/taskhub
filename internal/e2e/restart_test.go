@@ -324,7 +324,7 @@ func TestAgentKilledWithNotes(t *testing.T) {
 	if doc.Open || doc.NotesText != notesOnPlan || !strings.Contains(doc.HTML, "First the table") {
 		t.Errorf("document = %+v, want it closed, with its text and the notes", doc)
 	}
-	code, answer, _ := d.request("work", "POST", fmt.Sprintf("/api/documents/%d/notes", question), `{"notes":[{"from":1,"to":1,"text":"late"}]}`)
+	code, answer, _ := d.request("work", "POST", fmt.Sprintf("/api/documents/%d/notes", question), `{"page":"p","number":1,"was":[],"notes":[{"from":1,"to":1,"text":"late"}]}`)
 	if code != 409 || !strings.Contains(answer, "late") {
 		t.Errorf("late notes = %d %s, want 409 with their text", code, answer)
 	}

@@ -152,6 +152,7 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 - The document covers the page. Click a paragraph or a line to write a note, or "Whole file" at the top for a note on all of it. With the keyboard: ↑ and ↓ move, Enter writes a note, Cmd+Enter saves it, and Esc goes back to the task. While you write a note, Esc cancels what you typed.
 - Send notes sends only the notes. To add an answer, go back to the task: the notes go with every answer that you give there, with one that you pick, your own text, or an approval from Chat. The agent gets them in one message, with the line numbers.
 - The notes stay when you go back to the task or load the page again. After the first note autopilot does not answer this question any more, also if you delete the note.
+- The document can be open in two pages: the hub keeps the notes of both. If both change the same note, it gets both texts, and the page says so. If the hub cannot save your notes, the page says so too: they are then only in that page.
 - A question can end without your answer, for example because the agent asks a new one or its session ends. The conversation then says how many notes "were not sent with an answer". Open the document there and click "Put the notes into the text box" to send them as a text.
 - The hub shows a copy from the moment of the question. The file must be text in UTF-8 of at most 512 KB.
 - The agents are told to use this instead of webrev or revdiff. If one opens such a page itself, you see it only in its session: click Open session.

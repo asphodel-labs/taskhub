@@ -522,6 +522,22 @@ Run on 2026-12-29 with Claude Code 2.1.358 and agterm 0.49.1, in one hub with a 
 
 On 2026-12-29 a copy of a real database of version 1 was opened with the new program. It became version 3. Its 3 tasks, 89 messages, 7 questions and 19 deliveries were there before and after, all 3 conversations could be read, and `integrity_check` was `ok`.
 
+- **Not checked:** version 4, which adds the table `note_saves`, with a copy of a real database. `TestUpgrade` covers the steps from versions 1, 2 and 3.
+
+### Notes from two pages: pass
+
+On 2026-12-29 the page of `serve --demo` was used by a script with two headless Chromium pages at once, not in agterm. Requests were stopped, or their answers dropped, by the script.
+
+| Check | Observed |
+|---|---|
+| A note written in each page | The hub had both |
+| A note deleted in one page while the other one goes on typing | It did not come back |
+| A note on the same line in both pages, one with the field open | The hub and the field had both texts, and Esc kept the text of the other page |
+| Answer to a save lost, the note deleted in the other page, then the save sent again | The note stayed deleted |
+| No save arrives, the document is closed | A line below the text box named the document. After a reload the hub had the note, and those that the other page had written since |
+| Answer from one page while the other one shows the document | That page said that the document can only be read, and did not offer the notes |
+| The question closes while a save fails | The conversation counted the note, and the text box got all notes |
+
 ### Faults found and fixed
 
 - `session restart` closes the page over its pane (agterm reference, and observed). So the first `up` ended without a page, and each new start of the router removed it. The engine now opens the page after each start; checked with `/exit` in the router's pane.

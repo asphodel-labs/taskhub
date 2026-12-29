@@ -209,7 +209,7 @@ func newHub(t *testing.T, program string) *hub {
 		must(t, os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(text), 0o600))
 	}
 	configPath := filepath.Join(home, ".config", "taskhub", "config.toml")
-	text := fmt.Sprintf("[hubs.eval]\ntitle = 'Eval'\nroot = '%s'\nwindow = 'eval'\nport = 7801\n", root)
+	text := fmt.Sprintf("[hubs.eval]\ntitle = 'Eval'\nroot = '%s'\nwindow = 'eval'\nport = 7801\ngithub_user = 'me'\n", root)
 	for name, description := range map[string]string{"shop-api": "Orders and payments", "shop-web": "Pages of the web shop", "infra": "Terraform and deploys"} {
 		text += fmt.Sprintf("[[hubs.eval.projects]]\npath = '%s'\ndescription = '%s'\n", name, description)
 	}

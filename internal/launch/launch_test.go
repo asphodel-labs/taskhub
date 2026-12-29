@@ -44,7 +44,7 @@ func newFixture(t *testing.T, texts ...store.Message) *fixture {
 		t.Fatal(err)
 	}
 	file := filepath.Join(t.TempDir(), "config.toml")
-	text := fmt.Sprintf("[hubs.work]\ntitle = 'Work'\nroot = '%s'\nwindow = 'work'\nport = 7801\n"+
+	text := fmt.Sprintf("[hubs.work]\ntitle = 'Work'\nroot = '%s'\nwindow = 'work'\nport = 7801\ngithub_user = 'me'\n"+
 		"[hubs.work.agent]\ncommand = ['%s', '--model', 'opus']\n[hubs.work.env]\nGH_CONFIG_DIR = '/gh-work'\n", root, f.program)
 	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
@@ -62,6 +62,7 @@ func newFixture(t *testing.T, texts ...store.Message) *fixture {
 	f.Launcher = Launcher{
 		Hub: cfg.Hubs["work"], Store: db, DataDir: dir, Binary: "/opt/bin dir/taskhub", PaneID: pane,
 		Environ: []string{"PATH=/bin", "TASKHUB_RUN=old", "GH_CONFIG_DIR=/gh"},
+		Runner:  gh("secret\n"),
 		Exec:    func(p Process) error { f.started = append(f.started, p); return errExec },
 	}
 	if err := db.Bind(ctx, root, "w1"); err != nil {
@@ -136,7 +137,7 @@ func TestTaskStartsClaude(t *testing.T) {
 			"--settings", filepath.Join(f.DataDir, "agent-settings.json"),
 			"--append-system-prompt-file", filepath.Join(f.DataDir, "agent.md"),
 			"--disallowedTools=AskUserQuestion", "--name", "Fix it", "--", "/skill --fast it's \"new\""},
-		Env: []string{"PATH=/bin", "GH_CONFIG_DIR=/gh-work", "TASKHUB_HUB=work", "TASKHUB_RUN=" + f.run},
+		Env: []string{"PATH=/bin", "GH_CONFIG_DIR=/gh-work", "GH_TOKEN=secret", "TASKHUB_HUB=work", "TASKHUB_RUN=" + f.run},
 		Dir: f.project,
 	}
 	if len(f.started) != 1 || !reflect.DeepEqual(f.started[0], want) {

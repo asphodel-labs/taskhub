@@ -50,7 +50,7 @@ func newHub(t *testing.T, name string) *hub {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	h.must(err)
 	file := filepath.Join(t.TempDir(), "config.toml")
-	h.must(os.WriteFile(file, fmt.Appendf(nil, "[hubs.%s]\ntitle = 'My <hub>'\nroot = '%s'\nwindow = 'w'\nport = 7801\n", name, root), 0o600))
+	h.must(os.WriteFile(file, fmt.Appendf(nil, "[hubs.%s]\ntitle = 'My <hub>'\nroot = '%s'\nwindow = 'w'\nport = 7801\ngithub_user = 'me'\n", name, root), 0o600))
 	cfg, err := config.Load(file)
 	h.must(err)
 	dir := t.TempDir()

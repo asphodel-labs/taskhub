@@ -230,7 +230,7 @@ func newDesk(t *testing.T) *desk {
 	}
 	for _, hub := range []string{"work", "personal"} {
 		d.port[hub] = d.freePort()
-		d.config += fmt.Sprintf("[hubs.%[1]s]\ntitle = 'Hub %[1]s'\nroot = '~/%[1]s'\nwindow = '%[1]s'\nport = %[2]d\n", hub, d.port[hub])
+		d.config += fmt.Sprintf("[hubs.%[1]s]\ntitle = 'Hub %[1]s'\nroot = '~/%[1]s'\nwindow = '%[1]s'\nport = %[2]d\ngithub_user = 'me'\n", hub, d.port[hub])
 	}
 	d.write(d.config)
 	t.Cleanup(func() {

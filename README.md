@@ -62,12 +62,14 @@ title = "Work"
 root = "~/sources/work"
 window = "work"
 port = 7801
+github_user = "octocat-work"
 
 [hubs.personal]
 title = "Personal"
 root = "~/sources/personal"
 window = "personal"
 port = 7802
+github_user = "octocat"
 ```
 
 `work` and `personal` are the names for `--hub`. A name may have only `a-z`, `0-9` and `-`.
@@ -83,7 +85,7 @@ port = 7802
 | `router.command` | Command of the router. Only `--model` and `--effort` may follow the program | `["claude", "--model", "opus", "--effort", "low"]` |
 | `agent.command` | Command of the agent of a task, with any options | `["claude"]` |
 | `agent.second` | Command of a second agent in the right pane | none |
-| `github_user` | GitHub account for the hub, its agents and the second agent. `gh` must be logged in to it: `gh auth status` shows the accounts | the active account of `gh` |
+| `github_user` | GitHub account for the hub, its agents and the second agent. `gh` must be logged in to it: `gh auth status` shows the accounts, `gh auth login` adds one. The hub never uses the active account of `gh` instead. Two hubs may name the same account | required |
 | `env` | Extra environment of the router and the agents. Not `HOME`, `TASKHUB_*` or `AGTERM_*` | none |
 | `projects` | `workspace` (in agterm, default `projects`) and `description` (for the router) of a project | none |
 
@@ -213,7 +215,7 @@ Separate for each hub:
 
 - the server, agterm window, projects folder, database, page and router
 - the environment of its agents, if you set `env`, for example another `GH_CONFIG_DIR`
-- the GitHub account, if you set `github_user`. The hub gives its agents the token of that account as `GH_TOKEN`. It is for `gh`, and for `git` over HTTPS if `gh` is its credential helper. `git` over SSH uses your SSH keys as before
+- the GitHub account, by `github_user`, unless you name the same one twice. The hub gives its agents the token of that account as `GH_TOKEN`. It is for `gh`, and for `git` over HTTPS if `gh` is its credential helper. `git` over SSH uses your SSH keys as before
 - what an agent hears from taskhub: only about tasks of its own hub
 
 taskhub checks this:
@@ -227,7 +229,7 @@ taskhub checks this:
 
 - They can read each file that you can read, the projects and the database of the other hub included.
 - They can send requests to the page of the other hub.
-- All hubs use the same Claude login, GitHub login and other accounts, unless you separate them with `env` or `github_user`.
+- All hubs use the same Claude login and other accounts, unless you separate them with `env`. An agent can still ask `gh` for the token of another account that is logged in.
 
 If an agent must not be able to reach some data, use another macOS user or another machine.
 
@@ -239,6 +241,8 @@ If an agent must not be able to reach some data, use another macOS user or anoth
 2. `taskhub --hub work down`
 3. In agterm, close the sessions of the router and of all agents of the hub that are left, second agents too.
 4. Change the config, then `taskhub --hub work up`.
+
+**A config without `github_user`,** from an earlier version, is refused: add it for each hub before you start the new version.
 
 **Port:** close the page in the hub's window with Cmd-W, change the config, then `down` and `up`.
 

@@ -279,9 +279,7 @@ func secondLine(command []string, env map[string]string, githubUser string) stri
 	for _, name := range slices.Sorted(maps.Keys(env)) {
 		words = append(words, quote(name+"="+env[name]))
 	}
-	if githubUser != "" {
-		words = append(words, github.TokenEnv+`="$(`+strings.Join(words, " ")+" gh auth token --hostname github.com --user "+quote(githubUser)+`)"`)
-	}
+	words = append(words, github.TokenEnv+`="$(`+strings.Join(words, " ")+" gh auth token --hostname github.com --user "+quote(githubUser)+`)"`)
 	words = append([]string{"exec"}, words...)
 	for _, word := range command {
 		words = append(words, quote(word))

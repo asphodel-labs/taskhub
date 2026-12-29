@@ -127,12 +127,12 @@ func TestNameIsTaken(t *testing.T) {
 		{ID: "same", Name: name, Cwd: w.project, Parent: "api", Surfaces: []pane{{ID: "same", Kind: "left"}}},
 	}
 	w.pass()
-	w.wantCalls("session new", "session split", "s5-right: exec env 'codex'", "p5: "+w.launchLine(id))
+	w.wantCalls("session new", "session split", `s5-right: exec env GH_TOKEN="$(env gh auth token --hostname github.com --user 'me')" 'codex'`, "p5: "+w.launchLine(id))
 }
 
 func TestSecondPane(t *testing.T) {
 	const agent = "[hubs.work.agent]\nsecond = ['codex', \"it's\", 'a\\b']\n[hubs.work.env]\nGH_CONFIG_DIR = '/gh work'"
-	const second = `s2-right: exec env 'GH_CONFIG_DIR=/gh work' 'codex' 'it'"'"'s' 'a'"\\"'b'`
+	const second = `s2-right: exec env 'GH_CONFIG_DIR=/gh work' GH_TOKEN="$(env 'GH_CONFIG_DIR=/gh work' gh auth token --hostname github.com --user 'me')" 'codex' 'it'"'"'s' 'a'"\\"'b'`
 	w := newWorld(t, agent)
 	id := w.newTask("Fix it")
 	w.pass()

@@ -60,7 +60,7 @@ type Hub struct {
 	// Env is the extra environment of the hub's sessions.
 	Env map[string]string
 
-	// GitHubUser is the account of gh for the hub and its agents; empty means the one that gh uses by itself.
+	// GitHubUser is the account of gh for the hub and its agents. The active account of gh is never used instead.
 	GitHubUser string
 
 	// rootInfo identifies the directory that was at Root when the config was loaded.
@@ -273,7 +273,9 @@ func newHub(name string, fh fileHub, home string) (Hub, error) {
 		return Hub{}, errors.New("window is empty")
 	case fh.Port < 1 || fh.Port > 65535:
 		return Hub{}, fmt.Errorf("port %d must be from 1 to 65535", fh.Port)
-	case fh.GitHub != "" && !githubUser.MatchString(fh.GitHub):
+	case fh.GitHub == "":
+		return Hub{}, errors.New("github_user is missing: name the GitHub account of the hub, one that gh auth status shows")
+	case !githubUser.MatchString(fh.GitHub):
 		return Hub{}, fmt.Errorf("github_user %q is not the name of a GitHub account", fh.GitHub)
 	}
 

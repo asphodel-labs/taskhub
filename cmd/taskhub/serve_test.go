@@ -39,7 +39,7 @@ func serveHome(t *testing.T, name string) string {
 			t.Fatal(err)
 		}
 	}
-	text := "[hubs." + name + "]\ntitle = 'Work'\nroot = '~/work'\nwindow = 'work'\nport = 7801\n"
+	text := "[hubs." + name + "]\ntitle = 'Work'\nroot = '~/work'\nwindow = 'work'\nport = 7801\ngithub_user = 'me'\n"
 	if err := os.WriteFile(filepath.Join(home, ".config/taskhub/config.toml"), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}

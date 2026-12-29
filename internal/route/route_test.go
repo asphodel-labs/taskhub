@@ -40,7 +40,7 @@ func newSession(t *testing.T) session {
 		}
 	}
 	path := filepath.Join(dir, "config.toml")
-	text := fmt.Sprintf("[hubs.work]\ntitle = \"Work\"\nroot = %q\nwindow = \"work\"\nport = 7801\n[[hubs.work.projects]]\npath = \"api\"\ndescription = \"API and jobs\"\n", root)
+	text := fmt.Sprintf("[hubs.work]\ntitle = \"Work\"\nroot = %q\nwindow = \"work\"\nport = 7801\ngithub_user = \"me\"\n[[hubs.work.projects]]\npath = \"api\"\ndescription = \"API and jobs\"\n", root)
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -62,6 +62,7 @@ title = "Work"
 root = "~/work"
 window = "work"
 port = 7801
+github_user = "me"
 scan_depth = 2
 exclude = ["old-repo/"]
 [hubs.work.router]
@@ -83,13 +84,14 @@ title = "Personal"
 root = "~/personal"
 window = "personal"
 port = 7802
+github_user = "me"
 `)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]Hub{
 		"work": {
-			Name: "work", Title: "Work", Color: 1, Root: filepath.Join(home, "work"), Window: "work", Port: 7801,
+			Name: "work", Title: "Work", Color: 1, Root: filepath.Join(home, "work"), Window: "work", Port: 7801, GitHubUser: "me",
 			RouterCommand: []string{"claude", "--model", "sonnet"},
 			AgentCommand:  []string{filepath.Join(home, "bin/claude"), "--verbose"},
 			SecondCommand: []string{"codex", "--no-daemon"},
@@ -100,7 +102,7 @@ port = 7802
 		},
 		// only the required keys: the rest are defaults
 		"personal": {
-			Name: "personal", Title: "Personal", Root: filepath.Join(home, "personal"), Window: "personal", Port: 7802,
+			Name: "personal", Title: "Personal", Root: filepath.Join(home, "personal"), Window: "personal", Port: 7802, GitHubUser: "me",
 			RouterCommand: []string{"claude", "--model", "opus", "--effort", "low"},
 			AgentCommand:  []string{"claude"},
 			Env:           map[string]string{},
@@ -180,6 +182,7 @@ title = "T"
 root = "ROOT"
 window = "WINDOW"
 port = PORT
+github_user = "me"
 `) + extra + "\n"
 }
 
@@ -196,7 +199,7 @@ func TestLoadRefusesOneHub(t *testing.T) {
 		"broken TOML":            {"[hubs.work\n", "line 1"},
 		"wrong type":             {"[hubs.work]\nport = \"x\"\n", "line 2"},
 		"unknown top key":        {"debug = true\n", "debug (line 1)"},
-		"unknown hub key":        {ok(`colour = "red"`), "hubs.work.colour (line 7)"},
+		"unknown hub key":        {ok(`colour = "red"`), "hubs.work.colour (line 8)"},
 		"unknown router key":     {ok("[hubs.work.router]\nmodel = \"x\""), "hubs.work.router.model"},
 		"unknown agent key":      {ok("[hubs.work.agent]\nthird = []"), "hubs.work.agent.third"},
 		"unknown project key":    {ok("[[hubs.work.projects]]\npath = \"a\"\nname = \"b\""), "hubs.work.projects.name"},
@@ -417,6 +420,8 @@ func TestGitHubUser(t *testing.T) {
 	if cfg, err := load(t, body("me_corp-1")); err != nil || cfg.Hubs["work"].GitHubUser != "me_corp-1" {
 		t.Errorf("config = %+v, %v", cfg, err)
 	}
+	_, err := load(t, body(""))
+	wantError(t, err, "github_user is missing")
 	for _, user := range []string{"--hostname", "a b", "me@example.com"} {
 		_, err := load(t, body(user))
 		wantError(t, err, "is not the name of a GitHub account")

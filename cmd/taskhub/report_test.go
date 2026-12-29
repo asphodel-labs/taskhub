@@ -66,7 +66,7 @@ func TestRouteCommand(t *testing.T) {
 	root := filepath.Join(home, "src")
 	if err := errors.Join(os.MkdirAll(filepath.Join(root, "api", ".git"), 0o700), os.MkdirAll(filepath.Join(home, ".config", "taskhub"), 0o700),
 		os.WriteFile(filepath.Join(home, ".config", "taskhub", "config.toml"),
-			[]byte("[hubs.work]\ntitle = \"Work\"\nroot = \"~/src\"\nwindow = \"work\"\nport = 7801\n"), 0o600)); err != nil {
+			[]byte("[hubs.work]\ntitle = \"Work\"\nroot = \"~/src\"\nwindow = \"work\"\nport = 7801\ngithub_user = \"me\"\n"), 0o600)); err != nil {
 		t.Fatal(err)
 	}
 	hub, err := loadHub("work")

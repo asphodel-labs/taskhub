@@ -55,11 +55,17 @@ func TestLaunchWithoutClaude(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	text := "[hubs.work]\ntitle = 'Work'\nroot = '~/work'\nwindow = 'work'\nport = 7801\n" +
+	text := "[hubs.work]\ntitle = 'Work'\nroot = '~/work'\nwindow = 'work'\nport = 7801\ngithub_user = 'me'\n" +
 		"[hubs.work.agent]\ncommand = ['taskhub-test-no-such-program']\n[hubs.work.router]\ncommand = ['taskhub-test-no-such-router']\n"
 	if err := os.WriteFile(filepath.Join(configDir, "config.toml"), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\necho secret\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 
 	ctx := t.Context()
 	dir, err := store.Dir("work")

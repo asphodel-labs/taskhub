@@ -79,9 +79,6 @@ func TestEnviron(t *testing.T) {
 	if g.calls[0] != "gh auth token --hostname github.com --user me" || g.env[0]["GH_CONFIG_DIR"] != "/gh" || hubEnv[TokenEnv] != "other" {
 		t.Errorf("calls = %q in %v", g.calls, g.env)
 	}
-	if env, err := (Client{Runner: g, Env: hubEnv}).Environ(t.Context()); err != nil || !reflect.DeepEqual(env, hubEnv) || len(g.calls) != 1 {
-		t.Errorf("without an account: env = %v, %v", env, err)
-	}
 	for name, g := range map[string]*gh{"no login": {code: 1, stderr: "no oauth token found"}, "empty": {}, "no gh": {err: errors.New("not found")}} {
 		if env, err := (Client{Runner: g, User: "me"}).Environ(t.Context()); err == nil || env != nil || !strings.Contains(err.Error(), "GitHub account me") {
 			t.Errorf("%s: env = %v, %v", name, env, err)

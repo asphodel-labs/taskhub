@@ -117,7 +117,7 @@ func newDesk(t *testing.T) *desk {
 			d.must(os.MkdirAll(filepath.Join(home, hub, project, ".git"), 0o755))
 		}
 		d.port[hub] = freePort(t)
-		config += fmt.Sprintf("[hubs.%[1]s]\ntitle = 'Hub %[1]s'\nroot = '~/%[1]s'\nwindow = '%[1]s'\nport = %[2]d\n", hub, d.port[hub])
+		config += fmt.Sprintf("[hubs.%[1]s]\ntitle = 'Hub %[1]s'\nroot = '~/%[1]s'\nwindow = '%[1]s'\nport = %[2]d\ngithub_user = 'me'\n", hub, d.port[hub])
 	}
 	d.must(os.WriteFile(filepath.Join(home, ".config/taskhub/config.toml"), []byte(config), 0o600))
 

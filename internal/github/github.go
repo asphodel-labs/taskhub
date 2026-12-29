@@ -59,16 +59,13 @@ func PullURL(address string) string {
 type Client struct {
 	Runner execx.Runner
 	Env    map[string]string // the environment of the hub
-	User   string            // the account to use, or "" for the one that gh uses by itself
+	User   string            // the account to use
 }
 
-// Environ returns the environment of the hub, with the token of its account if the config names one. It fails if gh
+// Environ returns the environment of the hub, with the token of its account. It fails if gh
 // has no login for that account: another one must not be used instead.
 func (c Client) Environ(ctx context.Context) (map[string]string, error) {
 	env := maps.Clone(c.Env)
-	if c.User == "" {
-		return env, nil
-	}
 	token, err := c.run(ctx, c.Env, "auth", "token", "--hostname", host, "--user", c.User)
 	if err != nil {
 		return nil, fmt.Errorf("GitHub account %s: %w", c.User, err)

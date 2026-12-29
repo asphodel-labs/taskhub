@@ -79,7 +79,7 @@ func newWorld(t *testing.T, agentConfig string) *world {
 		w.must(os.MkdirAll(filepath.Join(dir, ".git"), 0o755))
 	}
 	file := filepath.Join(t.TempDir(), "config.toml")
-	w.must(os.WriteFile(file, fmt.Appendf(nil, "[hubs.work]\ntitle = 'Work'\nroot = '%s'\nwindow = 'work'\nport = 7801\n%s\n"+
+	w.must(os.WriteFile(file, fmt.Appendf(nil, "[hubs.work]\ntitle = 'Work'\nroot = '%s'\nwindow = 'work'\nport = 7801\ngithub_user = 'me'\n%s\n"+
 		"[[hubs.work.projects]]\npath = 'api'\nworkspace = 'services'\n", root, agentConfig), 0o600))
 	cfg, err := config.Load(file)
 	w.must(err)
@@ -124,6 +124,9 @@ func (w *world) Run(ctx context.Context, stdin, name string, args ...string) (st
 	if name == "ps" {
 		w.reads++
 		return w.groups, "", 0, nil
+	}
+	if name == "gh" {
+		return "secret\n", "", 0, nil
 	}
 	value := func(flag string) string {
 		for i, arg := range args {

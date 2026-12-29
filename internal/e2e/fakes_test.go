@@ -119,8 +119,12 @@ func playClaude() error {
 	}
 }
 
-// playGH answers with the file gh.json in the home folder.
+// playGH has a login for every account, and answers with the file gh.json in the home folder.
 func playGH() error {
+	if os.Args[1] == "auth" {
+		fmt.Println("secret")
+		return nil
+	}
 	answer, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), "gh.json"))
 	if err != nil {
 		return err

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -30,6 +31,7 @@ type Page struct {
 	Journal    []Message // the oldest first
 	Chat       []Entry   // the oldest first
 	ChatRead   int64     // the last message in Chat that the user has seen
+	ChatDraft  string    // what the user has typed for the router and not sent
 }
 
 // TaskCard is a task with what the page shows about it.
@@ -100,6 +102,9 @@ func (s *Store) Page(ctx context.Context, all bool) (p Page, revision int64, err
 		}
 		if p.ChatRead, err = strconv.ParseInt(read, 10, 64); err != nil {
 			return fmt.Errorf("read %s: %w", metaChatRead, err)
+		}
+		if p.ChatDraft, err = getMeta(ctx, tx, metaChatDraft); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
 		}
 		if p.Correction, err = correction(ctx, tx); err != nil {
 			return err

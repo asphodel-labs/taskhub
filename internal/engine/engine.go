@@ -54,6 +54,10 @@ type Engine struct {
 	// occupied are the runs whose input line was not empty at the last look.
 	occupied map[string]occupied
 
+	// pageLost is the last start of the router, until the hub's page is back: agterm closes the page over a pane that
+	// is restarted.
+	pageLost *start
+
 	routerStarts []time.Time // the last ones that this engine made
 	routerFailed bool        // the user knows that the router is not started for a while
 	status       string      // of the hub's session, as set last
@@ -145,7 +149,7 @@ func (e *Engine) Pass(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if idle(work) && !startRouter && (hubSession == "" || e.status == hubStatus(work)) {
+	if idle(work) && !startRouter && e.pageLost == nil && (hubSession == "" || e.status == hubStatus(work)) {
 		return nil
 	}
 	// after the runs: a session that is saved in work and missing here is gone
@@ -181,7 +185,7 @@ func (e *Engine) Pass(ctx context.Context) error {
 			errs = append(errs, fmt.Errorf("run %s of task %d: %w", run.ID, run.TaskID, err))
 		}
 	}
-	return errors.Join(append(errs, e.showStatus(ctx, work, hubSession, sessions))...)
+	return errors.Join(append(errs, e.showPage(ctx, hubSession, sessions), e.showStatus(ctx, work, hubSession, sessions))...)
 }
 
 // idle says that no run and no text needs anything: only a router that runs and has nothing to read.

@@ -674,6 +674,35 @@ func TestTwoPages(t *testing.T) {
 	draft("")
 }
 
+// TestChatDraft: agterm closes the page when the router starts again, and the next page has only what the hub knows.
+func TestChatDraft(t *testing.T) {
+	h, other := newHub(t, "work"), newHub(t, "personal")
+	draft := func(want string) {
+		t.Helper()
+		if got := h.state().ChatDraft; got != want {
+			t.Errorf("draft = %q, want %q", got, want)
+		}
+	}
+	draft("")
+	h.post(204, "/api/chat/draft", `{"text":"Fix the"}`)
+	h.post(204, "/api/chat/draft", `{"text":"Fix the page "}`)
+	draft("Fix the page ")
+	h.post(200, "/api/send", `{"key":"a","text":"something else"}`) // from another page
+	draft("Fix the page ")
+	// the page ends before it gets the answer: the text is in Chat, and the next page must not offer it again
+	h.post(200, "/api/send", `{"key":"b","text":"Fix the page "}`)
+	draft("")
+	if chat := h.state().Chat; len(chat) != 2 || chat[1].Text != "Fix the page" {
+		t.Errorf("chat = %+v, want both texts", chat)
+	}
+	h.post(204, "/api/chat/draft", `{"text":"Fix it"}`)
+	h.post(400, "/api/send", `{"key":"c","text":"!ls"}`)
+	draft("Fix it")
+	if got := other.state().ChatDraft; got != "" {
+		t.Errorf("draft of the other hub = %q", got)
+	}
+}
+
 func TestDraftAndRead(t *testing.T) {
 	h := newHub(t, "work")
 	c := h.active(h.newTask())
@@ -1029,7 +1058,7 @@ func TestRoutesNeedHub(t *testing.T) {
 	paths := map[string]string{"/api/state": "GET", "/api/tasks/1": "GET", "/api/attachments": "POST"}
 	for _, p := range []string{"/api/send", "/api/autopilot", "/api/questions/1/answer", "/api/questions/1/hold", "/api/offers/1/send",
 		"/api/offers/1/dismiss", "/api/messages/1/resend", "/api/messages/1/arrived", "/api/messages/1/discard", "/api/messages/1/dismiss", "/api/tasks/1/stop",
-		"/api/tasks/1/restart", "/api/tasks/1/close", "/api/tasks/1/open", "/api/tasks/1/autopilot", "/api/tasks/1/draft", "/api/tasks/1/read", "/api/chat/read"} {
+		"/api/tasks/1/restart", "/api/tasks/1/close", "/api/tasks/1/open", "/api/tasks/1/autopilot", "/api/tasks/1/draft", "/api/tasks/1/read", "/api/chat/draft", "/api/chat/read"} {
 		paths[p] = "POST"
 	}
 	for _, path := range slices.Sorted(maps.Keys(paths)) {

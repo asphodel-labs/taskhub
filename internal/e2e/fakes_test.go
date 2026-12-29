@@ -329,11 +329,15 @@ func (a *agterm) onSession(s *session, args []string, value func(string) string,
 	case "session select":
 		s.selected = true
 	case "session overlay":
+		if s.page != "" {
+			return nil, "pane overlay already open"
+		}
 		s.page = value("--url")
 	case "session close":
 		a.sessions = slices.DeleteFunc(a.sessions, func(x *session) bool { return x == s })
 		a.stop(s)
 	case "session restart":
+		s.page = "" // as agterm does
 		a.restart(s, value("--command"))
 	case "session text":
 		return object{"text": s.screen()}, ""

@@ -253,6 +253,34 @@ func TestCommands(t *testing.T) {
 	}
 }
 
+func TestEnsurePage(t *testing.T) {
+	const url = "http://127.0.0.1:7801/"
+	covered := func(pane, by string) reply {
+		return ok(`{"tree":{"workspaces":[{"sessions":[{"id":"S","htmlOverlays":[{"pane":"` + pane + `","url":"` + by + `"}]}]}]}}`)
+	}
+	taken := refused("pane overlay already open")
+	for _, tt := range []struct {
+		name    string
+		replies []reply
+		opened  bool
+		err     error
+	}{
+		{"opens it", []reply{ok(`{}`)}, true, nil},
+		{"is there", []reply{taken, covered("left", url)}, false, nil},
+		{"another page", []reply{taken, covered("left", "http://127.0.0.1:78010/")}, false, ErrRefused},
+		{"another pane", []reply{taken, covered("right", url)}, false, ErrRefused},
+		{"no session", []reply{refused("no such session: S")}, false, ErrNoSession},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := fake(t, tt.replies...)
+			opened, err := NewWindow(r, "W").EnsurePage(t.Context(), "S", url)
+			if opened != tt.opened || !errors.Is(err, tt.err) || len(r.calls) != len(tt.replies) {
+				t.Errorf("opened = %v, %v after %d calls, want %v, %v after %d", opened, err, len(r.calls), tt.opened, tt.err, len(tt.replies))
+			}
+		})
+	}
+}
+
 // agtermctl takes an empty window id as the frontmost window. A call with an empty id must not run.
 func TestEmptyIDs(t *testing.T) {
 	r := fake(t, ok(`{}`))

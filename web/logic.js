@@ -589,7 +589,7 @@ export function leftover(boxes, pending) {
 
 /** Keeps what the user has typed and not sent: {task, text, question}, where question is the one that aim returns.
  * storage has a draft until the hub has saved it, so neither a hub that does not answer nor a reload loses it. save
- * gives one to the hub, see saver. The draft for the router (0) stays in storage. */
+ * gives one to the hub, see saver. Task 0 is the router. */
 export function drafts(storage, name, save, wait) {
   const copies = shelf(storage, name);
   const savers = new Map();
@@ -605,11 +605,7 @@ export function drafts(storage, name, save, wait) {
     }
     return savers.get(task);
   };
-  for (const copy of copies.all()) {
-    if (copy.task !== 0) {
-      saverOf(copy.task).set(copy);
-    }
-  }
+  copies.all().forEach((copy) => saverOf(copy.task).set(copy));
   return {
     /** Returns the draft of a task that the hub may not have, or null. */
     get: copies.get,
@@ -621,9 +617,7 @@ export function drafts(storage, name, save, wait) {
       } catch {
         // no room: the hub gets it all the same
       }
-      if (task !== 0) {
-        saverOf(task).set(draft);
-      }
+      saverOf(task).set(draft);
     },
     /** Saves the draft of a task now, and returns when the hub has it or has failed. */
     flush: (task) => savers.get(task)?.flush() ?? null,
@@ -637,8 +631,9 @@ export function drafts(storage, name, save, wait) {
   };
 }
 
-/** Saves the last of several values, one request after another, so that an older one never comes after a newer one.
- * save returns whether it did it. If not, the value waits for the next flush. */
+/** Saves the last of several values, one request after another, so that an older one never comes after a newer one. The
+ * first new value starts the wait, and later ones do not make it longer: the page can end without a warning while the
+ * user types. save returns whether it did it. If not, the value waits for the next flush. */
 export function saver(save, wait = 400) {
   let next = null; // not saved yet
   let current = null; // on its way
@@ -667,6 +662,7 @@ export function saver(save, wait = 400) {
   };
   const flush = () => {
     clearTimeout(timer);
+    timer = 0;
     if (next !== null) {
       running ??= run();
     }
@@ -675,8 +671,7 @@ export function saver(save, wait = 400) {
   return {
     set(value) {
       next = value;
-      clearTimeout(timer);
-      timer = setTimeout(flush, wait);
+      timer ||= setTimeout(flush, wait);
     },
     /** Saves now what waits. */
     flush,
@@ -691,6 +686,7 @@ export function saver(save, wait = 400) {
     /** Drops what waits. */
     drop() {
       clearTimeout(timer);
+      timer = 0;
       next = null;
     },
   };

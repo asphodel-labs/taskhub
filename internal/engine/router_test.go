@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -30,12 +31,90 @@ func TestRouterStartsAgain(t *testing.T) {
 		t.Errorf("run = %+v, want a new one in the pane of %+v", run, first)
 	}
 	w.wantCalls(first.PaneID + ": " + w.routerLine())
+	if page := w.session(run.SessionID).page; page != "http://127.0.0.1:7801/" {
+		t.Errorf("page = %q, want the hub's: the restart of the pane has closed it", page)
+	}
 	w.launch(run)
 	w.pass()
 	w.bind(run)
 	w.pass()
 	if len(w.calls) != 1 {
 		t.Errorf("calls = %q, want one", w.calls)
+	}
+}
+
+// The reply to the restart is lost. It closes the page later, and Claude starts.
+func TestPageAfterLostReply(t *testing.T) {
+	w := newWorld(t, "")
+	w.endRun(w.active(0))
+	hub := w.sessions[0]
+	w.after = func(string) error { // agterm works on it only after the reply was given up
+		hub.page = w.engine.Hub.URL()
+		return errors.New("timeout")
+	}
+	if err := w.engine.Pass(t.Context()); err == nil {
+		t.Error("pass without an error")
+	}
+	w.after, hub.page = nil, ""
+	w.launch(w.run(0))
+	w.pass()
+	if hub.page == "" {
+		t.Error("no page after the launch")
+	}
+	w.bind(w.run(0))
+	hub.page = "" // the user closes it
+	w.pass()
+	w.pass()
+	if hub.page != "" || len(w.calls) != 1 {
+		t.Errorf("page = %q, calls = %q, want no page and one restart", hub.page, w.calls)
+	}
+}
+
+// The page cannot be opened at first. Claude starts meanwhile, so nothing else needs a pass.
+func TestPageOpensLater(t *testing.T) {
+	w := newWorld(t, "")
+	w.endRun(w.active(0))
+	hub := w.sessions[0]
+	w.before = func(command string) error {
+		if command == "session overlay" {
+			return errors.New("pane not visible")
+		}
+		return nil
+	}
+	for i := range maxAttempts + 1 {
+		if err := w.engine.Pass(t.Context()); err == nil {
+			t.Error("pass without an error")
+		}
+		if i == 0 {
+			w.launch(w.run(0))
+			w.bind(w.run(0))
+		}
+	}
+	w.before = nil
+	w.pass()
+	if hub.page == "" || len(w.calls) != 1 {
+		t.Errorf("page = %q, calls = %q, want the page and one restart", hub.page, w.calls)
+	}
+	hub.page = "" // the user closes it
+	w.pass()
+	if hub.page != "" {
+		t.Error("the page came back")
+	}
+}
+
+// No restart is confirmed, and the engine has given up for a while.
+func TestPageWithoutRouter(t *testing.T) {
+	w := newWorld(t, "")
+	w.endRun(w.active(0))
+	w.lostReply()
+	for range maxRouterStarts * maxAttempts {
+		if err := w.engine.Pass(t.Context()); err == nil {
+			t.Error("pass without an error")
+		}
+	}
+	w.pass()
+	if page := w.sessions[0].page; page == "" || len(w.calls) != maxRouterStarts*maxAttempts {
+		t.Errorf("page = %q after %d restarts", page, len(w.calls))
 	}
 }
 

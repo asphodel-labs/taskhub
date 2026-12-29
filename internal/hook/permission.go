@@ -202,13 +202,17 @@ func (c call) options(root string) ([]string, map[string]json.RawMessage) {
 // resolve replaces each directory by its path without symlinks, so that the user sees and allows the
 // real one, and returns the changed suggestion. It fails if one is outside the root.
 func (s *suggestion) resolve(root string) (json.RawMessage, error) {
-	for i, dir := range s.Directories {
+	var dirs []string
+	for _, dir := range s.Directories {
 		resolved, ok := config.Inside(root, dir)
 		if !ok {
 			return nil, fmt.Errorf("%s is not inside the root", dir)
 		}
-		s.Directories[i] = resolved
+		if !slices.Contains(dirs, resolved) { // Claude Code names a link and its target
+			dirs = append(dirs, resolved)
+		}
 	}
+	s.Directories = dirs
 	return json.Marshal(map[string]any{"type": s.Type, "destination": s.Destination, "directories": s.Directories})
 }
 

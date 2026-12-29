@@ -150,6 +150,7 @@ func (s *Server) handler() http.Handler {
 	for path, do := range map[string]action{
 		"/api/send":                  s.send,
 		"/api/autopilot":             s.hubAutopilot,
+		"/api/chat/draft":            s.chatDraft,
 		"/api/chat/read":             s.markChatRead,
 		"/api/questions/{id}/answer": s.answer,
 		"/api/questions/{id}/hold":   s.hold,

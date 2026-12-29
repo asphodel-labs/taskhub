@@ -194,6 +194,23 @@ func (w *Window) OpenPage(ctx context.Context, session, url string) error {
 	return err
 }
 
+// EnsurePage opens the hub's page over the left pane of a session if it is not there, and says whether it did.
+func (w *Window) EnsurePage(ctx context.Context, session, url string) (opened bool, err error) {
+	refused := w.OpenPage(ctx, session, url)
+	if !errors.Is(refused, ErrRefused) {
+		return refused == nil, refused
+	}
+	tree, err := w.Tree(ctx)
+	if err != nil {
+		return false, errors.Join(refused, err)
+	}
+	s, _ := tree.Local(session)
+	if slices.ContainsFunc(s.Pages, func(p Page) bool { return p.Pane == "left" && strings.HasPrefix(p.URL, url) }) {
+		return false, nil
+	}
+	return false, refused
+}
+
 func (w *Window) onPane(ctx context.Context, stdin, session, pane string, args ...string) (result, error) {
 	if pane == "" {
 		return result{}, fmt.Errorf("agtermctl %s: %w", subcommand(args), errNoTarget)

@@ -156,16 +156,6 @@ func (s *Store) LastSession(ctx context.Context, taskID int64) (string, error) {
 	return id, nil
 }
 
-// Sessions returns every agterm session that is saved for a run, also for an ended one and for one that the hub
-// wanted to close.
-func (s *Store) Sessions(ctx context.Context) (ids []string, err error) {
-	_, err = s.Read(ctx, func(tx *sql.Tx) error {
-		ids, err = queryTexts(ctx, tx, `SELECT DISTINCT session_id FROM runs WHERE session_id <> '' ORDER BY rowid`)
-		return err
-	})
-	return ids, err
-}
-
 // ForgetSession forgets a session of a task that agterm no longer has, and the older ones of the task. A
 // session of a later run stays, and so does that of a run that has not ended.
 func (s *Store) ForgetSession(ctx context.Context, taskID int64, sessionID string) error {

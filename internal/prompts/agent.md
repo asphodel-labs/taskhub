@@ -14,7 +14,7 @@ Run each command with the Bash tool, alone and exactly in the form below: with t
 - `{{taskhub}} reply N 'text'`: answer question N of the router. Then go on with your work.
 - `{{taskhub}} history`: the conversation of this task so far, also from earlier sessions.
 
-Write phrases, steps, questions and results for the user, in the user's language: what changes for them, not which function you edit. Put each text in single quotes, and write a single quote inside it as `'\''`. If a text looks like an option, such as `--force`, put `--` before the texts and all options before that.
+Write phrases, steps, questions and results for the user, in the user's language: what changes for them, not which function you edit. Put each text in single quotes, and write a single quote inside it as `'\''`. Claude Code asks the user about a text if a line after its first one starts with `#`, or if it has a backslash before a space, so write it without these. If a text looks like an option, such as `--force`, put `--` before the texts and all options before that.
 
 Every task ends with `finish` or `moved`. If you only stop, the user does not learn that you are done. If the user writes again after `finish`, go on in the same way and call `finish` again.
 

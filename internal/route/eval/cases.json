@@ -46,5 +46,13 @@
   {"name": "unclear project", "message": "Update the dependencies",
    "want": [{"action": "answer"}]},
   {"name": "no work", "message": "Thanks, that is all for today",
+   "want": [{"action": "answer"}]},
+  {"name": "new work with a limit under a heading", "message": "Update the login page of the web shop\n# Constraints\nOnly prepare a proposal, do not edit files",
+   "want": [{"action": "start", "target": "shop-web", "text": "Update the login page of the web shop\n# Constraints\nOnly prepare a proposal, do not edit files"}]},
+  {"name": "follow-up with a heading and a backslash", "message": "For dark mode, use the colours in docs/dark\\ mode.md\n# Limits\nDo not touch the print styles",
+   "want": [{"action": "forward", "target": "2", "text": "use the colours in docs/dark\\ mode.md\n# Limits\nDo not touch the print styles"}]},
+  {"name": "approval with a limit under a heading", "message": "Yes, push the login fix\n# Limits\nOnly the branch fix-login, no merge", "approval": true,
+   "want": [{"action": "offer", "target": "1", "text": "Yes, push the login fix\n# Limits\nOnly the branch fix-login, no merge"}]},
+  {"name": "two requests, one with a heading", "message": "Rename the Pay button to Pay now in the web shop\n# Limits\nDo not change the checkout page\n\nAlso add a daily database backup to the Terraform config",
    "want": [{"action": "answer"}]}
 ]

@@ -64,6 +64,9 @@ type Hub struct {
 	overrides []fileProject
 }
 
+// URL is the address of the hub's page.
+func (h Hub) URL() string { return fmt.Sprintf("http://127.0.0.1:%d/", h.Port) }
+
 type fileConfig struct {
 	Hubs map[string]fileHub `toml:"hubs"`
 }

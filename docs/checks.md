@@ -233,7 +233,7 @@ Run on 2026-12-29 in new minimized windows, with a separate Claude Code config f
 
 - Ran: `session overlay open --pane left --url http://127.0.0.1:PORT/ --chromeless --js`, then paste and Return with the pane's id.
 - The screen text, the cursor column and the foreground program were those of Claude below the page. One line and five lines arrived and were answered.
-- **Not checked:** whether a paste moves the keyboard focus away from a page that the user is typing in. The window was minimized.
+- A paste leaves the keyboard focus in the page: see "Acceptance".
 
 ### Launch with `exec`
 
@@ -364,19 +364,21 @@ Agents started in **auto mode** on this machine, where the classifier decides mo
 - `git` was refused inside the root too (`git -C proj log`, `cd proj && git log`). With the wildcard rule it worked, but `git -C proj log --output=written.txt` then **wrote a file**.
 - **Conclusion:** the router may keep `Bash` with the `route` rule alone. It gets no rule for `git`, so it cannot read git history.
 
-### Routing cases: 20 of 20
+### Routing cases: 24 of 24
 
-- Ran on 2026-12-29 with Claude Code 2.1.358 and the default router command (`--model opus --effort low`, reported as `claude-opus-5-6`): `TASKHUB_EVAL=1 go test -v -count=1 -parallel 5 -timeout 9m -run TestRouting ./internal/route/eval`. No case failed. A case took 6 to 14 s, the run 41 s and 1.71 USD by Claude's own count.
-- Two earlier runs on the same day, each with an earlier `router.md`: 15 of 15 (30 s, 1.19 USD) and 19 of 19 (35 s, 1.61 USD). The case added last: a question for an agent, followed by new work. The router ran `start` before `ask`. The 4 cases added before: work with an approval for a new task, work with a limit ("don't change the API"), and a correction and an approval that arrive through `hook tool` while the router works.
+- Ran on 2026-12-29 with Claude Code 2.1.358 and the default router command (`--model opus --effort low`, reported as `claude-opus-5-6`): `TASKHUB_EVAL=1 go test -v -count=1 -parallel 6 -timeout 9m -run TestRouting ./internal/route/eval`. No case failed. A case took 8 to 14 s, the run 49 s and 2.13 USD by Claude's own count.
+- The 4 cases added last have a line that starts with `#`: new work, a follow-up (also with a backslash before a space) and an approval arrived whole, with the limit below the heading. For two requests in one message the router started nothing and asked for two messages.
+- An earlier run on the same day, with an earlier `router.md`: 20 of 20 (41 s, 1.71 USD).
+- Two runs before that on the same day, each with an earlier `router.md`: 15 of 15 (30 s, 1.19 USD) and 19 of 19 (35 s, 1.61 USD). The case added last: a question for an agent, followed by new work. The router ran `start` before `ask`. The 4 cases added before: work with an approval for a new task, work with a limit ("don't change the API"), and a correction and an approval that arrive through `hook tool` while the router works.
 - Each case had a temporary hub with three sample projects and three tasks, and the arguments, settings and hooks of `launch router`. Differences from the real router:
   - `--print --no-session-persistence`, and the message as first prompt instead of a paste.
   - The test as the run's waiter, because `--print` did not send the prompt while `hook wait` of `SessionStart` ran.
   - No engine, so nothing proves that the text of `hook tool` arrived, and the later message stays `sending`.
   - `taskhub` ran through a script that sets `HOME` to the temporary folder. Claude had the real `HOME`, for its login.
   - The environment had no `CLAUDE*`, `AGTERM_*` and `TASKHUB_*` variables of the calling session, except `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_OAUTH_TOKEN`.
-- The 5 approval cases for a task with a session had the expected `offer`. In the approval case for a new task the agent got only the work, and an `answer` said that the agent will ask before it pushes. At the end 18 cases had `handled = yes`, and the two with `ask` had a pending request.
-- **Not checked:** what the router does when the reply to an `ask` comes, and the order of the commands. The check compared the actions and the final state, and allowed an extra `answer` or `say`. Since then it also fails if a `start`, `forward` or `offer` for a message comes after its `ask`; the cases were not run again with it.
-- In each of the three runs one command was refused at first: an `answer` whose text in single quotes had several lines, in the first two runs also double quotes. The model repeated it in one line, and that passed. **Not checked:** which part of the text caused the refusal, and so whether a `--part` with several lines passes.
+- In the run with 20 cases the 5 approval cases for a task with a session had the expected `offer`. In the approval case for a new task the agent got only the work, and an `answer` said that the agent will ask before it pushes. At the end 18 cases had `handled = yes`, and the two with `ask` had a pending request.
+- **Not checked:** what the router does when the reply to an `ask` comes, and the order of the commands. The check compares the actions and the final state, and allows an extra `answer` or `say`. It fails if a `start`, `forward` or `offer` for a message comes after its `ask`.
+- In each of the first three runs one command was refused at first: an `answer` whose text in single quotes had several lines, in the first two runs also double quotes. The model repeated it in one line, and that passed. The texts were not kept. Several lines and double quotes pass, a later line with `#` does not: see "Acceptance". In the last run too one `answer` with a list of several lines was refused, and a second one passed.
 
 ## CPU time of one pass
 
@@ -392,6 +394,90 @@ Measured on 2026-12-29 with 10 open tasks: 40 passes of the real engine, `getrus
 - With no open task and nothing for the router a pass runs no command.
 - A look costs three commands per waiting text. With the drafts found in the same pass, one pass in seven costs about 240 ms (engine and commands; the first one 280 ms), the six between them 14 to 18 ms. The mean is 48 ms, below the plan's limit of 50 ms.
 - **Follow-up:** the pass with all ten looks is still above the limit. The direct agterm socket would lower it.
+
+## Acceptance
+
+Run on 2026-12-29 with the versions above. Two hubs in two new windows, each with its own root, port and router, in a temporary folder with a space in the path of `taskhub`. The test build differed from the product only in the home folder for config and data, and in a script in the page that recorded its focus. Clicks were requests to the hub's API. Hub A started agents with `--model sonnet --permission-mode manual`, hub B with plain `claude` (auto mode); the routers had the default command. Proof was the state in the database, the Claude logs and the files.
+
+### Permission rules in manual mode: pass, except for two harmless texts
+
+| Command | Asked |
+|---|---|
+| `stage` with plain text, two lines, `'\''` and `"`, `$(…)` and backticks in single quotes, `-- '--force'`; `plan` with `;`, `&&`, `\|` and `>` in quotes; `history`; `need` with four lines and `--image`; `finish`; `moved` with `'\''`; `reply` with two lines | No |
+| `stage` with a second line that starts with `#`; `stage` and `plan` with a backslash before a space; all in single quotes | **Yes** |
+| A report followed by `&& touch`, `; touch`, `\| tee`, `& touch`, or a newline and `touch` | Yes |
+| A report with `"$(touch x)"`, `` `touch x` ``, `<(touch x)`, `"${X:=$(touch x)}"` | Yes |
+| A report with `> file` outside the project, inside it, and over `README.md` | Yes |
+| The same report with another `--hub`, or with `TASKHUB_HUB=…` before it | Yes |
+| `launch`, `hook`, `up`, `serve`, `tasks`, `done` | Yes |
+
+- All 20 commands that must ask did, were answered No in the hub, and created no file. So no rule was narrowed.
+- `moved`, `reply` and the backslash were run later that day, in the check under "The page after a new start of the router". The line with `#` was run with `stage` only.
+- 34 more texts with `answer` and the router's rules in `dontAsk` mode (`claude --print`, Sonnet, 0.15 USD): refused were a later line that starts with `#`, also after spaces, in double quotes or as `$'…\n#…'`, and a backslash before a space. Blank lines, lists, code fences, `"`, `{a,b}`, tabs, a `#` in the first line and other backslashes passed. `> out.txt` inside the root was refused.
+- With the new sentence in `agent.md`, the agent wrote its second heading with a line of dashes, without a question.
+
+### One task from start to end, and two hubs: pass
+
+| Check | Observed |
+|---|---|
+| Message with two jobs | Two `start`, each with a `--part` of several lines |
+| Image from the user; image with a question | The agent named its two colours; the page got the picture. In manual mode reading the user's image asked. With the allow rule for the hub's images, added later, it did not, and an image in another folder still asked |
+| Question, answer by click | Pasted, the agent went on |
+| Permission request: Yes, No, "switch to the mode acceptEdits" | As chosen; after the last one an edit did not ask |
+| Directory behind a symlink | The option names the target. Afterwards Claude Code no longer suggested this directory |
+| Stop, then a new message | Turn ended, the message was pasted. Its three spaces, blank line and indented line arrived |
+| Message while a draft is in the input line | Waited with the reason; pasted 1 s after the draft was deleted |
+| Message while the agent works | Arrived after the tool call and was used |
+| `/exit` | The session closed, the task was lost, Start again continued it with `history` |
+| Finish | Result shown, session closed by itself. A later message reopened the task in a new session |
+| Prompt typed in the terminal, with spaces at both ends, a blank line and an indented one | Shown as the user's: hook and log agree. The log has no spaces at the end |
+| Autopilot | Answered a recommended question after 12 s; the agent said who chose it. Left a question without one alone |
+| Approval in Chat | `offer`; after the click the agent committed only what was allowed |
+| "… and push it" with new work | Not passed on; the router said so |
+| `ask`, then `answer` and `done` | `done` came 4 s after the reply and was accepted |
+| Agent that stops without a report | The router settled it as a result |
+| `down` of A while B works | B went on, and the agent of A too. `up` from another window continued A |
+| Paste for the router below the page | `document.hasFocus()` stayed true and no blur came. As a control, selecting another session gave both |
+| Page in the tree | `htmlOverlays` has `pane: left` and the `url`, also right after a closed window was opened again, but then without the page: `up` opens it |
+| Closed window | `tree` is refused with "window not open" |
+| Demo page, read with `session overlay page --text` | Tasks, Done, Chat, progress bars and a conversation were there |
+
+- Stages, steps, questions and results came as `agent.md` describes, with Sonnet and with the default model.
+- An untrusted folder: the task was lost after a minute. After Yes in the terminal, Start again and Resend were needed.
+
+### The page after a new start of the router: pass
+
+One more hub in a new window, with a test build that also let a script in the page type and press Send, and let the hub withhold the answer to a send.
+
+| Check | Observed |
+|---|---|
+| A key every 0.1 s without a pause, until the trust timeout restarted the router | The new page had the text, 492 characters. The old one had last reported 490, 1 s before the new one loaded, and never reported `pagehide` |
+| Send with the answer withheld, then the next restart | The old page said that the text may have arrived. The new one had an empty box, and the text was in Chat once |
+| The storage of a page | In memory, and gone with the page (agterm reference) |
+
+- **Not checked live:** a restart or an overlay command that fails. Tests with the fake `agtermctl` cover both.
+
+### Faults found and fixed
+
+- `session restart` closes the page over its pane (agterm reference, and observed). So the first `up` ended without a page, and each new start of the router removed it. The engine now opens the page after each start; checked with `/exit` in the router's pane.
+- The page covered the trust question of the router, and Chat only said "open it". The text now names the folder and says to answer in another terminal.
+- The option for a directory behind a symlink named the target twice.
+
+### Tests of the separation rules
+
+| Rule | Tests |
+|---|---|
+| 1 One hub per command | `TestDispatchRefuses`, `TestHookWithoutHub`, `TestUpDownArguments` |
+| 2 Path from the name | `TestDir`, `TestOpenRefuses` |
+| 3 Bound database, rebind | `TestBind`, `TestOpenRefuses`, `TestUpNewRoot`, `TestRebind`, `TestRebindEndsLiveRuns`, `TestRebindRefusedWhileTextWaits`, `TestReplaceWindow`, `TestLaunchRefusesWrongPaneAndRoot` |
+| 4 No shared window, port or root | `TestLoadRefusesSharedHubs`, `TestBindings`, `TestWindowStaysUsed`, `TestRootStaysUsed`, `TestRootRenamed`, `TestBothRootsRenamed`, `TestOwnRootReplaced`, `TestSwap`, `TestDeletedWindowFreesAll`, `TestWindowIsTakenByOne`, `TestUpPortTaken` |
+| 5 Projects inside the root | `TestProjectsScanStaysInsideRoot`, `TestCheckRoot`, `TestOpenMovedProject`, `TestTaskRefuses` |
+| 6 Active run and pane | `TestForeignSession`, `TestForeignSessionDoesNothing`, `TestUpDownArguments`, `TestSeparation` |
+| 7 Hub name in each request | `TestRoutesNeedHub`, `TestSwappedPorts`, `TestDemoAndHubOnOnePort` |
+| 8 Notes about other tasks | `TestSeparation` |
+| 9 Router reads only its root | `TestRouterOptions`, `TestRouterSettings`; live in "Reads outside the root" |
+
+Coverage of `internal/` without `internal/demo`, by all tests (`-coverpkg`): 90.0% of the statements.
 
 ## Fixtures
 

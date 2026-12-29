@@ -47,6 +47,27 @@ func TestRouter(t *testing.T) {
 	}
 }
 
+// Claude Code refuses a report with such a text, although a rule allows the command (docs/checks.md).
+func TestRefusedTexts(t *testing.T) {
+	for name, got := range map[string]string{"agent.md": Agent(command), "router.md": Router(command)} {
+		for _, want := range []string{"start", "with `#`", "a backslash before a space"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s does not say %q", name, want)
+			}
+		}
+	}
+}
+
+// An agent starts with the first text that it gets, so a limit further down must come with it.
+func TestRouterKeepsTextTogether(t *testing.T) {
+	got := Router(command)
+	for _, want := range []string{"with one command, always leave `--part` out", "never split, shorten or change that part", "as a message of its own"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("router.md does not say %q", want)
+		}
+	}
+}
+
 // The router must know the text with which a hook gives it a message of the user.
 func TestRouterKnowsUserText(t *testing.T) {
 	intro, _, _ := strings.Cut(HookText(store.Message{Author: store.AuthorUser, Body: "push it"}, command, "r"), ` "push it"`)

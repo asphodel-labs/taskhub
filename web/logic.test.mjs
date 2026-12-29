@@ -489,6 +489,17 @@ test('drafts are saved one after another', async () => {
   assert.equal(saver.flush(), null);
 });
 
+test('a draft is saved while the user still types', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { saved, save } = slowHub();
+  const saver = logic.saver(save, 400);
+  for (const text of ['a', 'ab', 'abc', 'abcd']) {
+    saver.set(text);
+    t.mock.timers.tick(150);
+  }
+  assert.deepEqual(saved, ['abc']);
+});
+
 test('a draft that was not saved waits for the next flush', async () => {
   const { saved, save, answer } = slowHub();
   const saver = logic.saver(save, never);
@@ -531,7 +542,7 @@ test('a draft stays in the browser until the hub has it', async () => {
   first.keep(4, 'the last words', 7);
   first.keep(0, 'a new task', 0);
   await first.flush(4);
-  assert.equal(await first.flush(0), null);
+  await first.flush(0);
   // the page is loaded again
   const second = open();
   assert.deepEqual(second.get(4), { task: 4, text: 'the last words', question: 7 });
@@ -541,11 +552,13 @@ test('a draft stays in the browser until the hub has it', async () => {
   await second.flush(4);
   assert.deepEqual(hub, [{ task: 4, text: 'the last words', question: 7 }]);
   assert.deepEqual(second.all().map(({ task: id }) => id), [0]);
+  await second.flush(0); // the page can lose its storage: the hub must have this one too
+  assert.deepEqual(hub.pop(), { task: 0, text: 'a new task', question: 0 });
+  assert.deepEqual(second.all(), []);
   isUp = false;
   second.keep(4, 'more', 0);
   await second.flush(4);
   second.forget(4); // it was sent
-  second.forget(0);
   isUp = true;
   second.leave();
   assert.equal(hub.length, 1);

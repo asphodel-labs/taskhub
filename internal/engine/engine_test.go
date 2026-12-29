@@ -43,7 +43,8 @@ type session struct {
 	ActivePanes    []string  `json:"activePanes"`
 	Surfaces       []pane    `json:"surfaces"`
 
-	hidesWork bool // agterm does not say which panes work
+	page      string // over the left pane
+	hidesWork bool   // agterm does not say which panes work
 }
 
 // world is a hub with one engine, and a fake agtermctl and ps that keep the state of one window.
@@ -149,7 +150,7 @@ func (w *world) Run(ctx context.Context, stdin, name string, args ...string) (st
 	result := w.do(command, value, stdin)
 	if slices.Contains([]string{"tree", "session text", "surface cursor"}, command) {
 		w.reads++
-	} else if command != "session status" {
+	} else if command != "session status" && command != "session overlay" {
 		entry := command
 		if command == "session restart" {
 			entry = value("--pane-id") + ": " + value("--command")
@@ -193,8 +194,13 @@ func (w *world) do(command string, value func(string) string, stdin string) any 
 		w.sessions = slices.DeleteFunc(w.sessions, func(s *session) bool { return s.ID == id })
 	case "session status":
 		w.session(value("--target")).Status = strings.TrimSuffix(value("status"), "idle") // a session shows no idle
+	case "session overlay":
+		w.session(value("--target")).page = value("--url")
 	case "session restart":
 		s := w.session(value("--target"))
+		if id != s.ID+"-right" {
+			s.page = "" // as agterm does
+		}
 		if id == s.ID+"-right" {
 			s.SplitShell = ""
 		}

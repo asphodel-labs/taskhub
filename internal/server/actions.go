@@ -211,6 +211,16 @@ func (s *Server) draft(r *http.Request) (any, error) {
 	return nil, s.Store.SetDraft(r.Context(), id, in.Text, in.Question)
 }
 
+func (s *Server) chatDraft(r *http.Request) (any, error) {
+	var in struct {
+		Text string `json:"text"`
+	}
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	return nil, s.Store.SetDraft(r.Context(), 0, in.Text, 0)
+}
+
 func (s *Server) markRead(r *http.Request) (any, error) {
 	var in struct {
 		FinishedAt int64 `json:"finished_at"` // of the result that the page showed

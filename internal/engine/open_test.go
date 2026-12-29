@@ -349,6 +349,9 @@ func TestNoSessionStart(t *testing.T) {
 		t.Errorf("task = %s, want lost", got)
 	}
 	w.wantNote(id, reasonNotStarted)
+	if told := w.message(w.lastMessage()); told.TaskID != 0 || !strings.Contains(told.Body, "trust the folder "+w.engine.Hub.Root+":") {
+		t.Errorf("last message = %+v, want the router's reason", told)
+	}
 	if run, err := w.store.Run(t.Context(), router.ID); err != nil || run.State != store.RunEnded {
 		t.Errorf("router = %+v, %v, want ended", run, err)
 	}

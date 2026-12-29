@@ -200,6 +200,7 @@ func (s *agtermState) run(args []string) (result map[string]any, refused string)
 			sessions[j].PaneOverlays, sessions[j].Pages = []string{"left"}, []fakePage{{"left", value("--url")}}
 		case "session restart":
 			command += " " + value("--command")
+			sessions[j].PaneOverlays, sessions[j].Pages = nil, nil // as agterm does
 		}
 		s.Calls = append(s.Calls, command+" "+id+" "+sessions[j].ID)
 		return nil, ""
@@ -296,11 +297,11 @@ func (d *desk) refused(hub string, rebind bool, want string) {
 	}
 }
 
-// moved checks that up --rebind is refused until the user has closed the sessions that it names, all in one window,
-// and that it works then.
+// moved checks that up --rebind is refused until the user has closed the sessions that it names, all that are in
+// the window, and that it works then.
 func (d *desk) moved(hub, window string, sessions ...string) {
 	d.t.Helper()
-	d.refused(hub, true, fmt.Sprintf("the window %q still has sessions of this hub: \"%s\"; close them in agterm", window, strings.Join(sessions, `", "`)))
+	d.refused(hub, true, fmt.Sprintf("the window %q still has sessions: \"%s\"; close them in agterm", window, strings.Join(sessions, `", "`)))
 	d.must(d.agterm.change(func(s *agtermState) {
 		i := slices.IndexFunc(s.Windows, func(w fakeWindow) bool { return w.Name == window })
 		s.Sessions[s.Windows[i].ID] = slices.DeleteFunc(s.Sessions[s.Windows[i].ID], func(x fakeSession) bool { return slices.Contains(sessions, x.Name) })
@@ -416,11 +417,26 @@ func (d *desk) router(hub string, starts int) store.Caller {
 	return c
 }
 
+// page waits until the page of a hub is open.
+func (d *desk) page(hub string) {
+	d.t.Helper()
+	d.until("the page of "+hub, func() bool {
+		s := d.state()
+		i := slices.IndexFunc(s.Windows, func(w fakeWindow) bool { return w.Name == hub })
+		pages := s.Sessions[s.Windows[i].ID][0].Pages
+		return len(pages) == 1 && pages[0].URL == fmt.Sprintf("http://127.0.0.1:%d/", d.port[hub])
+	})
+}
+
 func TestUpAndDown(t *testing.T) {
 	d := newDesk(t)
 	d.up("work")
-	want := []string{"window new work", "session new W1", "window select W1", "session select W1 S2", "session overlay W1 S2"}
-	calls := slices.DeleteFunc(d.state().Calls, func(c string) bool { return strings.HasPrefix(c, "session restart") })
+	d.router("work", 1)
+	d.page("work") // after the start of the router, which closes the page of up
+	want := []string{"window new work", "session new W1", "window select W1", "session select W1 S2"}
+	calls := slices.DeleteFunc(d.state().Calls, func(c string) bool {
+		return strings.HasPrefix(c, "session restart") || strings.HasPrefix(c, "session overlay")
+	})
 	if !slices.Equal(calls, want) {
 		t.Errorf("calls = %q, want %q", calls, want)
 	}
@@ -428,7 +444,6 @@ func TestUpAndDown(t *testing.T) {
 	if session.Cwd != filepath.Join(d.home, "work") || session.Pages[0].URL != fmt.Sprintf("http://127.0.0.1:%d/", d.port["work"]) {
 		t.Errorf("session = %+v", session)
 	}
-	d.router("work", 1)
 	if !slices.ContainsFunc(d.state().Calls, func(c string) bool {
 		return strings.HasPrefix(c, "session restart") && strings.Contains(c, "--hub work launch router ") && strings.HasSuffix(c, " W1 S2")
 	}) {
@@ -496,8 +511,10 @@ func TestUpAtOnce(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	if d.count("window new") != 1 || d.count("session new") != 1 || d.count("session overlay") != 1 {
-		t.Errorf("calls = %q, want one window, session and page", d.state().Calls)
+	d.router("work", 1)
+	d.page("work")
+	if d.count("window new") != 1 || d.count("session new") != 1 {
+		t.Errorf("calls = %q, want one window and session", d.state().Calls)
 	}
 }
 
@@ -513,15 +530,17 @@ func TestServeMakesNoWindow(t *testing.T) {
 // TestUpContinues: each command of agterm fails once, and the next up goes on from there.
 func TestUpContinues(t *testing.T) {
 	d := newDesk(t)
-	for _, command := range []string{"window list", "window new", "tree", "session new", "window select", "session select", "session overlay"} {
+	for _, command := range []string{"window list", "window new", "tree", "session new", "window select", "session select"} {
 		d.must(d.agterm.change(func(s *agtermState) { s.Fail = command }))
 		if _, err := up(t.Context(), "work", false, d.agterm); err == nil {
 			t.Errorf("up did not fail with %q", command)
 		}
 	}
 	d.up("work")
-	if d.count("window new") != 1 || d.count("session new") != 1 || d.count("session overlay") != 1 {
-		t.Errorf("calls = %q, want one window, session and page", d.state().Calls)
+	d.router("work", 1)
+	d.page("work")
+	if d.count("window new") != 1 || d.count("session new") != 1 {
+		t.Errorf("calls = %q, want one window and session", d.state().Calls)
 	}
 }
 
@@ -545,17 +564,18 @@ func TestUpNewRoot(t *testing.T) {
 	run, err := db.StartRun(t.Context(), task)
 	d.must(err, db.SetRunSession(t.Context(), run.ID, "S9", "P9"), db.EndStart(t.Context(), run, "closed by the test"))
 	d.must(d.agterm.change(func(s *agtermState) {
-		s.Sessions["W1"] = append(s.Sessions["W1"], fakeSession{ID: "S9", Name: "Fix it #1"}, fakeSession{ID: "S10", Name: "the user's"})
+		s.Sessions["W1"] = append(s.Sessions["W1"], fakeSession{ID: "S9", Name: "Fix it #1"}, fakeSession{ID: "S10", Name: "api"}) // no run has S10, like the parent of a task's session
 		s.Windows[0].Open = false
 	}))
 
-	d.refused("work", true, `the window "work" is closed, and can have sessions of this hub; open it in agterm`)
+	d.refused("work", true, `the window "work" is closed, and can have sessions; open it in agterm, or delete it there`)
 	d.must(d.agterm.change(func(s *agtermState) { s.Windows[0].Open = true }))
-	d.refused("work", true, `sessions of this hub: "Hub work", "Fix it #1"; close them`)
+	d.refused("work", true, `still has sessions: "Hub work", "Fix it #1", "api"; close them`)
 	if _, err := db.CheckCaller(t.Context(), old); err != nil {
 		t.Errorf("a refused rebind ended the router: %v", err)
 	}
-	d.moved("work", "work", "Hub work", "Fix it #1")
+	d.must(db.ForgetSession(t.Context(), task, "S9")) // as after the close of a later session of the task
+	d.moved("work", "work", "Hub work", "Fix it #1", "api")
 	if _, err := db.CheckCaller(t.Context(), old); !errors.Is(err, store.ErrRunNotActive) {
 		t.Errorf("a command of the old router = %v, want ErrRunNotActive", err)
 	}
@@ -786,6 +806,34 @@ func TestRootRenamed(t *testing.T) {
 	d.onlyHub("personal", "personal", "work2")
 }
 
+// TestBothRootsRenamed: neither hub can move while the other one still has a root that is gone.
+func TestBothRootsRenamed(t *testing.T) {
+	d := newDesk(t)
+	at := func(parent string) {
+		d.write(strings.NewReplacer("'~/work'", "'~/"+parent+"/work'", "'~/personal'", "'~/"+parent+"/personal'").Replace(d.config))
+	}
+	d.must(os.MkdirAll(filepath.Join(d.home, "old/work"), 0o755), os.MkdirAll(filepath.Join(d.home, "old/personal"), 0o755))
+	at("old")
+	d.up("work")
+	d.up("personal")
+	d.down("work")
+	d.down("personal")
+	d.must(os.Rename(filepath.Join(d.home, "old"), filepath.Join(d.home, "new")))
+	at("new")
+	const want = "put the old ones back, or close all sessions in the old window of one hub and delete that window in agterm"
+	d.refused("work", true, want)
+	d.refused("personal", true, want)
+
+	d.must(d.agterm.change(func(s *agtermState) {
+		s.Windows = slices.DeleteFunc(s.Windows, func(w fakeWindow) bool { return w.Name == "work" })
+		delete(s.Sessions, "W1")
+	}))
+	d.moved("personal", "personal", "Hub personal")
+	d.must(d.rebind("work"))
+	d.onlyHub("work", "work", "new/work")
+	d.onlyHub("personal", "personal", "new/personal")
+}
+
 // TestOwnRootReplaced: a hub does not give up its old root when another folder gets the same path.
 func TestOwnRootReplaced(t *testing.T) {
 	d := newDesk(t)
@@ -826,6 +874,9 @@ func TestSwap(t *testing.T) {
 	d := newDesk(t)
 	d.up("work")
 	d.up("personal")
+	d.must(d.agterm.change(func(s *agtermState) {
+		s.Sessions["W1"] = append(s.Sessions["W1"], fakeSession{ID: "S0", Name: "the user's"})
+	}))
 	swapped := strings.NewReplacer("window = 'work'", "window = 'personal'", "'~/work'", "'~/personal'",
 		"window = 'personal'", "window = 'work'", "'~/personal'", "'~/work'").Replace(d.config)
 	d.write(swapped)
@@ -835,7 +886,7 @@ func TestSwap(t *testing.T) {
 	d.refused("personal", true, "if the two hubs swap, first give one of them a third window or root")
 
 	d.write(strings.NewReplacer("window = 'work'", "window = 'third'", "'~/work'", "'~/work2'").Replace(d.config))
-	d.moved("work", "work", "Hub work")
+	d.moved("work", "work", "Hub work", "the user's")
 	d.write(strings.NewReplacer("window = 'personal'", "window = 'third'", "'~/personal'", "'~/work2'").Replace(swapped))
 	d.moved("personal", "personal", "Hub personal")
 	d.down("work")

@@ -573,7 +573,8 @@ const boxes = new Map();
 
 const drafts = logic.drafts(sessionStorage, draftsKey, async ({ task, text, question }) => {
   try {
-    await post(`/api/tasks/${task}/draft`, { text, question }, text.length < maxKeepalive);
+    const small = text.length < maxKeepalive;
+    await (task ? post(`/api/tasks/${task}/draft`, { text, question }, small) : post('/api/chat/draft', { text }, small));
     return true;
   } catch (error) {
     if (!closed && boxes.has(task)) {
@@ -583,12 +584,12 @@ const drafts = logic.drafts(sessionStorage, draftsKey, async ({ task, text, ques
   }
 });
 
-/** Returns what is in the box now. The draft of a task comes from the hub once, if this page has no later one; after
- * that this page is right. */
+/** Returns what is in the box now. A draft comes from the hub once, if this page has no later one; after that this page
+ * is right. agterm forgets the storage of a page that it closes, and it closes this one when the router starts again. */
 function current() {
   let box = boxes.get(taskID);
   if (!box) {
-    box = { id: taskID, text: '', images: [], busy: false, loaded: taskID === 0, question: undefined, note: '', failed: false };
+    box = { id: taskID, text: '', images: [], busy: false, loaded: false, question: undefined, note: '', failed: false };
     const draft = drafts.get(taskID);
     if (draft) {
       Object.assign(box, { text: draft.text, question: draft.question, loaded: true });
@@ -600,7 +601,10 @@ function current() {
     }
     boxes.set(taskID, box);
   }
-  if (!box.loaded && shown) {
+  if (!box.loaded && taskID === 0 && state) {
+    box.text = state.chat_draft;
+    box.loaded = true;
+  } else if (!box.loaded && taskID !== 0 && shown) {
     box.text = shown.task.draft;
     box.question = shown.task.draft_question;
     box.loaded = true;
@@ -746,7 +750,7 @@ $('images').addEventListener('click', (event) => {
   }
 });
 
-area.addEventListener('input', () => { // also before the first answer of the hub
+area.addEventListener('input', () => { // also before the first answer of the hub, if this page has a draft
   keepText();
   drawBox();
   if (area.value === '') {

@@ -21,6 +21,9 @@ const (
 
 const reasonNotStarted = "The session has not started within a minute, open it: Claude may ask there whether you trust the folder."
 
+// reasonRouterNotStarted: the hub's page covers the question.
+const reasonRouterNotStarted = "The router has not started within a minute. Claude may ask whether you trust the folder %s: start claude there once in another terminal and answer. The hub then starts the router again by itself."
+
 // localSessions returns the sessions of the window, without those that run on another host.
 func localSessions(tree *agterm.Tree) []agterm.Session {
 	var sessions []agterm.Session
@@ -62,9 +65,16 @@ func (e *Engine) starting(ctx context.Context, run store.Run, sessions []agterm.
 		e.starts[run.ID] = s
 	}
 	if e.now().Sub(s.since) >= startTimeout {
-		return unlessLaunched(e.Store.EndStart(ctx, run, reasonNotStarted))
+		reason := reasonNotStarted
+		if run.TaskID == 0 {
+			reason = fmt.Sprintf(reasonRouterNotStarted, e.Hub.Root)
+		}
+		return unlessLaunched(e.Store.EndStart(ctx, run, reason))
 	}
-	if run.Claude.PID != 0 || s.launched {
+	if run.Claude.PID != 0 {
+		s.launched = true // also by a restart whose reply was lost
+	}
+	if s.launched {
 		return nil
 	}
 	open := e.open
@@ -155,9 +165,30 @@ func (e *Engine) openRouter(ctx context.Context, run *store.Run, sessions []agte
 	if pane == "" {
 		return nil
 	}
+	e.pageLost = e.starts[run.ID]
 	return e.launchIn(ctx, run, session.ID, pane, func(runID string) string {
 		return launch.RouterLine(e.Binary, e.Hub.Name, runID)
 	})
+}
+
+// showPage opens the hub's page again after a start of the router, once for each start: the user may close it. A
+// restart without a reply can still come and close the page, so the page waits until the launch is known or given up.
+func (e *Engine) showPage(ctx context.Context, hubSession string, sessions []agterm.Session) error {
+	if e.pageLost == nil {
+		return nil
+	}
+	for _, s := range e.starts {
+		if s == e.pageLost && !s.launched {
+			return nil
+		}
+	}
+	if _, found := findSession(sessions, hubSession); found {
+		if _, err := e.window.EnsurePage(ctx, hubSession, e.Hub.URL()); err != nil {
+			return err
+		}
+	}
+	e.pageLost = nil
+	return nil
 }
 
 // launchIn restarts a pane with the launch line of the run, which gets a new id.

@@ -9,7 +9,6 @@ import (
 	"maps"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -38,7 +37,6 @@ const (
 
 	serverLog    = "server.log" // in the hub's data folder
 	hubWorkspace = "taskhub"    // the agterm workspace of the hub's session
-	leftPane     = "left"
 )
 
 // runUp handles "up", "up --rebind" and "up --all".
@@ -205,7 +203,7 @@ func up(ctx context.Context, hubName string, rebind bool, runner execx.Runner) (
 	if len(s.done) == 0 {
 		s.did("already running, nothing changed")
 	}
-	return strings.Join(s.done, ", ") + "; " + s.url(), nil
+	return strings.Join(s.done, ", ") + "; " + s.hub.URL(), nil
 }
 
 // starter is what the steps of up share.
@@ -218,8 +216,6 @@ type starter struct {
 }
 
 func (s *starter) did(what string) { s.done = append(s.done, what) }
-
-func (s *starter) url() string { return "http://" + address(s.hub.Port) + "/" }
 
 func address(port int) string { return net.JoinHostPort("127.0.0.1", strconv.Itoa(port)) }
 
@@ -286,7 +282,7 @@ func (s *starter) window(ctx context.Context, rebind bool) (window *agterm.Windo
 		if !rebind {
 			err = checkSameFolder(saved, next)
 		} else if saved != next {
-			err = s.checkLeft(ctx, windows[last])
+			err = checkLeft(ctx, s.runner, windows[last])
 		}
 		if err != nil {
 			return nil, err
@@ -337,28 +333,24 @@ func checkSameFolder(saved, now engine.Binding) error {
 		store.ErrMismatch, now.Root, now.Hub, now.Hub)
 }
 
-// checkLeft refuses to give up the window or the root that the hub has used while a session of the hub is still in
-// that window: its agent and the page would stay there, and another hub could get the window or the root.
-func (s *starter) checkLeft(ctx context.Context, old agterm.WindowInfo) error {
-	ids, err := s.db.Sessions(ctx)
-	if err != nil || len(ids) == 0 {
-		return err
-	}
+// checkLeft refuses to give up the window or the root that the hub has used while any session is in that window: an
+// agent, the page or a terminal of the hub would stay there, and another hub could get the window or the root.
+func checkLeft(ctx context.Context, runner execx.Runner, old agterm.WindowInfo) error {
 	if !old.Open {
-		return fmt.Errorf("the window %q is closed, and can have sessions of this hub; open it in agterm and run this command again", old.Name)
+		return fmt.Errorf("the window %q is closed, and can have sessions; open it in agterm, or delete it there with its sessions, and run this command again", old.Name)
 	}
-	tree, err := agterm.NewWindow(s.runner, old.ID).Tree(ctx)
+	tree, err := agterm.NewWindow(runner, old.ID).Tree(ctx)
 	if err != nil {
 		return err
 	}
 	var names []string
-	for _, id := range ids {
-		if session, found := tree.Local(id); found {
+	for _, workspace := range tree.Workspaces {
+		for _, session := range workspace.Sessions {
 			names = append(names, strconv.Quote(session.Name))
 		}
 	}
 	if len(names) > 0 {
-		return fmt.Errorf("the window %q still has sessions of this hub: %s; close them in agterm and run this command again, because their agents and the page would stay there",
+		return fmt.Errorf("the window %q still has sessions: %s; close them in agterm, or delete the window there, and run this command again, because agents, terminals and the page of this hub would stay there",
 			old.Name, strings.Join(names, ", "))
 	}
 	return nil
@@ -400,10 +392,10 @@ func stillUsed(other string, what error) error {
 		return err
 	}
 	if _, ok := cfg.Hubs[other]; !ok {
-		return fmt.Errorf("the hub %s is not in the config, but still uses %w; put it back into the config, or close its sessions in agterm and delete it with all its tasks: taskhub --hub %s down && rm -r ~/.local/share/taskhub/%s",
+		return fmt.Errorf("the hub %s is not in the config, but still uses %w; put it back into the config, or close all sessions in its window in agterm and delete it with all its tasks: taskhub --hub %s down && rm -r ~/.local/share/taskhub/%s",
 			other, what, other, other)
 	}
-	return fmt.Errorf("the hub %s still uses %w; move it to its new place in the config: taskhub --hub %s down; taskhub --hub %s up --rebind, which names the sessions that you must close first (if the two hubs swap, first give one of them a third window or root)",
+	return fmt.Errorf("the hub %s still uses %w; move it to its new place in the config: taskhub --hub %s down; taskhub --hub %s up --rebind, which names the sessions that you must close first (if the two hubs swap, first give one of them a third window or root; if the folders of both were renamed or replaced, put the old ones back, or close all sessions in the old window of one hub and delete that window in agterm)",
 		other, what, other, other)
 }
 
@@ -467,21 +459,14 @@ func (s *starter) show(ctx context.Context, window *agterm.Window, id string) er
 	if err := window.Select(ctx, id); err != nil {
 		return err
 	}
-	tree, err := window.Tree(ctx)
-	if err != nil {
-		return err
+	opened, err := window.EnsurePage(ctx, id, s.hub.URL())
+	if errors.Is(err, agterm.ErrRefused) {
+		return fmt.Errorf("%w; if something else covers the left pane of the hub's session, close it with Cmd-W and run up again", err)
 	}
-	session, _ := tree.Local(id)
-	if !slices.Contains(session.PaneOverlays, leftPane) {
+	if opened {
 		s.did("opened the page")
-		return window.OpenPage(ctx, id, s.url())
 	}
-	for _, page := range session.Pages {
-		if u, err := url.Parse(page.URL); err == nil && page.Pane == leftPane && u.Host == address(s.hub.Port) {
-			return nil
-		}
-	}
-	return errors.New("something else covers the left pane of the hub's session; close it with Cmd-W and run up again")
+	return err
 }
 
 // startServer starts the server in a session of its own, so that it stays when this terminal closes. ended is

@@ -23,7 +23,8 @@ type stateJSON struct {
 	Tasks      []taskJSON    `json:"tasks"`
 	Journal    []journalJSON `json:"journal"`
 	Chat       []entryJSON   `json:"chat"`
-	ChatRead   int64         `json:"chat_read"` // the last message in Chat that the user has seen
+	ChatRead   int64         `json:"chat_read"`  // the last message in Chat that the user has seen
+	ChatDraft  string        `json:"chat_draft"` // typed for the router and not sent
 }
 
 type countsJSON struct {
@@ -147,7 +148,7 @@ func (s *Server) state(r *http.Request) (any, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	out := stateJSON{Title: s.Hub.Title, Now: p.Now, Autopilot: p.Autopilot, Correction: p.Correction, ChatRead: p.ChatRead,
+	out := stateJSON{Title: s.Hub.Title, Now: p.Now, Autopilot: p.Autopilot, Correction: p.Correction, ChatRead: p.ChatRead, ChatDraft: p.ChatDraft,
 		Tasks: []taskJSON{}, Journal: []journalJSON{}}
 	for _, card := range p.Tasks {
 		task, err := s.taskJSON(card)

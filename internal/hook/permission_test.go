@@ -146,6 +146,7 @@ func TestPermissionOptions(t *testing.T) {
 		"outside":           {dirs(outside), ""},
 		"one outside":       {dirs(root, outside), ""},
 		"link inside":       {dirs(filepath.Join(root, "inner")), "Yes, and allow the directory " + root + "/sub (this session)"},
+		"link and target":   {dirs(filepath.Join(root, "inner"), filepath.Join(root, "sub")), "Yes, and allow the directory " + root + "/sub (this session)"},
 		"link to outside":   {dirs(filepath.Join(root, "link")), ""},
 		"parent":            {dirs(root + "/link/../sub"), ""},
 		"missing directory": {dirs(filepath.Join(root, "nope")), ""},

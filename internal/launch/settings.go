@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/asphodel-labs/taskhub/internal/images"
 	"github.com/asphodel-labs/taskhub/internal/prompts"
 )
 
@@ -55,6 +56,13 @@ func reportRules(command string) []string {
 	return append(rules, fmt.Sprintf("Bash(%s history)", command))
 }
 
+// imageRule allows reading the images of the hub with the data folder dir, and nothing else: without it each image
+// from the user would ask for permission. Two slashes start an absolute path; after one, Claude Code would look in
+// the folder of the settings file.
+func imageRule(dir string) string {
+	return fmt.Sprintf("Read(/%s/**)", filepath.Join(dir, images.Folder))
+}
+
 // hookCalls returns a function for the hooks that call taskhub, and the hook that waits for texts.
 func hookCalls(command string) (call func(name string) hook, wait hook) {
 	call = func(name string) hook { return hook{Type: "command", Command: command + " hook " + name} }
@@ -65,14 +73,15 @@ func hookCalls(command string) (call func(name string) hook, wait hook) {
 
 func group(hooks ...hook) []hookGroup { return []hookGroup{{Hooks: hooks}} }
 
-// agentSettings returns the settings of a hub's agents. Each hook calls the binary by its full path.
-func agentSettings(binary, hub string) settings {
+// agentSettings returns the settings of the agents of the hub with the data folder dir. Each hook calls the binary
+// by its full path.
+func agentSettings(dir, binary, hub string) settings {
 	command := prompts.Command(binary, hub)
 	call, wait := hookCalls(command)
 	permission := call("permission")
 	permission.Timeout = waitTimeout
 
-	return settings{Permissions: permissions{Allow: reportRules(command)}, Hooks: map[string][]hookGroup{
+	return settings{Permissions: permissions{Allow: append(reportRules(command), imageRule(dir))}, Hooks: map[string][]hookGroup{
 		"SessionStart":       group(call("start"), wait),
 		"UserPromptSubmit":   group(call("prompt"), wait),
 		"PostToolUse":        group(call("tool"), wait),
@@ -87,7 +96,7 @@ func agentSettings(binary, hub string) settings {
 
 // writeFiles saves the settings and the system prompt of the hub's agents in dir.
 func writeFiles(dir, binary, hub string) error {
-	return saveFiles(dir, settingsFile, agentSettings(binary, hub), promptFile, prompts.Agent(prompts.Command(binary, hub)))
+	return saveFiles(dir, settingsFile, agentSettings(dir, binary, hub), promptFile, prompts.Agent(prompts.Command(binary, hub)))
 }
 
 func saveFiles(dir, settingsName string, set settings, promptName, prompt string) error {

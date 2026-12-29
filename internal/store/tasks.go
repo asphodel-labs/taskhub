@@ -85,9 +85,13 @@ func (s *Store) SetTaskState(ctx context.Context, id int64, to TaskState) error 
 	return s.write(ctx, func(tx *sql.Tx) error { return setTaskState(ctx, tx, id, to) })
 }
 
-// SetDraft saves the text in a task's input box, and the question that it was written for, 0 for none.
+// SetDraft saves the text in a task's input box, or in the box for the router if id is 0, and the question that it was
+// written for, 0 for none.
 func (s *Store) SetDraft(ctx context.Context, id int64, text string, question int64) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
+		if id == 0 {
+			return setMeta(ctx, tx, metaChatDraft, text)
+		}
 		n, err := change(ctx, tx, "save draft", `UPDATE tasks SET draft = ?, draft_question = ? WHERE id = ?`, text, question, id)
 		if err == nil && n == 0 {
 			return fmt.Errorf("task %d: %w", id, ErrNotFound)
@@ -96,9 +100,13 @@ func (s *Store) SetDraft(ctx context.Context, id int64, text string, question in
 	})
 }
 
-// clearDraft forgets a task's draft if it is the text that the user has sent, written for the same question, 0 for
-// none. Another one was written in another window of the page, and stays.
+// clearDraft forgets the draft of a task, or of the router if id is 0, if it is the text that the user has sent, written
+// for the same question, 0 for none. Another one was written in another window of the page, and stays.
 func clearDraft(ctx context.Context, tx *sql.Tx, id int64, sent string, question int64) error {
+	if id == 0 {
+		_, err := change(ctx, tx, "clear draft", `UPDATE meta SET value = '' WHERE key = ? AND value = ?`, metaChatDraft, sent)
+		return err
+	}
 	_, err := change(ctx, tx, "clear draft",
 		`UPDATE tasks SET draft = '', draft_question = 0 WHERE id = ? AND draft = ? AND draft_question = ?`, id, sent, question)
 	return err

@@ -417,24 +417,47 @@ export const reportedAt = (messages) => messages.findLast(({ author, recipient }
 
 // --- the document of a question ---
 
-const sameLines = (a, b) => a.from === b.from && a.to === b.to;
+// A note with a question is the answer to that question of the agent in the document, counted from 1.
+const sameLines = (a, b) => a.from === b.from && a.to === b.to && (a.question ?? 0) === (b.question ?? 0);
 
 export const noteAt = (notes, lines) => notes.find((note) => sameLines(note, lines)) ?? null;
 
 /** Returns the notes, in the order of the file, with this one in place of the one on the same lines. Without a text the
  * note is deleted. A note on the whole file has the lines 0 to 0. */
-export function setNote(notes, { from, to, text }) {
-  const rest = notes.filter((note) => !sameLines(note, { from, to }));
-  return (text.trim() === '' ? rest : [...rest, { from, to, text }]).sort((a, b) => a.from - b.from || a.to - b.to);
+export function setNote(notes, { from, to, text, question }) {
+  const note = { from, to, text, ...(question ? { question } : {}) };
+  const rest = notes.filter((one) => !sameLines(one, note));
+  return (text.trim() === '' ? rest : [...rest, note]).sort((a, b) => a.from - b.from || a.to - b.to || (a.question ?? 0) - (b.question ?? 0));
 }
+
+/** Returns the answer to a question in the document: picked is the position of its option, or -1, and words are the
+ * user's own. question has its number. */
+export function answerAt(notes, question) {
+  const text = noteAt(notes, question)?.text ?? '';
+  const picked = question.options.findIndex((_, index) => option(question, index).text === text.trim());
+  return { picked, words: picked < 0 ? text : '' };
+}
+
+/** Returns the position of the block that a question stands below: the last one that starts before the end of its lines.
+ * The first block is for the whole file and has the lines 0 to 0. */
+export const blockOf = (blocks, { to }) => blocks.findLastIndex(({ from }) => from <= to);
 
 export const linesOf = ({ from, to }) => (from === 0 ? 'Whole file' : from === to ? `Line ${from}` : `Lines ${from}-${to}`);
 
 /** Returns notes as text, for a page that cannot ask its hub for it any more. */
-export const notesText = ({ name, notes }) => [`Notes on ${name}:`, ...notes.map((note) => `## ${linesOf(note).toLowerCase()}\n${note.text.trim()}`)].join('\n\n');
+export const notesText = ({ name, notes }) => [`Notes on ${name}:`, ...notes.map((note) => `## ${linesOf(note).toLowerCase()}${note.question ? `, answer to question ${note.question}` : ''}\n${note.text.trim()}`)].join('\n\n');
 
-/** Returns the number of notes on a question's document. draft has those that the hub may not have yet, or is null. */
-export const noteCount = (question, draft) => draft?.text.notes.length ?? question.notes;
+/** Returns the number of notes on a question's document, and of answers to the questions in it. */
+export const countNotes = (notes) => {
+  const replied = notes.filter(({ question }) => question).length;
+  return { notes: notes.length - replied, replied };
+};
+
+/** Says how much the user has written on a document with so many questions, or returns ''. */
+export const countLine = (asked, { notes, replied }) => [asked > 0 && `${replied} of ${several(asked, 'question')} answered`, notes > 0 && several(notes, 'note')].filter(Boolean).join(' · ');
+
+/** Is countLine for a question's card. draft has the notes that the hub may not have yet, or is null. */
+export const noteLine = (question, draft) => countLine(question.asked, draft ? countNotes(draft.text.notes) : question);
 
 /** Returns what a page needs to save the notes on a document that it opens, see NotesSave in the hub: the notes of the hub,
  * or the draft that the hub may not have yet. */
@@ -463,23 +486,24 @@ export const hasNothingToSend = ({ notes }, { status, notesText }) => status ===
 
 /** Says at the entry of a closed question that notes on its document did not go to the agent with an answer, or returns
  * ''. The user can still have sent them as a text of his own. draft has notes that the hub did not save, or is null. */
-export function unsentNotes({ unsent_notes: unsent, answered }, draft) {
+export function unsentNotes({ unsent_notes: unsent, asked, answered }, draft) {
   const count = draft?.text.notes.length ?? unsent;
   if (count === 0) {
     return '';
   }
-  return answered ? 'your last changes to the notes were not sent' : `${several(count, 'note')} ${count === 1 ? 'was' : 'were'} not sent with an answer`;
+  const what = asked > 0 ? `${count} ${count === 1 ? 'answer or note' : 'answers and notes'}` : several(count, 'note');
+  return answered ? 'your last changes to the notes were not sent' : `${what} ${count === 1 ? 'was' : 'were'} not sent with an answer`;
 }
 
 /** Says what the user can do with an open document: edit is true while notes can be written, put offers to move the notes
  * into the text box, line says why. unsaved means that the hub does not have the last notes, unsent is the number of
  * those that it has and no answer has sent, answered that the user answered the question with those that it had. */
-export function documentState({ open, notes, unsaved, unsent, answered }) {
+export function documentState({ open, notes, unsaved, unsent, answered, asked = 0 }) {
   if (open) {
     return { edit: true, put: false, line: '' };
   }
   const put = unsaved ? notes.length > 0 : unsent > 0;
-  const missing = answered ? 'your last changes to the notes' : 'these notes';
+  const missing = answered ? 'your last changes to the notes' : asked > 0 ? 'these answers and notes' : 'these notes';
   return { edit: false, put, line: put ? `This question is over. The agent did not get ${missing}.` : 'This question is over, so the document can only be read.' };
 }
 

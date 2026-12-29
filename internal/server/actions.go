@@ -146,7 +146,17 @@ func (s *Server) document(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := documentJSON{Name: d.Name, Kind: d.Kind, Notes: d.Notes, Open: q.State == store.QuestionOpen}
+	if q.AnsweredBy == store.AuthorAutopilot { // it gave the recommended answers, and had no notes
+		d.Notes = d.Recommended()
+	}
+	out := documentJSON{Name: d.Name, Kind: d.Kind, Notes: d.Notes, Open: q.State == store.QuestionOpen, Questions: []placeJSON{}}
+	for _, one := range d.Questions {
+		text, err := toHTML(one.Text, folder{}) // without links to files, as in the document
+		if err != nil {
+			return nil, err
+		}
+		out.Questions = append(out.Questions, placeJSON{one.From, one.To, one.Text, text, one.Options, one.Recommended})
+	}
 	if out.HTML, err = documentHTML(d); err != nil {
 		return nil, err
 	}

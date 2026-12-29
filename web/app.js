@@ -256,7 +256,7 @@ function drawSide(onlyTimes = false) {
     : [h('ol', { class: chat ? 'chat' : 'journal', 'data-key': tab }, ...view.withDays(lines, time))], true);
 }
 
-const pickOf = (question) => ({ at: question.recommended ?? 0, picked: -1, sending: running.has(`reply${question.id}`), notes: logic.noteCount(question, noteDrafts.get(question.id)), ...picks.get(question.id) });
+const pickOf = (question) => ({ at: question.recommended ?? 0, picked: -1, sending: running.has(`reply${question.id}`), notes: logic.noteLine(question, noteDrafts.get(question.id)), ...picks.get(question.id) });
 
 const receipts = logic.receipts((name, upTo) => (name === 'chat' ? post('/api/chat/read', { message: upTo }) : post(`/api/tasks/${name}/read`, { finished_at: upTo })));
 
@@ -779,12 +779,12 @@ const review = reader({
 async function openDocument(question) {
   const task = taskID;
   await noteDrafts.flush(question);
-  const { name, html, notes, open } = await (await get(`/api/documents/${question}`)).json();
+  const { name, html, notes, questions, open } = await (await get(`/api/documents/${question}`)).json();
   if (closed || task !== taskID) {
     return;
   }
   const waiting = noteDrafts.get(question);
-  const opened = { ...logic.pageNotes(notes, waiting), question, name, html, open, at: reviews.get(question)?.at ?? 0, sending: false, problem: waiting ? notesProblem(question) : '', merged: reviews.get(question)?.merged ?? false };
+  const opened = { ...logic.pageNotes(notes, waiting), question, name, html, questions, open, at: reviews.get(question)?.at ?? 0, sending: false, problem: waiting ? notesProblem(question) : '', merged: reviews.get(question)?.merged ?? false };
   if (open || waiting) {
     reviews.set(question, opened);
   }
@@ -809,7 +809,7 @@ function drawDocument() {
     opened.open &&= questionOf(question) !== undefined;
   }
   const { text, html, unsent_notes: unsent, answered } = reviewEntry(question);
-  const can = logic.documentState({ open: opened.open, notes, unsaved: noteDrafts.get(question) !== null, unsent, answered });
+  const can = logic.documentState({ open: opened.open, notes, unsaved: noteDrafts.get(question) !== null, unsent, answered, asked: opened.questions.length });
   review.draw({ text, html, ...can, edit: can.edit && !opened.sending });
 }
 

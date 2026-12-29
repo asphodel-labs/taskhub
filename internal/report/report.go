@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -57,7 +58,7 @@ var commands = map[string]Command{
 	"stage":   {"stage STAGE 'phrase' [--left MINUTES]", map[string]bool{"left": true}, Call.stage},
 	"plan":    {"plan DONE 'step' 'step' ...", nil, Call.plan},
 	"need":    {"need 'question' ['answer' ...] [--image FILE]", map[string]bool{"image": true}, Call.need},
-	"review":  {"review FILE 'question' ['answer' ...]", nil, Call.review},
+	"review":  {"review FILE 'question' ['answer' ...] [--at 'LINES: question']", map[string]bool{"at": true}, Call.review},
 	"finish":  {"finish 'result' --good|--bad|--answer", map[string]bool{"good": false, "bad": false, "answer": false}, Call.finish},
 	"moved":   {"moved 'who'", nil, Call.moved},
 	"reply":   {"reply NUMBER 'text'", nil, Call.reply},
@@ -203,7 +204,8 @@ func question(text string, options []string) (store.Question, error) {
 	return q, nil
 }
 
-// review asks a question about a file. The user reads a copy of it and can write notes on its lines.
+// review asks a question about a file, and with --at also about certain lines of it. The user reads a copy of the file
+// and can write notes on its lines.
 func (c Call) review(ctx context.Context) (string, error) {
 	if err := c.Args.Count(2, -1); err != nil {
 		return "", err
@@ -228,11 +230,66 @@ func (c Call) review(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("the file %s: %w", path, err)
 	}
+	for _, value := range c.Args.Flags["at"] {
+		one, err := documentQuestion(value, len(document.Lines()))
+		if err != nil {
+			return "", err
+		}
+		if q.Recommended != nil && one.Recommended == nil {
+			return "", fmt.Errorf("the question --at %q has no recommended answer, so it waits for the user: "+
+				"recommend an answer to it, or none for the whole file", firstLine(value))
+		}
+		document.Questions = append(document.Questions, one)
+	}
 	q.Document = &document
 	if _, err := c.Store.OpenQuestion(ctx, c.Caller, q); err != nil {
 		return "", err
 	}
 	return "The user sees the question with a copy of the file. " + endTurn, nil
+}
+
+// atLines matches the value of --at: one line or a range, and the question.
+var atLines = regexp.MustCompile(`(?s)^\s*(\d+)(?:-(\d+))?:(.*)$`)
+
+func firstLine(text string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	return line
+}
+
+// documentQuestion reads the value of --at. The lines at its end that start with "- " are the answers to click. lines
+// is the number of lines of the file.
+func documentQuestion(value string, lines int) (store.DocumentQuestion, error) {
+	m := atLines.FindStringSubmatch(value)
+	if m == nil {
+		return store.DocumentQuestion{}, BadUsage("--at %q does not start with the lines, such as '12: question' or '12-15: question'", firstLine(value))
+	}
+	from, err := strconv.Atoi(m[1])
+	to := from
+	if err == nil && m[2] != "" {
+		to, err = strconv.Atoi(m[2])
+	}
+	if err != nil || from < 1 || to < from || to > lines {
+		return store.DocumentQuestion{}, fmt.Errorf("--at %q: the file has the lines 1-%d", firstLine(value), lines)
+	}
+	text := strings.Split(strings.TrimSpace(m[3]), "\n")
+	var options []string
+	for len(text) > 0 {
+		option, ok := strings.CutPrefix(strings.TrimSpace(text[len(text)-1]), "- ")
+		if !ok {
+			break
+		}
+		options = append([]string{option}, options...)
+		text = text[:len(text)-1]
+	}
+	asked := strings.TrimSpace(strings.Join(text, "\n"))
+	if asked == "" {
+		return store.DocumentQuestion{}, BadUsage("--at %q has no question", firstLine(value))
+	}
+	q, err := question(asked, options)
+	if err != nil {
+		return store.DocumentQuestion{}, fmt.Errorf("--at %q: %w", firstLine(value), err)
+	}
+	return store.DocumentQuestion{From: from, To: to, Text: asked, Options: q.Options, Recommended: q.Recommended}, nil
 }
 
 func (c Call) finish(ctx context.Context) (string, error) {

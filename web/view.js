@@ -288,7 +288,7 @@ function questionCard(question, task, entry, time, autopilot, { at, picked, send
     h('div', { 'data-key': 'asked' }, requestBody(question.text, question.html), pictures(entry?.images ?? [])),
     question.second ? h('div', { class: 'line', 'data-key': 'second' }, button('Open session', 'open', { task }),
       h('span', { class: 'help' }, options.length === 0 ? 'This can be answered only there.' : 'Shows the whole screen of the second agent.')) : null,
-    question.document ? documentLine(id, question.document, notes > 0 ? logic.several(notes, 'note') : '') : null,
+    question.document ? documentLine(id, question.document, notes) : null,
     options.length === 0 ? null : h('div', { class: 'options', 'data-key': 'options', role: 'radiogroup', 'aria-labelledby': title }, ...options.map((_, index) => {
       const { text, recommended, scope } = logic.option(question, index);
       return h('button', { type: 'button', role: 'radio', 'aria-checked': String(index === picked), tabindex: index === at ? '0' : '-1', 'data-do': 'pick', 'data-question': id, 'data-index': index,
@@ -313,11 +313,11 @@ const offerCard = ({ id, text }) => h('section', { class: 'card', 'data-key': `o
 const mergedNotes = 'Another page has changed the notes too. This page shows all of them now. A note that both have changed has both texts.';
 
 /** Makes the head of an open document. */
-export const documentHead = ({ question, name, notes, sending, problem, merged }, { text, html, edit, put, line }) => [
+export const documentHead = ({ question, name, notes, questions, sending, problem, merged }, { text, html, edit, put, line }) => [
   h('div', { class: 'line head' }, h('h2', { id: 'review-title', tabindex: '-1' }, name),
-    h('span', { class: 'chip' }, logic.several(notes.length, 'note')),
-    edit || sending ? button(sending ? 'Sending…' : 'Send notes', 'send-notes', { question }, { class: 'reply', disabled: sending || notes.length === 0 }) : null,
-    put ? button('Put the notes into the text box', 'put-notes', { question }, { class: 'main' }) : null,
+    h('span', { class: 'chip' }, logic.countLine(questions.length, logic.countNotes(notes)) || 'no notes'),
+    edit || sending ? button(sending ? 'Sending…' : questions.length > 0 ? 'Send answers' : 'Send notes', 'send-notes', { question }, { class: 'reply', disabled: sending || notes.length === 0 }) : null,
+    put ? button(questions.length > 0 ? 'Put answers and notes into the text box' : 'Put the notes into the text box', 'put-notes', { question }, { class: 'main' }) : null,
     button('Back to the task', 'close-document', {}, { title: 'Back to the task (Esc)' })),
   h('div', { class: 'asked', 'data-key': 'asked' }, requestBody(text, html)),
   h('p', { class: 'help', 'data-key': 'help' }, ...(line ? [line] : ['Click a paragraph or a line to write a note.', h('span', { class: 'keys' }, ' ↑↓ move · ↵ writes a note · Esc goes back')])),
@@ -330,6 +330,16 @@ const noteButton = (label, action, attributes = {}) => h('button', { type: 'butt
 export const documentNote = (note, edit) => h('div', { class: 'review-note', 'data-lines': `${note.from}-${note.to}` },
   h('p', { class: 'label' }, logic.linesOf(note)), h('p', { class: 'words' }, note.text),
   edit ? h('div', { class: 'line' }, noteButton('Change', 'edit'), noteButton('Delete', 'delete')) : null);
+
+/** Makes the card of a question in the document. number is its place in the list, from 1. The reader sets the answer. */
+export const placeQuestion = (question, number) => h('section', { class: 'review-question', 'data-number': number, 'aria-label': `Question: ${logic.linesOf(question)}` },
+  h('p', { class: 'label' }, `Question · ${logic.linesOf(question)}`), body(question.text, question.html),
+  question.options.length === 0 ? null : h('div', { class: 'options', role: 'radiogroup', 'aria-label': 'Answers' }, ...question.options.map((_, index) => {
+    const { text, recommended } = logic.option(question, index);
+    return h('button', { type: 'button', role: 'radio', 'data-index': index }, h('span', { class: 'dot' }),
+      h('span', { class: 'choice' }, text, recommended ? h('span', { class: 'chip good' }, 'recommended') : null));
+  })),
+  h('textarea', { rows: '1', placeholder: question.options.length === 0 ? 'Your answer' : 'Or answer in your own words', 'aria-label': `Your answer: ${logic.linesOf(question)}` }));
 
 /** Makes the field for a note. */
 export const noteField = (lines) => h('div', { class: 'review-note field' },

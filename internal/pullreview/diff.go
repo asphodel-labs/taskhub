@@ -132,12 +132,54 @@ func (d Diff) Hunks(ctx context.Context, path, old string) (hunks []Hunk, tooLar
 	if old != "" {
 		paths = append(paths, old)
 	}
-	out, err := d.git(ctx, append([]string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--unified=3", "--inter-hunk-context=0", d.Base, d.Head, "--"}, paths...)...)
+	out, err := d.git(ctx, append([]string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "--unified=3", "--inter-hunk-context=0", d.Base, d.Head, "--"}, paths...)...)
 	if err != nil {
 		return nil, false, err
 	}
-	hunks, tooLarge = parseHunks(out)
+	if old == "" {
+		old = path
+	}
+	hunks, tooLarge = parseHunks(only(out, "diff --git "+quoted("a/"+old)+" "+quoted("b/"+path)))
 	return hunks, tooLarge, nil
+}
+
+// only returns the part of a diff that begins with this line. Git also gives the files of a folder that has the name of a removed file.
+func only(diff, head string) string {
+	const start = "\ndiff --git " // lines of files have another character before it
+	var parts []string
+	for part := range strings.SplitSeq("\n"+diff, start) {
+		if part != "" {
+			parts = append(parts, strings.TrimPrefix(start, "\n")+part)
+		}
+	}
+	if len(parts) == 1 {
+		return diff
+	}
+	var own strings.Builder // two parts if a file became a link
+	for _, part := range parts {
+		if line, _, _ := strings.Cut(part, "\n"); line == head {
+			own.WriteString(part + "\n")
+		}
+	}
+	return own.String()
+}
+
+// quoted writes a name as git does with core.quotePath=false.
+func quoted(name string) string {
+	var b strings.Builder
+	for _, c := range []byte(name) {
+		if at := strings.IndexByte("\a\b\t\n\v\f\r\"\\", c); at >= 0 {
+			b.WriteString(`\` + `abtnvfr"\`[at:at+1])
+		} else if c < ' ' || c == 0x7f {
+			fmt.Fprintf(&b, `\%03o`, c)
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	if b.Len() == len(name) {
+		return name
+	}
+	return `"` + b.String() + `"`
 }
 
 func parseHunks(diff string) (hunks []Hunk, tooLarge bool) {

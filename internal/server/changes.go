@@ -317,8 +317,10 @@ func (s *Server) savePullNote(r *http.Request, at pullPlace) (any, error) {
 	var in struct {
 		ID        string      `json:"id"`
 		Text      string      `json:"text"`
-		New       bool        `json:"new"` // the hub may not have it yet; then the next ones say where it is
-		Base      string      `json:"base"`
+		Page      string      `json:"page"` // this and the next two as in store.PullNoteWrite
+		Number    int64       `json:"number"`
+		Seen      int64       `json:"seen"`
+		Base      string      `json:"base"` // the commits between which the user saw the lines
 		Head      string      `json:"head"`
 		Path      string      `json:"path"`
 		Old       string      `json:"old"`
@@ -329,24 +331,21 @@ func (s *Server) savePullNote(r *http.Request, at pullPlace) (any, error) {
 	if err := decode(r, &in); err != nil {
 		return nil, err
 	}
-	if !in.New {
-		return savedNote(s.Store.ChangePullNote(r.Context(), at.url, in.ID, in.Text))
-	}
-	if in.ID == "" || strings.TrimSpace(in.Text) == "" || in.Side != github.Left && in.Side != github.Right {
+	if in.ID == "" || in.Page == "" || in.Side != github.Left && in.Side != github.Right {
 		return nil, status(http.StatusBadRequest, "the note is not complete")
 	}
-	hunks, _, err := pullreview.Diff{Runner: s.Changes, Project: at.project, Base: in.Base, Head: in.Head}.Hunks(r.Context(), in.Path, in.Old)
-	if err != nil {
-		return nil, gitHubFailed(err)
+	note := store.PullNote{ID: in.ID, Path: in.Path, Side: string(in.Side), Line: in.Line, StartLine: in.StartLine, Text: in.Text}
+	if in.Seen == 0 && strings.TrimSpace(in.Text) != "" {
+		hunks, _, err := pullreview.Diff{Runner: s.Changes, Project: at.project, Base: in.Base, Head: in.Head}.Hunks(r.Context(), in.Path, in.Old)
+		if err != nil {
+			return nil, gitHubFailed(err)
+		}
+		var shown bool
+		if note.Quote, shown = pullreview.Lines(hunks, in.Side, in.StartLine, in.Line); !shown {
+			return nil, status(http.StatusBadRequest, "these lines are not in one change")
+		}
 	}
-	quote, shown := pullreview.Lines(hunks, in.Side, in.StartLine, in.Line)
-	if !shown {
-		return nil, status(http.StatusBadRequest, "these lines are not in one change")
-	}
-	return savedNote(s.Store.AddPullNote(r.Context(), at.url, store.PullNote{ID: in.ID, Path: in.Path, Side: string(in.Side), Line: in.Line, StartLine: in.StartLine, Quote: quote, Text: in.Text}))
-}
-
-func savedNote(version int64, err error) (any, error) {
+	version, err := s.Store.SavePullNote(r.Context(), at.url, note, store.PullNoteWrite{Page: in.Page, Number: in.Number, Seen: in.Seen})
 	return map[string]int64{"version": version}, err
 }
 

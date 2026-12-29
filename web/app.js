@@ -1101,32 +1101,72 @@ const changesKey = `taskhub ${hub} changes`;
 const repliesKey = `taskhub ${hub} replies`;
 const replies = new Map(JSON.parse(sessionStorage.getItem(repliesKey) ?? '[]')); // of each thread: the text that the user has not sent
 
-const pullNoteDrafts = logic.drafts(sessionStorage, pullNotesKey, async ({ task: id, text: { api, url, ...note } }) => {
-  if (note.text.trim() === '' && !changes.inHub(id)) {
-    return true; // the hub never got it
+const notePage = crypto.randomUUID(); // with the number of each change, so that the hub knows a change of this page from one of another
+let noteNumber = 0;
+const noteIDs = new Set(); // of the notes that this page has saved, or tried to
+const copies = new Map(); // of notes that another page has changed: {id, last}, the new note that has the text of this page up to its change last
+
+const pullNoteDrafts = logic.drafts(sessionStorage, pullNotesKey, async ({ task: id, text: note }) => {
+  const copy = copies.get(id);
+  if (copy && note.page === notePage && note.number <= copy.last) { // typed before this page knew it
+    keepPullNote({ ...note, id: copy.id, seen: 0 });
+    return true;
   }
+  const { api, url, ...rest } = note;
+  const where = `at ${note.path} of ${logic.pullName(url)}`;
+  const tell = (line) => {
+    if (!changes.shown() && !closed) {
+      say(line, true);
+    }
+  };
   try {
-    const body = JSON.stringify({ ...note, new: !changes.inHub(id) });
+    const body = JSON.stringify(rest);
     const { version } = await (await call('POST', `${api}/changes/note`, body, {}, body.length < maxKeepalive)).json();
-    changes.saved(id, version, '');
+    changes.saved(id, version);
     return true;
   } catch (error) {
-    const line = `Your note at ${note.path} of ${logic.pullName(url)} was not saved: ${error.message}.`;
-    if (!closed) {
-      changes.saved(id, 0, line);
-      if (!changes.shown()) {
-        say(line, true);
-      }
+    if (error.status !== 409) {
+      const line = `Your note ${where} was not saved: ${error.message}.`;
+      changes.notSaved(id, line);
+      tell(line);
+      return false; // the page keeps it and tries again
     }
-    return false; // the page keeps it and tries again
+    const isDeleted = note.text.trim() === '';
+    const line = isDeleted ? `Your note ${where} was not deleted, because it was changed or sent on another page. Refresh to see it.`
+      : `Your note ${where} was also changed, sent or deleted on another page. Your text is now a note of its own. Refresh to see all notes.`;
+    const own = isDeleted ? null : crypto.randomUUID();
+    if (own) {
+      copies.set(id, { id: own, last: noteNumber });
+      keepPullNote({ ...note, id: own, seen: 0 });
+    }
+    changes.copied(id, own, line);
+    tell(line);
+    return true;
   }
 });
+pullNoteDrafts.all().forEach(({ task }) => noteIDs.add(task));
+
+/** Keeps a note until the hub has it. */
+function keepPullNote(note) {
+  if (!(pullNoteDrafts.get(note.id)?.text.number > note.number)) {
+    noteIDs.add(note.id);
+    pullNoteDrafts.keep(note.id, note);
+  }
+}
+
+/** Returns the notes of a pull request that the hub may not have. */
+const unsavedNotes = (url) => [...noteIDs].map((id) => pullNoteDrafts.get(id)?.text).filter((note) => note?.url === url);
 
 const changes = changesView({
   call: (method, path, body, limit) => call(method, path, body === undefined ? undefined : JSON.stringify(body), {}, false, limit),
   confirm,
-  keep: (id, note) => pullNoteDrafts.keep(id, note),
-  flush: () => Promise.all(pullNoteDrafts.all().map(({ task }) => pullNoteDrafts.flush(task))),
+  keep: (note) => keepPullNote({ ...note, page: notePage, number: noteNumber += 1 }),
+  unsaved: unsavedNotes,
+  async flush() {
+    for (let i = 0; i < 2; i += 1) { // the first time can make copies
+      await Promise.all([...noteIDs].map((id) => pullNoteDrafts.flush(id)));
+    }
+  },
   replies,
   keepReplies() {
     try {

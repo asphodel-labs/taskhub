@@ -94,7 +94,7 @@ func (h *hub) changes() (c changesJSON) {
 
 func (h *hub) addNote(id, text string, line int) {
 	h.Helper()
-	h.post(http.StatusOK, "/api/pulls/1/changes/note", `{"id":%q,"text":%q,"new":true,"base":%q,"head":%q,"path":"a.txt","side":"RIGHT","line":%d,"start_line":2}`, id, text, baseCommit, headCommit, line)
+	h.post(http.StatusOK, "/api/pulls/1/changes/note", `{"id":%q,"text":%q,"page":"p","base":%q,"head":%q,"path":"a.txt","side":"RIGHT","line":%d,"start_line":2}`, id, text, baseCommit, headCommit, line)
 }
 
 func sendBody(notes string) string {
@@ -149,10 +149,10 @@ func TestChanges(t *testing.T) {
 func TestSendPullNotes(t *testing.T) {
 	const send = "/api/pulls/1/changes/send"
 	h, gh := newChangesHub(t)
-	h.post(http.StatusBadRequest, "/api/pulls/1/changes/note", `{"id":"x","text":"t","new":true,"base":%q,"head":%q,"path":"a.txt","side":"RIGHT","line":9,"start_line":9}`, baseCommit, headCommit)
+	h.post(http.StatusBadRequest, "/api/pulls/1/changes/note", `{"id":"x","text":"t","page":"p","base":%q,"head":%q,"path":"a.txt","side":"RIGHT","line":9,"start_line":9}`, baseCommit, headCommit)
 	h.addNote("n1", "why?", 3)
 	h.addNote("n2", "and this", 2)
-	if got := h.post(http.StatusOK, "/api/pulls/1/changes/note", `{"id":"n1","text":"why now?"}`); strings.TrimSpace(got.body) != `{"version":2}` {
+	if got := h.post(http.StatusOK, "/api/pulls/1/changes/note", `{"id":"n1","text":"why now?","page":"q","seen":1,"side":"RIGHT"}`); strings.TrimSpace(got.body) != `{"version":2}` {
 		t.Errorf("version after a change = %s", got.body)
 	}
 	if notes := h.changes().Notes; len(notes) != 2 || !notes[0].Fits || notes[1].Quote != "<two>\nthree" {
@@ -207,7 +207,7 @@ func TestSendPullNotes(t *testing.T) {
 	if n := h.changes().Notes[1]; n.Attempt == "" || n.Sending {
 		t.Errorf("after a restart = %+v", n)
 	}
-	h.post(http.StatusConflict, "/api/pulls/1/changes/note", `{"id":"n1","text":"late"}`)
+	h.post(http.StatusConflict, "/api/pulls/1/changes/note", `{"id":"n1","text":"late","page":"q","number":1,"seen":2,"side":"RIGHT"}`)
 	h.post(http.StatusConflict, send, "%s", sendBody(`{"id":"n1","version":2}`))
 	h.post(http.StatusNoContent, "/api/pulls/1/changes/decide", "%s", decide)
 	h.post(http.StatusConflict, "/api/pulls/1/changes/decide", "%s", decide)

@@ -335,7 +335,7 @@ var refusals = map[int][]error{
 	http.StatusNotFound:   {store.ErrNotFound},
 	http.StatusConflict: {store.ErrQuestionClosed, store.ErrOfferClosed, store.ErrNotUncertain, store.ErrStale, store.ErrNotStale,
 		store.ErrResending, store.ErrNotUnfinished, store.ErrAttachment, store.ErrSendKey, store.ErrChanged, store.ErrNoOpenSession, store.ErrTaskState,
-		store.ErrRunExists, store.ErrRunNotActive, store.ErrFormClosed, store.ErrNoteGone, store.ErrNotesChanged, store.ErrAttempt},
+		store.ErrRunExists, store.ErrRunNotActive, store.ErrFormClosed, store.ErrNotesChanged, store.ErrAttempt},
 	http.StatusUnsupportedMediaType: {images.ErrType},
 }
 

@@ -110,6 +110,20 @@ func TestHunks(t *testing.T) {
 	}
 }
 
+func TestHunksOfOneFile(t *testing.T) {
+	const patch = "diff --git a/foo b/foo\ndeleted file mode 100644\n--- a/foo\n+++ /dev/null\n@@ -1 +0,0 @@\n-old\n" +
+		"diff --git a/foo/bar b/foo/bar\nnew file mode 100644\n--- /dev/null\n+++ b/foo/bar\n@@ -0,0 +1 @@\n+new\n"
+	hunks, _, err := Diff{Runner: &repository{out: patch}, Base: baseCommit, Head: headCommit}.Hunks(t.Context(), "foo", "")
+	if want := []Hunk{{Rows: []Row{{Old: 1, Text: "old"}}}}; err != nil || !reflect.DeepEqual(hunks, want) {
+		t.Errorf("a file that became a folder = %+v, %v", hunks, err)
+	}
+	for name, want := range map[string]string{"a/\u00fc b": "a/\u00fc b", "a/\t\"\\\x01": `"a/\t\"\\\001"`} {
+		if got := quoted(name); got != want {
+			t.Errorf("%q = %s, want %s", name, got, want)
+		}
+	}
+}
+
 func TestColor(t *testing.T) {
 	const before, after = "package a\n\n/*\none\ntwo\n*/\nvar x = 1\n", "package a\n\n/*\none\nthree <script>\n*/\nvar x = \"<b>\"\n"
 	files := map[string]string{baseCommit + ":old.go": before, headCommit + ":a.go": after, headCommit + ":big.go": strings.Repeat("x", maxColored+1)}

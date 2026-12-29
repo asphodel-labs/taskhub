@@ -13,9 +13,7 @@ import (
 var pullNotesSchema string
 
 var (
-	// ErrNoteGone means that a note was sent or deleted in the meantime.
-	ErrNoteGone = errors.New("this note was sent or deleted on another page")
-	// ErrNotesChanged means that the notes are not those that the user saw when sending them.
+	// ErrNotesChanged means that a note is not as the page knows it: another page has changed, sent or deleted it.
 	ErrNotesChanged = errors.New("the notes have changed on another page")
 	// ErrAttempt means that a review is not one that may have arrived.
 	ErrAttempt = errors.New("this was already decided on another page")
@@ -37,7 +35,7 @@ type PullNote struct {
 // PullNotes returns the notes at a pull request, in the order of its files and lines.
 func (s *Store) PullNotes(ctx context.Context, url string) (notes []PullNote, err error) {
 	_, err = s.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT id, path, side, line, start_line, quote, text, version, attempt FROM pull_notes WHERE url = ? ORDER BY path, line, created_at, id`, strings.ToLower(url))
+		rows, err := tx.QueryContext(ctx, `SELECT id, path, side, line, start_line, quote, text, version, attempt FROM pull_notes WHERE url = ? AND sent = 0 AND text <> '' ORDER BY path, line, created_at, id`, strings.ToLower(url))
 		if err != nil {
 			return fmt.Errorf("read notes: %w", err)
 		}
@@ -54,31 +52,51 @@ func (s *Store) PullNotes(ctx context.Context, url string) (notes []PullNote, er
 	return notes, err
 }
 
-// AddPullNote saves a new note and returns its version. The same one again only changes its text.
-func (s *Store) AddPullNote(ctx context.Context, url string, n PullNote) (version int64, err error) {
-	return s.savePullNote(ctx, `INSERT INTO pull_notes (id, url, path, side, line, start_line, quote, text, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET text = excluded.text, version = version + (text <> excluded.text) WHERE attempt = '' AND url = excluded.url RETURNING version`,
-		n.ID, strings.ToLower(url), n.Path, n.Side, n.Line, n.StartLine, n.Quote, n.Text, nowMS())
+// PullNoteWrite says on what a page bases a change of a note.
+type PullNoteWrite struct {
+	Page   string // made anew each time that a page is loaded
+	Number int64  // counts the changes of that page
+	Seen   int64  // the version that the page knows, 0 for a new note
 }
 
-// ChangePullNote saves another text of a note and returns its version, or deletes the note if the text is empty.
-func (s *Store) ChangePullNote(ctx context.Context, url, id, text string) (version int64, err error) {
-	if strings.TrimSpace(text) == "" {
-		return s.savePullNote(ctx, `DELETE FROM pull_notes WHERE id = ? AND url = ? AND attempt = '' RETURNING version`, id, strings.ToLower(url))
+// SavePullNote saves the text of a note and returns its version. An empty text deletes it. A page can save again without knowing
+// whether its last change has arrived. If another page has changed, sent or deleted the note since, nothing changes.
+func (s *Store) SavePullNote(ctx context.Context, url string, n PullNote, w PullNoteWrite) (version int64, err error) {
+	if url = strings.ToLower(url); strings.TrimSpace(n.Text) == "" {
+		n.Text = ""
 	}
-	return s.savePullNote(ctx, `UPDATE pull_notes SET text = ?1, version = version + (text <> ?1) WHERE id = ?2 AND url = ?3 AND attempt = '' RETURNING version`, text, id, strings.ToLower(url))
-}
-
-func (s *Store) savePullNote(ctx context.Context, query string, args ...any) (version int64, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, query, args...).Scan(&version)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNoteGone
+		var at, text, attempt, page string
+		var sent bool
+		var number int64
+		err := tx.QueryRowContext(ctx, `SELECT url, text, version, attempt, sent, page, number FROM pull_notes WHERE id = ?`, n.ID).Scan(&at, &text, &version, &attempt, &sent, &page, &number)
+		switch {
+		case errors.Is(err, sql.ErrNoRows) && n.Text == "":
+			return nil
+		case errors.Is(err, sql.ErrNoRows) && w.Seen == 0:
+			version = 1
+			_, err = change(ctx, tx, "save a note", `INSERT INTO pull_notes (id, url, path, side, line, start_line, quote, text, page, number, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				n.ID, url, n.Path, n.Side, n.Line, n.StartLine, n.Quote, n.Text, w.Page, w.Number, nowMS())
+			return err
+		case errors.Is(err, sql.ErrNoRows):
+			return ErrNotesChanged
+		case err != nil:
+			return fmt.Errorf("read a note: %w", err)
 		}
-		if err != nil {
-			return fmt.Errorf("save a note: %w", err)
+		isLast := page == w.Page
+		switch {
+		case at == url && isLast && w.Number < number: // a newer change of the same page has overtaken this one
+			return nil
+		case at != url, text != n.Text && (sent || attempt != "" || !isLast && w.Seen != version):
+			return ErrNotesChanged
+		case sent || attempt != "":
+			return nil
 		}
-		return nil
+		if text != n.Text {
+			version++
+		}
+		_, err = change(ctx, tx, "save a note", `UPDATE pull_notes SET text = ?, version = ?, page = ?, number = ? WHERE id = ?`, n.Text, version, w.Page, w.Number, n.ID)
+		return err
 	})
 	return version, err
 }
@@ -88,7 +106,7 @@ func (s *Store) savePullNote(ctx context.Context, query string, args ...any) (ve
 func (s *Store) ClaimPullNotes(ctx context.Context, url, attempt string, versions map[string]int64) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		for id, version := range versions {
-			changed, err := change(ctx, tx, "claim note", `UPDATE pull_notes SET attempt = ? WHERE id = ? AND url = ? AND version = ? AND attempt = ''`, attempt, id, strings.ToLower(url), version)
+			changed, err := change(ctx, tx, "claim note", `UPDATE pull_notes SET attempt = ? WHERE id = ? AND url = ? AND version = ? AND attempt = '' AND sent = 0 AND text <> ''`, attempt, id, strings.ToLower(url), version)
 			if err != nil {
 				return err
 			}
@@ -100,10 +118,10 @@ func (s *Store) ClaimPullNotes(ctx context.Context, url, attempt string, version
 	})
 }
 
-// EndPullNotes closes a review: its notes are deleted, or can be changed and sent again.
+// EndPullNotes closes a review: its notes are on GitHub, or can be changed and sent again.
 func (s *Store) EndPullNotes(ctx context.Context, url, attempt string, again bool) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		query := `DELETE FROM pull_notes WHERE url = ? AND attempt = ? AND attempt <> ''`
+		query := `UPDATE pull_notes SET attempt = '', sent = 1 WHERE url = ? AND attempt = ? AND attempt <> ''`
 		if again {
 			query = `UPDATE pull_notes SET attempt = '' WHERE url = ? AND attempt = ? AND attempt <> ''`
 		}

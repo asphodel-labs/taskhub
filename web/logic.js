@@ -1000,9 +1000,10 @@ export const isRecent = (task, now) => task.finished_at >= now - day;
 
 // --- texts on their way ---
 
-/** Keeps one item for each task, also when the page is loaded again. Tasks are numbers, 0 is the router. */
+/** Keeps one item for each task, also when the page is loaded again. Tasks are numbers, 0 is the router. The notes of a pull request have
+ * another text as their key. */
 function shelf(storage, name) {
-  const items = new Map(Object.entries(JSON.parse(storage.getItem(name) ?? '{}')).map(([task, item]) => [Number(task), item]));
+  const items = new Map(Object.entries(JSON.parse(storage.getItem(name) ?? '{}')).map(([task, item]) => [/^\d+$/.test(task) ? Number(task) : task, item]));
   const store = () => (items.size > 0 ? storage.setItem(name, JSON.stringify(Object.fromEntries(items))) : storage.removeItem(name));
   const forget = (task) => {
     if (items.delete(task)) {

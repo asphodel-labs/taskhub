@@ -1067,3 +1067,16 @@ test('only the last names stay collapsed', () => {
   ['a', 'b', 'c'].forEach(folds.toggle);
   assert.deepEqual(['a', 'b', 'c'].map(folds.has), [false, true, true]);
 });
+
+test('drafts with other keys than numbers stay apart after a reload', async () => {
+  const kept = new Map();
+  const storage = { getItem: (name) => kept.get(name) ?? null, setItem: (name, value) => kept.set(name, value), removeItem: (name) => kept.delete(name) };
+  const offline = logic.drafts(storage, 'notes', async () => false, 1e6);
+  offline.keep('1a-b', 'one');
+  offline.keep('2a-b', 'two');
+  const again = logic.drafts(storage, 'notes', async () => true, 1e6);
+  assert.deepEqual(again.all().map(({ task, text }) => [task, text]), [['1a-b', 'one'], ['2a-b', 'two']]);
+  await Promise.all(['1a-b', '2a-b'].map(again.flush));
+  assert.deepEqual([again.all(), kept.size], [[], 0]);
+  [offline, again].forEach((one) => ['1a-b', '2a-b'].forEach(one.forget)); // ends the timers
+});

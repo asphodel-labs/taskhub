@@ -24,33 +24,36 @@ func TestPullNotes(t *testing.T) {
 	note := func(id, text string, line int) PullNote {
 		return PullNote{ID: id, Path: "a.go", Side: "RIGHT", Line: line, StartLine: line, Quote: "x", Text: text}
 	}
-	add := func(url string, n PullNote, want int64) {
+	save := func(url string, n PullNote, page string, number, seen, want int64) {
 		t.Helper()
-		if version, err := s.AddPullNote(ctx, url, n); err != nil || version != want {
-			t.Fatalf("add %s: version %d, %v, want %d", n.ID, version, err, want)
+		if version, err := s.SavePullNote(ctx, url, n, PullNoteWrite{page, number, seen}); err != nil || version != want {
+			t.Fatalf("save %s %q: version %d, %v, want %d", n.ID, n.Text, version, err, want)
 		}
 	}
-	change := func(url, id, text string) error {
-		_, err := s.ChangePullNote(ctx, url, id, text)
-		return err
+	refused := func(what, url string, n PullNote, page string, number, seen int64) {
+		t.Helper()
+		if _, err := s.SavePullNote(ctx, url, n, PullNoteWrite{page, number, seen}); !errors.Is(err, ErrNotesChanged) {
+			t.Errorf("%s: %v, want ErrNotesChanged", what, err)
+		}
 	}
-	add(pullA, note("b", "two", 2), 1)
-	add("https://github.com/O/R/pull/1", note("a", "on", 1), 1)
-	add(pullA, note("a", "one", 1), 2)
-	add(pullA, note("a", "one", 1), 2)
-	add(pullA, note("c", "gone", 3), 1)
-	if err := change(pullA, "c", " "); err != nil {
-		t.Fatal(err)
-	}
+	save(pullA, note("b", "two", 2), "p", 1, 0, 1)
+	save("https://github.com/O/R/pull/1", note("a", "on", 1), "p", 2, 0, 1)
+	save(pullA, note("a", "one", 1), "p", 4, 0, 2) // the answer to the first one was lost
+	save(pullA, note("a", "one", 1), "p", 4, 0, 2)
+	save(pullA, note("a", "on", 1), "p", 3, 0, 2) // comes too late
+	save(pullA, note("c", " ", 3), "p", 5, 0, 0)
+	save(pullA, note("c", "x", 3), "p", 6, 0, 1)
+	save(pullA, note("c", "", 3), "p", 7, 1, 2)
+	save(pullA, note("c", "again", 3), "p", 8, 2, 3) // the user goes on after emptying the field
+	save(pullA, note("c", "", 3), "q", 1, 3, 4)
 	if got := texts(); !slices.Equal(got, []string{"a:one", "b:two"}) {
 		t.Fatalf("notes = %q", got)
 	}
-	_, elsewhere := s.AddPullNote(ctx, other, note("a", "x", 1))
-	for what, err := range map[string]error{"another pull request": change(other, "a", "x"), "a deleted note": change(pullA, "c", "x"), "the same note elsewhere": elsewhere} {
-		if !errors.Is(err, ErrNoteGone) {
-			t.Errorf("%s: %v", what, err)
-		}
-	}
+	refused("another pull request", other, note("a", "one", 1), "p", 9, 2)
+	refused("an old page", pullA, note("a", "x", 1), "q", 2, 1)
+	refused("an old page deletes", pullA, note("a", "", 1), "q", 3, 1)
+	refused("a page that was loaded again brings back a deleted note", pullA, note("c", "again", 3), "p", 8, 2)
+	refused("a note that is not there", pullA, note("d", "x", 3), "p", 9, 1)
 
 	// the note a was changed after the page had read it
 	if err := s.ClaimPullNotes(ctx, pullA, "1", map[string]int64{"a": 1, "b": 1}); !errors.Is(err, ErrNotesChanged) {
@@ -82,9 +85,7 @@ func TestPullNotes(t *testing.T) {
 		t.Fatal(err)
 	}
 	attempt := notes[0].Attempt
-	if err := change(pullA, "a", "late"); !errors.Is(err, ErrNoteGone) {
-		t.Errorf("change of a sent note: %v", err)
-	}
+	refused("a note on its way", pullA, note("a", "late", 1), "p", 10, 2)
 	if err := s.EndPullNotes(ctx, pullA, attempt, true); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +97,12 @@ func TestPullNotes(t *testing.T) {
 	if err := errors.Join(s.ClaimPullNotes(ctx, pullA, "9", map[string]int64{"a": 2}), s.EndPullNotes(ctx, pullA, "9", false)); err != nil {
 		t.Fatal(err)
 	}
+	save(pullA, note("a", "one", 1), "p", 4, 0, 2)
+	refused("a sent note", pullA, note("a", "late", 1), "p", 11, 2)
 	if got := texts(); !slices.Equal(got, []string{"b:two"}) {
 		t.Errorf("after the review = %q", got)
+	}
+	if err := s.ClaimPullNotes(ctx, pullA, "10", map[string]int64{"a": 2}); !errors.Is(err, ErrNotesChanged) {
+		t.Errorf("a sent note was sent again: %v", err)
 	}
 }

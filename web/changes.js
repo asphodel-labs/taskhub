@@ -23,15 +23,15 @@ function grow(area) {
   area.style.height = `${area.scrollHeight}px`;
 }
 
-/** Makes the view. on has what app.js does: call(method, path, body, limit), confirm(question, text, yes, no, choices), keep(id, save) for a note to
- * save, flush() until all are saved, replies, keepReplies() after a change of them, now() and closed(). folds remembers what is collapsed, see logic.folds. */
+/** Makes the view. on has what app.js does: call(method, path, body, limit), confirm(question, text, yes, no, choices), keep(note) for a note to
+ * save, unsaved(url) for those that the hub may not have, flush() to save them now, replies, keepReplies() after a change of them, now() and closed(). folds remembers what is collapsed, see logic.folds. */
 export function changesView(on, folds) {
   const pane = document.getElementById('changes');
   const head = document.getElementById('changes-head');
   const body = document.getElementById('changes-body');
   const { replies } = on; // of each thread: the text that the user has not sent
   const working = new Set(); // clicks on their way
-  const inHub = new Set(); // the notes that the hub has
+  const failed = new Map(); // of each note that was not saved: why
   let view = null; // {path, url, data, files, problem, info}
   let field = null; // of the note that the user writes: {note, node, before}
   let from = null; // where the last note was opened: {file, hunk, row}
@@ -150,7 +150,7 @@ export function changesView(on, folds) {
       h('p', { class: 'help', role: 'status', 'data-key': 'info' }, ...(info ?? (data ? ['Click a line to write a note.', h('span', { class: 'keys' }, ' Shift-click another line for all lines between them. Esc goes back.')] : []))),
       data?.pending ? h('p', { class: 'help', 'data-key': 'pending' }, 'You have a review on GitHub that is not finished. Replies and notes can be sent when you have submitted or discarded it ',
         h('a', { href: data.pending, target: '_blank', rel: 'noopener noreferrer' }, 'there'), '.') : null,
-      h('p', { class: 'problem', role: 'alert', 'data-key': 'problem' }, problem),
+      h('p', { class: 'problem', role: 'alert', 'data-key': 'problem' }, problem || ([...failed.values()][0] ?? '')),
     ].filter(Boolean));
   }
 
@@ -227,22 +227,46 @@ export function changesView(on, folds) {
     }
   }
 
+  /** Stops the user from changing something that is just read or sent. */
+  function setBusy(is) {
+    view.busy = is;
+    for (const part of body.children) {
+      part.inert = is;
+    }
+    drawHead();
+  }
+
+  /** Puts the texts that the hub does not have over those that it has given. */
+  function putUnsaved(data) {
+    for (const { id, path, side, line, start_line, text, seen, base, head: last } of on.unsaved(data.url)) {
+      const known = find(data.notes, id);
+      if (known) {
+        Object.assign(known, { text, version: seen });
+      } else if (text.trim() !== '') {
+        data.notes.push({ id, path, side, line, start_line, text, version: seen, quote: '', fits: base === data.base && last === data.head, attempt: '', sending: false });
+      }
+    }
+    data.notes = data.notes.filter(({ text }) => text.trim() !== '');
+  }
+
   /** Reads the pull request again. The view keeps its place if the same files are there. */
   async function refresh(info = null) {
     const opened = view;
     const { scrollTop } = body;
-    Object.assign(view, { busy: true, problem: '', info: view.data ? view.info : ['Fetching the changes…'] });
-    drawHead();
+    if (view.data) {
+      finish();
+    }
+    Object.assign(view, { problem: '', info: view.data ? view.info : ['Fetching the changes…'] });
+    setBusy(true);
     try {
       await on.flush();
       const data = await (await on.call('GET', `${view.path}/changes`, undefined, readLimit)).json();
       if (view !== opened) {
         return;
       }
-      finish();
+      putUnsaved(data);
       const same = view.data?.base === data.base && view.data?.head === data.head;
-      Object.assign(view, { data, info, busy: false });
-      data.notes.forEach(({ id }) => inHub.add(id));
+      Object.assign(view, { data, info });
       from = null;
       if (!same) {
         watch.disconnect();
@@ -257,14 +281,26 @@ export function changesView(on, folds) {
         view.files.forEach(drawFold);
       }
       drawTalk();
-      drawHead();
+      setBusy(false);
       body.scrollTop = scrollTop;
     } catch (error) {
       if (view === opened) {
-        Object.assign(view, { busy: false, info: null, problem: error.message });
-        drawHead();
+        Object.assign(view, { info: null, problem: error.message });
+        setBusy(false);
       }
     }
+  }
+
+  /** Changes a thread on GitHub and reads all threads again, also after a failure: it can have arrived. */
+  async function changeThread(action, change, done = () => {}) {
+    try {
+      await on.call('POST', `${view.path}/changes/${action}`, change, sendLimit);
+    } catch (error) {
+      await readThreads().catch(() => {}); // the first problem is the one to show
+      throw error;
+    }
+    done();
+    await readThreads();
   }
 
   async function readThreads() {
@@ -284,7 +320,7 @@ export function changesView(on, folds) {
       data.notes.push(note);
     }
     const file = data.files.find((one) => one.path === note.path);
-    on.keep(note.id, { api: path, url: data.url, id: note.id, text, base: data.base, head: data.head, path: note.path, old: file?.old ?? '', side: note.side, line: note.line, start_line: note.start_line });
+    on.keep({ api: path, url: data.url, id: note.id, text, seen: note.version, base: data.base, head: data.head, path: note.path, old: file?.old ?? '', side: note.side, line: note.line, start_line: note.start_line });
     if (text.trim() === '') {
       data.notes = data.notes.filter((one) => one !== note);
     }
@@ -384,8 +420,15 @@ export function changesView(on, folds) {
   async function send() {
     finish();
     const opened = view;
+    view.problem = '';
+    setBusy(true);
     await on.flush();
-    if (view !== opened || view.problem) { // a note was not saved
+    if (view !== opened) {
+      return;
+    }
+    if (on.unsaved(view.data.url).length > 0) {
+      view.problem = [...failed.values()][0] ?? 'Not all notes are saved yet. Try again.';
+      setBusy(false);
       return;
     }
     const { data } = view;
@@ -399,16 +442,17 @@ export function changesView(on, folds) {
     }));
     const question = `Send ${logic.several(open.length, 'note')} to ${logic.pullName(view.url)}?`;
     if (!await on.confirm(question, `They go to GitHub as one review from ${data.user}, for everyone who can see the pull request. It neither approves nor asks for changes.`, 'Send', 'Cancel', list) || view !== opened) {
+      if (view === opened) {
+        setBusy(false);
+      }
       return;
     }
     const notes = open.filter((note) => note.fits || boxes.get(note).checked).map(({ id, version, fits }) => ({ id, version, in_text: !fits }));
     if (notes.length === 0) {
       view.info = ['Nothing was sent: no note was chosen.'];
-      drawHead();
+      setBusy(false);
       return;
     }
-    view.busy = true;
-    drawHead();
     let problem = '';
     let info = null;
     try {
@@ -478,19 +522,12 @@ export function changesView(on, folds) {
       const { id, comments } = find(view.data.threads, node.closest('[data-thread]').dataset.thread);
       const text = replies.get(id) ?? '';
       if (text.trim() !== '') {
-        work(id, async () => {
-          await on.call('POST', `${view.path}/changes/reply`, { comment: comments[0].id, text }, sendLimit);
-          setReply(id, null);
-          await readThreads();
-        });
+        work(id, () => changeThread('reply', { comment: comments[0].id, text }, () => setReply(id, null)));
       }
     },
     resolve(node) {
       const { id, resolved } = find(view.data.threads, node.closest('[data-thread]').dataset.thread);
-      work(id, async () => {
-        await on.call('POST', `${view.path}/changes/resolve`, { thread: id, resolved: !resolved }, sendLimit);
-        await readThreads();
-      });
+      work(id, () => changeThread('resolve', { thread: id, resolved: !resolved }));
     },
   };
 
@@ -544,21 +581,36 @@ export function changesView(on, folds) {
       body.replaceChildren();
       head.replaceChildren();
     },
-    /** Says whether the hub has a note. */
-    inHub: (id) => inHub.has(id),
-    /** Takes what the hub said about a note that it was given to save: its version, or why it has not saved it. */
-    saved(id, version, problem) {
-      if (!problem) {
-        inHub.add(id);
-      }
+    /** Takes the version of a note that the hub has saved. */
+    saved(id, version) {
+      failed.delete(id);
       const note = view?.data && find(view.data.notes, id);
-      if (note && version) {
+      if (note) {
         note.version = version;
       }
-      if (view?.data) {
-        view.problem = problem;
+      if (view) {
         drawHead();
       }
+    },
+    notSaved(id, line) {
+      failed.set(id, line);
+      if (view) {
+        drawHead();
+      }
+    },
+    /** Takes that another page has changed a note. The text of this page has the ID copy from now on, or none if it is empty. */
+    copied(id, copy, line) {
+      failed.delete(id);
+      if (!view?.data) {
+        return;
+      }
+      const note = find(view.data.notes, id);
+      if (note && copy) {
+        Object.assign(note, { id: copy, version: 0 });
+      }
+      view.problem = line;
+      drawTalk();
+      drawHead();
     },
     press(event) {
       const inText = event.target.closest('textarea');

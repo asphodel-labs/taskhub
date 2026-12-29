@@ -100,6 +100,9 @@ select.filter { max-width: 160px; padding: 4px 6px; border: 1px solid transparen
 .project { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 h2.project { font-size: 12.5px; padding: 12px 8px 6px; }
 h2.project::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 9px; border-radius: 2px; background: currentColor; }
+.fold-head { display: inline-flex; align-items: center; gap: 8px; max-width: calc(100% - 17px); padding: 0 4px; border: 0; background: none; color: inherit; font: inherit; vertical-align: middle; }
+.fold-head .icon { width: 13px; height: 13px; }
+.fold-head[aria-expanded=false] .icon { transform: rotate(-90deg); }
 .c0 { color: color-mix(in srgb, var(--magenta) 75%, var(--fg)); }
 .c1 { color: color-mix(in srgb, var(--blue) 75%, var(--fg)); }
 .c2 { color: color-mix(in srgb, var(--green) 75%, var(--fg)); }

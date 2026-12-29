@@ -882,6 +882,20 @@ export function inboxGroups(items) {
   return [...found].map(([project, list]) => ({ project, items: list.sort((a, b) => rank.indexOf(a.reason) - rank.indexOf(b.reason) || b.updated_at - a.updated_at) }));
 }
 
+/** Keeps in storage which projects of the inbox are collapsed. */
+export function folds(storage, name) {
+  const projects = new Set(JSON.parse(storage.getItem(name) ?? '[]'));
+  return {
+    has: (project) => projects.has(project),
+    toggle(project) {
+      if (!projects.delete(project)) {
+        projects.add(project);
+      }
+      storage.setItem(name, JSON.stringify([...projects]));
+    },
+  };
+}
+
 export const byEnd = (tasks) => [...tasks].sort((a, b) => b.finished_at - a.finished_at || b.id - a.id);
 
 /** Sums up finished tasks: a line with numbers, and the results by project, the oldest first. */

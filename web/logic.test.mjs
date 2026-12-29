@@ -878,6 +878,18 @@ test('order of the inbox', () => {
   assert.deepEqual(groups.map(({ project, items }) => [project, items.map(({ id }) => id)]), [['api', [5]], ['web/shop', [3, 4, 1, 2]]]);
 });
 
+test('collapsed projects of the inbox stay collapsed after a reload', () => {
+  const kept = new Map();
+  const storage = { getItem: (name) => kept.get(name) ?? null, setItem: (name, value) => kept.set(name, value) };
+  const folds = logic.folds(storage, 'folds');
+  assert.equal(folds.has('web/shop'), false);
+  folds.toggle('web/shop');
+  folds.toggle('api');
+  folds.toggle('api');
+  const again = logic.folds(storage, 'folds');
+  assert.deepEqual(['web/shop', 'api'].map(again.has), [true, false]);
+});
+
 const time = (hour, min = 0, day = 14) => new Date(2030, 0, day, hour, min).getTime();
 const span = (id, stage, from, to, project = 'web/shop') => ({ task: id, title: `Task ${id}`, project, stage, from, to });
 const dayOf = (spans, change = {}) => logic.lastDay({ from: time(0), ended_at: time(17), done: 3, failed: 0, spans, code: [], ...change }, now);

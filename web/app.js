@@ -17,6 +17,8 @@ let etag = '';
 let tab = 'tasks';
 let filter = '';
 const inboxFilter = { by: '', author: '', label: '', ready: false };
+const foldsKey = `taskhub ${hub} folds`;
+const folded = logic.folds(localStorage, foldsKey); // the projects that the inbox shows only as a heading
 let others = false; // the inbox shows the pull requests that do not wait for the user
 let older = false; // Done shows also what was finished more than a day ago
 let taskID = 0; // of the open task, 0 if there is none
@@ -72,6 +74,7 @@ function close() {
   sessionStorage.removeItem(draftsKey);
   sessionStorage.removeItem(outboxKey);
   sessionStorage.removeItem(notesKey);
+  localStorage.removeItem(foldsKey);
   document.title = `${title}: reopen`;
   const parts = [h('h1', {}, `This is no longer the hub “${title}”`),
     h('p', {}, 'Another program answers at this address now. Nothing more is shown or sent from this page. Close it and open the hub again.')];
@@ -254,8 +257,8 @@ function drawInbox(time) {
   for (const select of $('filters').querySelectorAll('select')) {
     select.value = inboxFilter[select.name];
   }
-  const parts = found.map(({ project, items: list }) => h('section', { 'data-key': `p${project}` }, view.projectName('h2', project),
-    h('ul', { class: 'rows' }, ...list.map((item) => view.inboxRow(item, state.tasks.find(({ id }) => id === item.task), { time, selected: item.task !== 0 && item.task === taskID })))));
+  const parts = found.map(({ project, items: list }) => h('section', { 'data-key': `p${project}` }, view.inboxHead(project, list.length, folded.has(project)),
+    folded.has(project) ? null : h('ul', { class: 'rows' }, ...list.map((item) => view.inboxRow(item, state.tasks.find(({ id }) => id === item.task), { time, selected: item.task !== 0 && item.task === taskID })))));
   if (error) {
     parts.unshift(h('p', { class: 'empty', 'data-key': 'error' }, `GitHub could not be read: ${error}`));
   }
@@ -469,6 +472,10 @@ const actions = {
   },
   'inbox-which': ({ key }) => {
     others = key === 'others';
+    drawTasks();
+  },
+  'inbox-fold': ({ project }) => {
+    folded.toggle(project);
     drawTasks();
   },
   'inbox-ready': () => {

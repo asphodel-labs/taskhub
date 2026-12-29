@@ -82,6 +82,11 @@ export function pullRow(pull, task, { time, selected }) {
       ...pullLines(pull, time)));
 }
 
+/** Makes the heading of a project in the inbox. A click collapses the project to its heading, or shows its items again. */
+export const inboxHead = (project, count, folded) => h('h2', { class: `project c${logic.colorOf(project, colors)}` },
+  h('button', { type: 'button', class: 'fold-head', 'data-do': 'inbox-fold', 'data-project': project, 'aria-expanded': String(!folded) },
+    h('span', { class: 'title' }, project), h('span', { class: 'count' }, String(count)), icon('fold')));
+
 /** Makes the row of an item in the inbox. task is the one that the user started for it, if the page has it. */
 export function inboxRow(item, task, { time, selected }) {
   const { kind, reason, start } = logic.inboxLabels(item);

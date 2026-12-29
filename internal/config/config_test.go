@@ -297,6 +297,31 @@ func TestLoadRefusesSharedHubs(t *testing.T) {
 	}
 }
 
+func TestCheckRoot(t *testing.T) {
+	home := testHome(t, "a/inner", "b", "ab")
+	symlink(t, filepath.Join(home, "a"), filepath.Join(home, "same"))
+	cfg, err := load(t, hub("one", "~/a", "one", 1, "")+hub("two", "~/b", "two", 2, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for used, want := range map[string]string{
+		"a": "contains root", "a/inner": "contains root", "": "contains root", "same": "contains root",
+		"b": "", "ab": "", "a/gone": "renamed or deleted", "gone": "renamed or deleted",
+	} {
+		var saved uint64
+		if info, err := os.Stat(filepath.Join(home, used)); err == nil {
+			saved = inode(info)
+		}
+		err := cfg.Hubs["one"].CheckRoot(filepath.Join(home, used), saved)
+		if want == "" && err != nil {
+			t.Errorf("CheckRoot(%q) = %v", used, err)
+		} else if want != "" {
+			wantError(t, err, want)
+		}
+	}
+	wantError(t, cfg.Hubs["one"].CheckRoot(filepath.Join(home, "b"), cfg.Hubs["one"].RootInode()), "another folder is there now")
+}
+
 // The folder that "link/.." names on disk is not the one that is left when it is removed from the text.
 func TestExpandHomeKeepsParent(t *testing.T) {
 	for path, want := range map[string]string{

@@ -95,17 +95,8 @@ func serve(ctx context.Context, hubName string, runner execx.Runner, listen func
 		return err
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
-	window, err := agterm.FindWindow(ctx, runner, hub.Window)
-	if errors.Is(err, agterm.ErrNoWindow) {
-		return fmt.Errorf("%w; run: taskhub --hub %s up", err, hubName)
-	}
+	window, err := serverWindow(ctx, hub, dir, db, runner)
 	if err != nil {
-		return err
-	}
-	if err := db.Bind(ctx, hub.Root, window.ID); err != nil {
-		return fmt.Errorf("%w; restore the config or run: taskhub --hub %s up --rebind", err, hubName)
-	}
-	if err := engine.SaveWindow(dir, window.ID); err != nil {
 		return err
 	}
 
@@ -121,6 +112,45 @@ func serve(ctx context.Context, hubName string, runner execx.Runner, listen func
 	cancel()
 	wg.Wait() // the engine uses the database
 	return err
+}
+
+// serverWindow finds the hub's window, makes sure that no other hub uses it or the hub's root, and opens it.
+func serverWindow(ctx context.Context, hub config.Hub, dir string, db *store.Store, runner execx.Runner) (window *agterm.Window, err error) {
+	unlock, err := engine.LockBindings(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, unlock()) }()
+	windows, err := agterm.Windows(ctx, runner)
+	if err != nil {
+		return nil, err
+	}
+	found, err := freeWindow(windows, hub, dir)
+	if errors.Is(err, agterm.ErrNoWindow) {
+		return nil, fmt.Errorf("%w; run: taskhub --hub %s up", err, hub.Name)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := db.Bind(ctx, hub.Root, found.ID); err != nil {
+		return nil, fmt.Errorf("%w; restore the config or run: taskhub --hub %s up --rebind", err, hub.Name)
+	}
+	saved, err := engine.SavedBinding(dir)
+	if err != nil {
+		return nil, err
+	}
+	binding := bindingOf(hub, found.ID)
+	if err := checkSameFolder(saved, binding); err != nil {
+		return nil, err
+	}
+	if err := engine.SaveBinding(dir, binding); err != nil {
+		return nil, err
+	}
+	window = agterm.NewWindow(runner, found.ID)
+	if !found.Open {
+		return window, window.Raise(ctx)
+	}
+	return window, nil
 }
 
 // checkedBinary returns the full path of taskhub, which the agents' commands can quote.

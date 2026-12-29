@@ -296,6 +296,33 @@ func (d *desk) refused(hub string, rebind bool, want string) {
 	}
 }
 
+// moved checks that up --rebind is refused until the user has closed the sessions that it names, all in one window,
+// and that it works then.
+func (d *desk) moved(hub, window string, sessions ...string) {
+	d.t.Helper()
+	d.refused(hub, true, fmt.Sprintf("the window %q still has sessions of this hub: \"%s\"; close them in agterm", window, strings.Join(sessions, `", "`)))
+	d.must(d.agterm.change(func(s *agtermState) {
+		i := slices.IndexFunc(s.Windows, func(w fakeWindow) bool { return w.Name == window })
+		s.Sessions[s.Windows[i].ID] = slices.DeleteFunc(s.Sessions[s.Windows[i].ID], func(x fakeSession) bool { return slices.Contains(sessions, x.Name) })
+	}))
+	d.must(d.rebind(hub))
+}
+
+// onlyHub checks that a window has one session, the one of this hub, with its root and its page.
+func (d *desk) onlyHub(hub, window, root string) {
+	d.t.Helper()
+	state := d.state()
+	i := slices.IndexFunc(state.Windows, func(w fakeWindow) bool { return w.Name == window })
+	if i < 0 {
+		d.t.Fatalf("no window %q in %+v", window, state.Windows)
+	}
+	sessions := state.Sessions[state.Windows[i].ID]
+	want := []fakePage{{"left", fmt.Sprintf("http://127.0.0.1:%d/", d.port[hub])}}
+	if len(sessions) != 1 || sessions[0].Name != "Hub "+hub || sessions[0].Cwd != filepath.Join(d.home, root) || !slices.Equal(sessions[0].Pages, want) {
+		d.t.Errorf("window %q has %+v, want only the session of %s in %s with the page %+v", window, sessions, hub, root, want)
+	}
+}
+
 func (d *desk) state() (state agtermState) {
 	d.t.Helper()
 	d.must(d.agterm.change(func(s *agtermState) { state = *s }))
@@ -347,7 +374,7 @@ func (d *desk) files(dir string) string {
 
 func (d *desk) server(hub string) store.Process {
 	d.t.Helper()
-	p, _, err := engine.Server(d.dir(hub))
+	p, err := engine.Server(d.dir(hub))
 	d.must(err)
 	return p
 }
@@ -516,13 +543,23 @@ func TestUpNewRoot(t *testing.T) {
 		t.Errorf("a refused rebind ended the router: %v", err)
 	}
 	run, err := db.StartRun(t.Context(), task)
-	d.must(err, db.EndStart(t.Context(), run, "closed by the test"))
+	d.must(err, db.SetRunSession(t.Context(), run.ID, "S9", "P9"), db.EndStart(t.Context(), run, "closed by the test"))
+	d.must(d.agterm.change(func(s *agtermState) {
+		s.Sessions["W1"] = append(s.Sessions["W1"], fakeSession{ID: "S9", Name: "Fix it #1"}, fakeSession{ID: "S10", Name: "the user's"})
+		s.Windows[0].Open = false
+	}))
 
-	d.must(d.rebind("work"))
+	d.refused("work", true, `the window "work" is closed, and can have sessions of this hub; open it in agterm`)
+	d.must(d.agterm.change(func(s *agtermState) { s.Windows[0].Open = true }))
+	d.refused("work", true, `sessions of this hub: "Hub work", "Fix it #1"; close them`)
+	if _, err := db.CheckCaller(t.Context(), old); err != nil {
+		t.Errorf("a refused rebind ended the router: %v", err)
+	}
+	d.moved("work", "work", "Hub work", "Fix it #1")
 	if _, err := db.CheckCaller(t.Context(), old); !errors.Is(err, store.ErrRunNotActive) {
 		t.Errorf("a command of the old router = %v, want ErrRunNotActive", err)
 	}
-	if next := d.router("work", 2); next.RunID == old.RunID || next.PaneID != old.PaneID {
+	if next := d.router("work", 2); next.RunID == old.RunID || next.PaneID == old.PaneID {
 		t.Errorf("new router = %+v, old %+v", next, old)
 	}
 	if root, _, err := db.Binding(t.Context()); err != nil || root != filepath.Join(d.home, "work2") {
@@ -596,7 +633,7 @@ func TestHubsStaySeparate(t *testing.T) {
 
 	// personal has got another window in the config, and work wants the one where personal still runs
 	d.write(strings.NewReplacer("window = 'work'", "window = 'personal'", "window = 'personal'", "window = 'other'").Replace(d.config))
-	d.refused("work", true, `the window "personal" belongs to the hub personal`)
+	d.refused("work", true, `the hub personal still uses the window "personal"`)
 
 	// work has a new name in the config, and still runs under the old one
 	d.write(d.config)
@@ -605,47 +642,234 @@ func TestHubsStaySeparate(t *testing.T) {
 	d.refused("job", false, "is used by the hub work")
 	other := d.freePort()
 	d.write(strings.NewReplacer("[hubs.work]", "[hubs.job]", fmt.Sprint(d.port["work"]), fmt.Sprint(other)).Replace(d.config))
-	d.refused("job", false, `the window "work" belongs to the hub work`)
+	d.refused("job", false, `the hub work is not in the config, but still uses the window "work"`)
 	var out bytes.Buffer
 	d.must(status(t.Context(), "", &out))
 	if !strings.Contains(out.String(), "taskhub --hub work down") {
 		t.Errorf("status = %q, want how to stop the hub with the old name", out.String())
 	}
 	d.down("work")
+	d.refused("job", false, "taskhub --hub work down && rm -r ~/.local/share/taskhub/work")
 
 	if after := sessions(); d.server("personal") != personal || !personal.Running() || after != before {
 		t.Errorf("personal has changed: server %+v, sessions %s, want %+v, %s", d.server("personal"), after, personal, before)
 	}
 }
 
-// TestUpLeavesOtherHubUnchanged: up finds out which window another hub uses, but does not open its database.
+// TestUpLeavesOtherHubUnchanged: up finds out what another hub uses, but does not open its database.
 func TestUpLeavesOtherHubUnchanged(t *testing.T) {
 	d := newDesk(t)
 	d.up("personal")
 	d.down("personal")
-	dir, window := d.dir("personal"), d.state().Windows[0].ID
-	release, err := engine.Lock(dir) // this test is the server of personal now: a real one writes all the time
-	d.must(err)
-	defer func() {
-		if err := release(); err != nil {
-			t.Error(err)
-		}
-	}()
-	d.write(strings.NewReplacer("window = 'work'", "window = 'personal'", "window = 'personal'", "window = 'other'").Replace(d.config))
-	saved := make(chan error, 1)
-	time.AfterFunc(300*time.Millisecond, func() { saved <- engine.SaveWindow(dir, window) }) // it is still starting
-	d.refused("work", false, `the window "personal" belongs to the hub personal`)
-	d.must(<-saved)
-
+	dir := d.dir("personal")
 	d.must(os.Chmod(dir, 0o750), os.Chmod(filepath.Join(dir, "hub.db"), 0o640))
 	before := d.files(dir)
-	d.refused("work", false, `the window "personal" belongs to the hub personal`)
+	d.write(strings.NewReplacer("window = 'work'", "window = 'personal'", "window = 'personal'", "window = 'other'").Replace(d.config))
+	d.refused("work", false, `the hub personal still uses the window "personal"`)
 	d.write(d.config)
 	d.up("work")
 	d.must(status(t.Context(), "work", io.Discard))
 	d.down("work")
 	if after := d.files(dir); after != before {
 		t.Errorf("the data folder of personal was\n%s\nand is\n%s", before, after)
+	}
+}
+
+// serve runs serve of a hub for a config that it must refuse, and returns why.
+func (d *desk) serve(hub string) error {
+	d.t.Helper()
+	ctx, cancel := context.WithTimeout(d.t.Context(), 5*time.Second)
+	defer cancel()
+	return serve(ctx, hub, d.agterm, server.Listen, func(error) {})
+}
+
+// TestWindowStaysUsed: the sessions of a hub stay in its window, with and without its server.
+func TestWindowStaysUsed(t *testing.T) {
+	d := newDesk(t)
+	d.up("personal")
+	d.router("personal", 1)
+	d.write(strings.NewReplacer("window = 'work'", "window = 'personal'", "window = 'personal'", "window = 'other'").Replace(d.config))
+	const want = `the hub personal still uses the window "personal"; move it to its new place in the config: ` +
+		"taskhub --hub personal down; taskhub --hub personal up --rebind"
+	check := func() {
+		t.Helper()
+		d.refused("work", false, want)
+		d.must(d.agterm.change(func(s *agtermState) { s.Windows[0].Open = false }))
+		before := len(d.state().Calls)
+		if err := d.serve("work"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("serve = %v, want %q", err, want)
+		}
+		if state := d.state(); len(state.Calls) != before || state.Windows[0].Open {
+			t.Errorf("a refused serve ran %q", state.Calls[before:])
+		}
+		d.must(d.agterm.change(func(s *agtermState) { s.Windows[0].Open = true }))
+	}
+	check()
+	d.down("personal")
+	check()
+
+	d.moved("personal", "personal", "Hub personal")
+	d.up("work")
+	if d.count("window new") != 1+1 {
+		t.Errorf("calls = %q, want one more window, for personal", d.state().Calls)
+	}
+	d.onlyHub("work", "personal", "work")
+	d.onlyHub("personal", "other", "personal")
+}
+
+// TestDeletedWindowFreesAll: the sessions went with the window, so nobody works in the root either.
+func TestDeletedWindowFreesAll(t *testing.T) {
+	d := newDesk(t)
+	d.up("personal")
+	d.down("personal")
+	d.must(d.agterm.change(func(s *agtermState) { s.Windows, s.Sessions = nil, map[string][]fakeSession{} }))
+	d.write(strings.NewReplacer("'~/work'", "'~/personal'", "'~/personal'", "'~/work2'").Replace(d.config))
+	d.up("work")
+}
+
+func TestRootStaysUsed(t *testing.T) {
+	d := newDesk(t)
+	d.must(os.MkdirAll(filepath.Join(d.home, "all/personal/sub"), 0o755))
+	at := func(work, personal string) {
+		d.write(strings.NewReplacer("'~/work'", "'~/"+work+"'", "'~/personal'", "'~/"+personal+"'").Replace(d.config))
+	}
+	at("work", "all/personal")
+	d.up("personal")
+	check := func() {
+		t.Helper()
+		for _, root := range []string{"all/personal", "all/personal/sub", "all"} {
+			at(root, "work2")
+			want := "the hub personal still uses the folder " + filepath.Join(d.home, "all/personal")
+			d.refused("work", false, want)
+			d.must(d.agterm.change(func(s *agtermState) { s.Windows = append(s.Windows, fakeWindow{ID: "W0", Name: "work"}) }))
+			if err := d.serve("work"); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("serve with %s = %v, want %q", root, err, want)
+			}
+			d.must(d.agterm.change(func(s *agtermState) { s.Windows = s.Windows[:len(s.Windows)-1] }))
+		}
+	}
+	check() // the server still runs with the old config
+	d.down("personal")
+	check()
+	d.moved("personal", "personal", "Hub personal")
+	d.up("work")
+	d.onlyHub("work", "work", "all")
+	d.onlyHub("personal", "personal", "work2")
+}
+
+// TestRootRenamed: the agents of a hub stay in its root when the folder gets another name, which another hub then
+// has in the config.
+func TestRootRenamed(t *testing.T) {
+	d := newDesk(t)
+	d.up("personal")
+	d.router("personal", 1)
+	old, renamed := filepath.Join(d.home, "personal"), filepath.Join(d.home, "renamed")
+	d.must(os.Rename(old, renamed), d.agterm.change(func(s *agtermState) { s.Windows = append(s.Windows, fakeWindow{ID: "W0", Name: "work"}) }))
+	d.write(strings.NewReplacer("'~/work'", "'~/renamed'", "'~/personal'", "'~/work2'").Replace(d.config))
+	check := func(why string) {
+		t.Helper()
+		want := "the hub personal still uses the folder " + old + " (" + why
+		d.refused("work", false, want)
+		if err := d.serve("work"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("serve = %v, want %q", err, want)
+		}
+	}
+	check("it was renamed or deleted")
+	d.must(os.Mkdir(old, 0o755))
+	check("another folder is there now")
+	d.down("personal")
+	check("another folder is there now")
+
+	d.moved("personal", "personal", "Hub personal")
+	d.up("work")
+	d.onlyHub("work", "work", "renamed")
+	d.onlyHub("personal", "personal", "work2")
+}
+
+// TestOwnRootReplaced: a hub does not give up its old root when another folder gets the same path.
+func TestOwnRootReplaced(t *testing.T) {
+	d := newDesk(t)
+	d.up("work")
+	d.down("work")
+	root, old := filepath.Join(d.home, "work"), filepath.Join(d.home, "old")
+	check := func() {
+		t.Helper()
+		const want = "put the old folder back, or accept the new one: taskhub --hub work down; taskhub --hub work up --rebind"
+		d.refused("work", false, want)
+		if err := d.serve("work"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("serve = %v, want %q", err, want)
+		}
+	}
+	d.must(os.Rename(root, old), os.Mkdir(root, 0o755))
+	check()
+	d.must(os.Remove(root), os.Rename(old, root))
+	d.up("work")
+	d.down("work")
+
+	d.must(os.Rename(root, old), os.Mkdir(root, 0o755))
+	check()
+	d.moved("work", "work", "Hub work")
+	d.onlyHub("work", "work", "work")
+	d.down("work")
+
+	// a task is open and the old folder is lost
+	_, err := d.db("work").CreateTask(t.Context(), "Fix it", root)
+	d.must(err, os.Remove(old), os.Rename(root, old), os.Mkdir(root, 0o755))
+	check()
+	d.refused("work", true, store.ErrOpenTasks.Error())
+	d.must(d.agterm.change(func(s *agtermState) { s.Windows, s.Sessions = nil, map[string][]fakeSession{} }))
+	d.up("work")
+}
+
+// TestSwap: two hubs swap their windows and roots, one hub at a time, by a third place.
+func TestSwap(t *testing.T) {
+	d := newDesk(t)
+	d.up("work")
+	d.up("personal")
+	swapped := strings.NewReplacer("window = 'work'", "window = 'personal'", "'~/work'", "'~/personal'",
+		"window = 'personal'", "window = 'work'", "'~/personal'", "'~/work'").Replace(d.config)
+	d.write(swapped)
+	d.down("work")
+	d.down("personal")
+	d.refused("work", true, "if the two hubs swap, first give one of them a third window or root")
+	d.refused("personal", true, "if the two hubs swap, first give one of them a third window or root")
+
+	d.write(strings.NewReplacer("window = 'work'", "window = 'third'", "'~/work'", "'~/work2'").Replace(d.config))
+	d.moved("work", "work", "Hub work")
+	d.write(strings.NewReplacer("window = 'personal'", "window = 'third'", "'~/personal'", "'~/work2'").Replace(swapped))
+	d.moved("personal", "personal", "Hub personal")
+	d.down("work")
+	d.write(swapped)
+	d.moved("work", "third", "Hub work")
+	d.onlyHub("work", "personal", "personal")
+	d.onlyHub("personal", "work", "work")
+	for hub, other := range map[string]string{"work": "personal", "personal": "work"} {
+		root, bound, err := d.db(hub).Binding(t.Context())
+		d.must(err)
+		i := slices.IndexFunc(d.state().Windows, func(w fakeWindow) bool { return w.ID == bound })
+		if i < 0 || d.state().Windows[i].Name != other || root != filepath.Join(d.home, other) {
+			t.Errorf("%s has the window %s and the root %s, want those that %s had", hub, bound, root, other)
+		}
+	}
+}
+
+// TestWindowIsTakenByOne: two hubs that start at once with different versions of the config do not get one window.
+func TestWindowIsTakenByOne(t *testing.T) {
+	d := newDesk(t)
+	d.must(d.agterm.change(func(s *agtermState) { s.Windows = []fakeWindow{{ID: "W0", Name: "personal", Open: true}} }))
+	d.must(os.MkdirAll(d.dir("personal"), 0o700))
+	unlock, err := engine.LockBindings(t.Context(), d.dir("personal")) // this test is up of personal
+	d.must(err)
+	d.write(strings.NewReplacer("window = 'work'", "window = 'personal'", "window = 'personal'", "window = 'other'").Replace(d.config))
+	ends := make(chan error, 2)
+	go func() { ends <- d.serve("work") }()
+	time.Sleep(300 * time.Millisecond)
+	d.must(engine.SaveBinding(d.dir("personal"), engine.Binding{Hub: "personal", WindowID: "W0", Root: filepath.Join(d.home, "personal")}), unlock())
+	if err := <-ends; err == nil || !strings.Contains(err.Error(), `still uses the window "personal"`) {
+		t.Errorf("serve = %v", err)
+	}
+	if _, bound, err := d.db("work").Binding(t.Context()); err != nil || bound != "" {
+		t.Errorf("work is bound to %q, %v", bound, err)
 	}
 }
 
@@ -746,6 +970,7 @@ func TestUpDownArguments(t *testing.T) {
 		{"status x", "", `unexpected argument "x"`, 2},
 		{"--hub nope up", "", `has no hub "nope"`, 1},
 		{"--hub nope down", "", "never started", 1},
+		{"--hub work/../personal down", "", "the name may have only", 2},
 		{"--hub nope status", "", `has no hub "nope"`, 1},
 		{"--hub work up", "r1", "not an agent", 1},
 		{"up --all", "r1", "not an agent", 1},

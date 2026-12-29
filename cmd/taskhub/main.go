@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	"github.com/asphodel-labs/taskhub/internal/config"
 )
 
 const (
@@ -123,6 +125,11 @@ func dispatch(cmds map[string]command, args []string, envHub string, stdout, std
 	}
 	if hub == "" {
 		hub = envHub
+	}
+	if hub != "" { // before any command uses it in a path
+		if err := config.CheckName(hub); err != nil {
+			return fail(usageCode, "hub %q: %v", hub, err)
+		}
 	}
 	values := map[string]bool{}
 	if len(cmd.flags) > 0 {

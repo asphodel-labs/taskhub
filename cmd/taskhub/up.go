@@ -227,8 +227,8 @@ func errServerRuns(hub string) error {
 	return fmt.Errorf("the server of this hub runs; first run: taskhub --hub %s down", hub)
 }
 
-// window finds or creates the hub's window and binds the database to it. Everything that can be refused is
-// checked before a window is created or opened.
+// window finds or creates the hub's window, and binds the hub to it and to the root. Everything that can be refused
+// is checked before a window is created or opened.
 func (s *starter) window(ctx context.Context, rebind bool) (window *agterm.Window, err error) {
 	name := s.hub.Name
 	root, bound, err := s.db.Binding(ctx)
@@ -247,33 +247,25 @@ func (s *starter) window(ctx context.Context, rebind bool) (window *agterm.Windo
 		return nil, fmt.Errorf("%w: the root is %s now and was %s; restore the config, or accept the new root: taskhub --hub %s down; taskhub --hub %s up --rebind",
 			store.ErrMismatch, s.hub.Root, root, name, name)
 	}
+	unlock, err := engine.LockBindings(ctx, s.dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, unlock()) }()
 	windows, err := agterm.Windows(ctx, s.runner)
 	if err != nil {
 		return nil, fmt.Errorf("read the windows of agterm, which must be running: %w", err)
 	}
-	used, err := usedWindows(ctx, name)
-	if err != nil {
-		return nil, err
+	last := slices.IndexFunc(windows, func(w agterm.WindowInfo) bool { return w.ID == bound })
+	gone := bound != "" && last < 0
+	if last >= 0 && windows[last].Name != s.hub.Window && !rebind {
+		return nil, fmt.Errorf("%w: the window of this hub is named %q in agterm and %q in the config; give both the same name, or move the hub: taskhub --hub %s down; taskhub --hub %s up --rebind",
+			store.ErrMismatch, windows[last].Name, s.hub.Window, name, name)
 	}
-	gone, what := bound != "", "created the window"
-	for _, w := range windows {
-		if w.ID == bound {
-			gone = false
-			if w.Name != s.hub.Window && !rebind {
-				return nil, fmt.Errorf("%w: the window of this hub is named %q in agterm and %q in the config; give both the same name, or move the hub: taskhub --hub %s down; taskhub --hub %s up --rebind",
-					store.ErrMismatch, w.Name, s.hub.Window, name, name)
-			}
-		}
-		if w.Name != s.hub.Window {
-			continue
-		}
-		if other := used[w.ID]; other != "" {
-			return nil, fmt.Errorf("the window %q belongs to the hub %s, whose server runs; choose another window in the config, or run: taskhub --hub %s down",
-				w.Name, other, other)
-		}
-		if what = "opened the window"; w.Open {
-			what = ""
-		}
+	found, err := freeWindow(windows, s.hub, s.dir)
+	missing := errors.Is(err, agterm.ErrNoWindow)
+	if err != nil && !missing {
+		return nil, err
 	}
 	if rebind || gone {
 		release, err := engine.Lock(s.dir)
@@ -285,27 +277,134 @@ func (s *starter) window(ctx context.Context, rebind bool) (window *agterm.Windo
 		}
 		defer func() { err = errors.Join(err, release()) }()
 	}
-	window, err = agterm.EnsureWindow(ctx, s.runner, s.hub.Window)
-	switch {
-	case errors.Is(err, agterm.ErrDuplicateWindow):
-		return nil, fmt.Errorf("%w; rename or delete the others in agterm", err)
-	case errors.Is(err, agterm.ErrRemoteWindow):
-		return nil, fmt.Errorf("%w; choose another window in the config", err)
-	case err != nil:
-		return nil, err
+	if last >= 0 {
+		saved, err := engine.SavedBinding(s.dir)
+		if err != nil {
+			return nil, err
+		}
+		next := bindingOf(s.hub, found.ID) // without a window id if the window is missing
+		if !rebind {
+			err = checkSameFolder(saved, next)
+		} else if saved != next {
+			err = s.checkLeft(ctx, windows[last])
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
-	if what != "" {
-		s.did(what)
+	if missing {
+		if window, err = agterm.CreateWindow(ctx, s.runner, s.hub.Window); err != nil {
+			return nil, err
+		}
+		s.did("created the window")
+	} else {
+		window = agterm.NewWindow(s.runner, found.ID)
 	}
 	switch {
 	case rebind:
+		err = s.db.Rebind(ctx, s.hub.Root, window.ID)
 		s.did("bound the hub to the new config")
-		return window, s.db.Rebind(ctx, s.hub.Root, window.ID)
 	case gone:
+		err = s.db.ReplaceWindow(ctx, window.ID)
 		s.did("the old window no longer exists, so the sessions in it are lost")
-		return window, s.db.ReplaceWindow(ctx, window.ID)
+	default:
+		err = s.db.Bind(ctx, s.hub.Root, window.ID)
 	}
-	return window, s.db.Bind(ctx, s.hub.Root, window.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := engine.SaveBinding(s.dir, bindingOf(s.hub, window.ID)); err != nil {
+		return nil, err
+	}
+	if !missing && !found.Open {
+		s.did("opened the window")
+		return window, window.Raise(ctx)
+	}
+	return window, nil
+}
+
+func bindingOf(hub config.Hub, windowID string) engine.Binding {
+	return engine.Binding{Hub: hub.Name, WindowID: windowID, Root: hub.Root, RootInode: hub.RootInode()}
+}
+
+// checkSameFolder refuses another folder at the path of the hub's root: the agents of the hub can still work in the
+// old one, which no other hub may get.
+func checkSameFolder(saved, now engine.Binding) error {
+	if saved.WindowID != now.WindowID || saved.Root != now.Root || saved.RootInode == now.RootInode {
+		return nil
+	}
+	return fmt.Errorf("%w: another folder is at %s now, and agents can still work in the old one; put the old folder back, or accept the new one: taskhub --hub %s down; taskhub --hub %s up --rebind (if a task is open and the old folder is lost, first delete the hub's window in agterm)",
+		store.ErrMismatch, now.Root, now.Hub, now.Hub)
+}
+
+// checkLeft refuses to give up the window or the root that the hub has used while a session of the hub is still in
+// that window: its agent and the page would stay there, and another hub could get the window or the root.
+func (s *starter) checkLeft(ctx context.Context, old agterm.WindowInfo) error {
+	ids, err := s.db.Sessions(ctx)
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	if !old.Open {
+		return fmt.Errorf("the window %q is closed, and can have sessions of this hub; open it in agterm and run this command again", old.Name)
+	}
+	tree, err := agterm.NewWindow(s.runner, old.ID).Tree(ctx)
+	if err != nil {
+		return err
+	}
+	var names []string
+	for _, id := range ids {
+		if session, found := tree.Local(id); found {
+			names = append(names, strconv.Quote(session.Name))
+		}
+	}
+	if len(names) > 0 {
+		return fmt.Errorf("the window %q still has sessions of this hub: %s; close them in agterm and run this command again, because their agents and the page would stay there",
+			old.Name, strings.Join(names, ", "))
+	}
+	return nil
+}
+
+// freeWindow finds the hub's window. It refuses a window or a root that another hub still uses, whatever the config
+// says now: the sessions and agents of that hub stay there, also after down. Without its window a hub has no
+// sessions, and uses nothing. The caller must hold engine.LockBindings until it has saved the hub's own binding.
+func freeWindow(windows []agterm.WindowInfo, hub config.Hub, dir string) (agterm.WindowInfo, error) {
+	others, err := engine.OtherBindings(dir)
+	if err != nil {
+		return agterm.WindowInfo{}, err
+	}
+	found, missing := agterm.FindWindow(windows, hub.Window)
+	for _, other := range others {
+		if !slices.ContainsFunc(windows, func(w agterm.WindowInfo) bool { return w.ID == other.WindowID }) {
+			continue
+		}
+		if missing == nil && other.WindowID == found.ID {
+			return agterm.WindowInfo{}, stillUsed(other.Hub, fmt.Errorf("the window %q", found.Name))
+		}
+		if err := hub.CheckRoot(other.Root, other.RootInode); err != nil {
+			return agterm.WindowInfo{}, stillUsed(other.Hub, fmt.Errorf("the folder %s (%w)", other.Root, err))
+		}
+	}
+	switch {
+	case errors.Is(missing, agterm.ErrDuplicateWindow):
+		return found, fmt.Errorf("%w; rename or delete the others in agterm", missing)
+	case errors.Is(missing, agterm.ErrRemoteWindow):
+		return found, fmt.Errorf("%w; choose another window in the config", missing)
+	}
+	return found, missing
+}
+
+// stillUsed says how the user can free what another hub uses.
+func stillUsed(other string, what error) error {
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	if _, ok := cfg.Hubs[other]; !ok {
+		return fmt.Errorf("the hub %s is not in the config, but still uses %w; put it back into the config, or close its sessions in agterm and delete it with all its tasks: taskhub --hub %s down && rm -r ~/.local/share/taskhub/%s",
+			other, what, other, other)
+	}
+	return fmt.Errorf("the hub %s still uses %w; move it to its new place in the config: taskhub --hub %s down; taskhub --hub %s up --rebind, which names the sessions that you must close first (if the two hubs swap, first give one of them a third window or root)",
+		other, what, other, other)
 }
 
 // session finds or creates the hub's session and returns its id. For a new one it only saves a run of the
@@ -498,7 +597,7 @@ func down(ctx context.Context, hub string) (stopped bool, err error) {
 		if err != nil || !serves {
 			return asked.PID != 0, err
 		}
-		holder, _, unsure := engine.Server(dir)
+		holder, unsure := engine.Server(dir)
 		if unsure == nil && holder != asked {
 			if unsure = holder.Terminate(); unsure == nil {
 				asked = holder
@@ -533,7 +632,7 @@ func status(ctx context.Context, hubName string, stdout io.Writer) error {
 		if err != nil {
 			return err
 		}
-		unknown = slices.DeleteFunc(slices.Sorted(maps.Keys(running)), func(name string) bool { return slices.Contains(names, name) })
+		unknown = slices.DeleteFunc(running, func(name string) bool { return slices.Contains(names, name) })
 	}
 	table := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
 	var errs []error
@@ -559,7 +658,7 @@ func hubStatus(ctx context.Context, hub config.Hub) (text string, err error) {
 	if err != nil {
 		return "", err
 	}
-	server, _, err := engine.Server(dir)
+	server, err := engine.Server(dir)
 	if err != nil {
 		return "", err
 	}
@@ -591,9 +690,8 @@ func hubStatus(ctx context.Context, hub config.Hub) (text string, err error) {
 	return text, nil
 }
 
-// runningHubs returns the windows of all hubs whose server runs, by the name of the hub, also of those that are not
-// in the config. A server that is just starting has no window yet.
-func runningHubs() (windows map[string]string, err error) {
+// runningHubs returns the names of all hubs whose server runs, also of those that are not in the config.
+func runningHubs() (names []string, err error) {
 	dir, err := store.Dir("")
 	if err != nil {
 		return nil, err
@@ -602,48 +700,17 @@ func runningHubs() (windows map[string]string, err error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("list the hubs: %w", err)
 	}
-	windows = map[string]string{}
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
 		}
-		server, window, err := engine.Server(filepath.Join(dir, entry.Name()))
+		server, err := engine.Server(filepath.Join(dir, entry.Name()))
 		if err != nil {
 			return nil, err
 		}
 		if server.Running() {
-			windows[entry.Name()] = window
+			names = append(names, entry.Name())
 		}
 	}
-	return windows, nil
-}
-
-// usedWindows returns the other hubs whose server runs, by the id of their window. After a change of the
-// config two hubs can name the same window. It reads only the lock files: a command of one hub never opens the
-// database of another. It waits for a server that is just starting.
-func usedWindows(ctx context.Context, hub string) (map[string]string, error) {
-	limit := time.After(answerTimeout)
-	for {
-		windows, err := runningHubs()
-		if err != nil {
-			return nil, err
-		}
-		delete(windows, hub)
-		used := map[string]string{}
-		for name, window := range windows {
-			used[window] = name
-		}
-		starting := used[""]
-		if starting == "" {
-			return used, nil
-		}
-		select {
-		case <-ctx.Done():
-			return nil, fmt.Errorf("wait for the server of the hub %s: %w", starting, ctx.Err())
-		case <-limit:
-			return nil, fmt.Errorf("the server of the hub %s does not say which window it uses; start it again: taskhub --hub %s down; taskhub --hub %s up",
-				starting, starting, starting)
-		case <-time.After(pollEvery):
-		}
-	}
+	return names, nil
 }

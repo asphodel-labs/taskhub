@@ -92,10 +92,14 @@ Difference from the article: one binary runs several independent hubs (for examp
 
 ### How the hubs stay separate
 
-1. A process or command serves exactly one hub, from `--hub` or `TASKHUB_HUB`. Without one, or when the two differ, it exits with an error. Only `up --all`, `status` and `serve --demo` run without a hub.
+1. A process or command serves exactly one hub, from `--hub` or `TASKHUB_HUB`. Without one, when the two differ, or when the name has other characters than `a-z`, `0-9` and `-`, it exits with an error before it touches a file: `work/../personal` or `PERSONAL` could otherwise reach the folder of `personal`. Only `up --all`, `status` and `serve --demo` run without a hub.
 2. The database path is built from the hub name: `~/.local/share/taskhub/<hub>/hub.db`. It is not configurable, so two hubs cannot share a file.
-3. The database stores its hub name, resolved root and agterm window id. The server refuses to start when the config no longer matches them, and `launch` refuses a changed root in the transaction that records its pid. `up --rebind` accepts the new values, only when no task is open and no server of this hub runs. The same transaction ends every live run, the router's included: agents of the old root or window can no longer use this database. A window that no longer exists in agterm is not a changed config: `up` makes a new one and saves its id, also with open tasks, whose sessions are then found missing. `up` refuses a window in which the server of another hub runs, for example after a hub was renamed in the config. The window is read from that hub's `server.lock`, where the running server saves it: a command of one hub never opens the database of another. If the end of a run would reopen a finished task, because a text of the user waits, the rebind is refused too and nothing changes.
-4. Config loading fails if two hubs share a window name or port, or if one root equals or contains another after symlinks are resolved.
+3. The database stores its hub name, resolved root and agterm window id. The server refuses to start when the config no longer matches them, and `launch` refuses a changed root in the transaction that records its pid. `up --rebind` accepts the new values, only when no task is open and no server of this hub runs. The same transaction ends every live run, the router's included: agents of the old root or window can no longer use this database. A window that no longer exists in agterm is not a changed config: `up` makes a new one and saves its id, also with open tasks, whose sessions are then found missing. If the end of a run would reopen a finished task, because a text of the user waits, the rebind is refused too and nothing changes.
+4. Config loading fails if two hubs share a window name or port, or if one root equals or contains another after symlinks are resolved. The config can change while the sessions of a hub stay in their window and root, also after `down`. So each hub saves its window id, its resolved root and the inode number of the root in `binding.json` in its data folder, and `up` and `serve` refuse a window or root that the file of another hub names, under one lock for all hubs. They read nothing else of that hub. If that root was renamed, deleted or replaced by another folder, they refuse every root, because nobody can tell where the agents of that hub work now. For the same reason they refuse another folder at the path of the hub's own root. The device number is not saved: in a test with a disk image it changed at the next mount, the inode number did not. How the user frees a window and root:
+   - `down` and `up --rebind` of the hub that has them, after its config has changed. If the window, the root or the folder at the root changes, the rebind is refused, before it changes anything, while the old window still has a session of a run of this hub, the hub's own session included. The error names these sessions, the user closes them, and runs the command again. A closed window must be opened first: it was not checked whether agterm shows the sessions of a closed one. taskhub closes no session here.
+   - A hub whose window no longer exists in agterm keeps nothing. This is also the way out when a task is open and the old folder is lost.
+   - A hub that is no longer in the config, for example after it was renamed, is put back there, or the user closes its sessions and deletes its data folder, with its tasks.
+   - To swap the windows or roots of two hubs A and B, where neither may have an open task: give A a third window or root in the config, run `down` for A, close its sessions and run `up --rebind` for A; give B what A had and do the same for B; then give A what B had and do the same for A.
 5. A project is accepted only if its resolved path is inside the hub's root. A task keeps the resolved path. It is resolved again before each launch, and must still be the same.
 6. Agent and router commands work only with a run id that is active in that hub's database, from the pane of that run. Agents cannot use `up`, `down` or the internal commands: `up` and `down` refuse to run where `TASKHUB_RUN` is set.
 7. Every page request carries the hub name, image addresses included, and the server refuses another hub's name with 421. A page left open after ports were swapped cannot show or post anything. The demo takes a new name at each start, with characters that the config allows in no hub name.
@@ -729,7 +733,7 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 
 **Files:**
 - Create: `cmd/taskhub/up.go`, `cmd/taskhub/up_test.go`
-- Create: `internal/engine/lock.go`
+- Create: `internal/engine/lock.go`, `internal/engine/binding.go`
 - Modify: `cmd/taskhub/main.go`, `cmd/taskhub/serve.go`, `cmd/taskhub/launch.go`, `internal/agterm/`, `internal/engine/engine.go`, `internal/store/store.go`, `internal/store/process.go`, with tests
 
 - [x] take a lock per hub before any side effect, so two `up` calls cannot create two windows or sessions
@@ -737,7 +741,9 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 - [x] make `up` safe to repeat: it repairs only what is missing; if the page is closed it reopens it; if everything runs it selects the hub
 - [x] before using a server that already answers, check that it reports this hub's name; a port held by another program is an error
 - [x] implement `up --all`, `up --rebind`, `down` (stops the server, leaves the agents running) and `status`; `down` signals only the process that holds the server's lock and has its saved start time
-- [x] ➕ the server saves its window in `server.lock`; `up` of another hub reads it there, waits for a server that is just starting, and leaves the other data folder unchanged
+- [x] ➕ `up` and `serve` save the window and root of the hub in `binding.json`, and refuse those that another hub still uses, with tests for a running and a stopped server, a swap and two hubs that start at once; the other data folder stays unchanged
+- [x] ➕ refuse `up --rebind` while the old window has sessions of the hub, and a root that was renamed or replaced, with tests that check the sessions and pages of each window after a move and a swap
+- [x] ➕ refuse a hub name that the config does not allow before any command uses it in a path
 - [x] ➕ `serve` only finds the window; `up` alone creates it, so both at once cannot make two
 - [x] ➕ `serve` logs a repeated error once, and again when it changes
 - [x] `up --rebind` also takes the server's lock (Task 13) for the rebind, and exits with a message while a server runs, so no old server can write. It releases that lock before it starts the server, and starts a new router
@@ -747,17 +753,18 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 ### Task 19: Test two hubs side by side
 
 **Files:**
-- Create: `internal/e2e/e2e_test.go`, `internal/e2e/fakes.go`
+- Create: `internal/e2e/e2e_test.go`, `internal/e2e/restart_test.go`, `internal/e2e/fakes_test.go`
+- Modify: `internal/engine/open_test.go`
 
-- [ ] build the binary and run two hubs against a fake `agtermctl` that keeps an input line per pane, and a fake `claude` that takes the pasted prompt and calls the real hooks and commands
-- [ ] test the whole path: text → router → session → stage → question → answer → finish → Done → session closed
-- [ ] test separation: each hub's API, router commands, notes and database never show the other hub's tasks; an agent of one hub is refused by the other, also with `--hub`; a page or an image address with the other hub's name is refused; stopping one hub does not affect the other
-- [ ] test restarts: kill the server, the router and an agent while a message is queued, half pasted, pasted without Return or sent, a question is open and a countdown runs; every text ends as delivered or is visible to the user, and none is sent again without a click, to the router either
-- [ ] test `/clear` in the router and in a task with a queued text: the next run gets it, after Start again for the task; kill the router after the first of two `start` calls: Chat shows the message as not finished, Send again creates only the second task, and `done` then finishes the message; if the second attempt does nothing, Chat shows it as not finished again
-- [ ] test an `ask`: Chat shows that the message waits for a reply, then the answer, then no mark
-- [ ] test that an autopilot answer and a router note are never pasted, and that a draft in the input line stays untouched
-- [ ] test an image from the "New task" box to the agent, and through `forward`
-- [ ] run tests with `-race` - must pass before task 20
+- [x] build the binary and run two hubs against a fake `agtermctl` that keeps an input line per pane, and a fake `claude` that takes the pasted prompt and calls the real hooks and commands
+- [x] test the whole path: text → router → session → stage → question → answer → finish → Done → session closed
+- [x] test separation: each hub's API, router commands, notes and database never show the other hub's tasks; an agent of one hub is refused by the other, also with `--hub`; a page or an image address with the other hub's name is refused (`TestGuard`, `TestSwappedPorts` and `TestRefusesBeforeReading` in `internal/server`); stopping one hub does not affect the other
+- [x] test restarts: kill the server, the router and an agent while a message is queued, half pasted, pasted without Return or sent, a question is open and a countdown runs; every text ends as delivered or is visible to the user, and none is sent again without a click, to the router either
+- [x] test `/clear` in the router and in a task with a queued text: the next run gets it, after Start again for the task; kill the router after the first of two `start` calls: Chat shows the message as not finished, Send again creates only the second task, and `done` then finishes the message; if the second attempt does nothing, Chat shows it as not finished again
+- [x] test an `ask`: Chat shows that the message waits for a reply, then the answer, then no mark
+- [x] test that an autopilot answer and a router note are never pasted, and that a draft in the input line stays untouched
+- [x] test an image from the "New task" box to the agent, and through `forward`
+- [x] run tests with `-race` - must pass before task 20
 
 ### Task 20: Verify acceptance criteria
 

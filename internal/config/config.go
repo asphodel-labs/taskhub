@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/pelletier/go-toml/v2"
 )
@@ -168,11 +169,20 @@ func decodeError(err error) error {
 	return err
 }
 
+// CheckName refuses a name that no hub can have. The name is also the name of the hub's data folder: with other
+// characters, two names could reach the same folder.
+func CheckName(name string) error {
+	if !hubName.MatchString(name) {
+		return errors.New("the name may have only a-z, 0-9 and -")
+	}
+	return nil
+}
+
 // newHub checks the values of one hub and fills the defaults.
 func newHub(name string, fh fileHub, home string) (Hub, error) {
 	switch {
-	case !hubName.MatchString(name):
-		return Hub{}, errors.New("the name may have only a-z, 0-9 and -")
+	case CheckName(name) != nil:
+		return Hub{}, CheckName(name)
 	case strings.TrimSpace(fh.Title) == "":
 		return Hub{}, errors.New("title is empty")
 	case strings.TrimSpace(fh.Window) == "":
@@ -322,6 +332,33 @@ func checkSeparate(a, b Hub) error {
 	if a.Port == b.Port {
 		return fmt.Errorf("both use port %d", a.Port)
 	}
+	return checkRoots(a, b)
+}
+
+// RootInode is the inode number of the root. It stays when the folder is renamed, and tells it from a later one at
+// the same path. The device number is not used: it can change when the volume is mounted again.
+func (h Hub) RootInode() uint64 { return inode(h.rootInfo) }
+
+func inode(info os.FileInfo) uint64 { return info.Sys().(*syscall.Stat_t).Ino }
+
+// CheckRoot returns an error if the hub's root and the root that another hub has used are the same, or one contains
+// the other. It also returns one if the folder with the saved inode number is no longer at the path used: that hub's
+// agents can still work in it, and nobody can tell where it is.
+func (h Hub) CheckRoot(used string, saved uint64) error {
+	root, info, err := resolveRoot(used)
+	if errors.Is(err, os.ErrNotExist) {
+		return errors.New("it was renamed or deleted, and agents can still work in it")
+	}
+	if err != nil {
+		return err
+	}
+	if inode(info) != saved {
+		return errors.New("another folder is there now, and agents can still work in the old one")
+	}
+	return checkRoots(Hub{Root: root, rootInfo: info}, h)
+}
+
+func checkRoots(a, b Hub) error {
 	for _, pair := range [][2]Hub{{a, b}, {b, a}} {
 		in, err := Contains(pair[0].rootInfo, pair[1].Root)
 		if err != nil {

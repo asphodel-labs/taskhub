@@ -13,13 +13,13 @@ import (
 
 func TestLockNamesItsHolder(t *testing.T) {
 	dir := t.TempDir()
-	want := func(want store.Process, wantWindow string) {
+	want := func(want store.Process) {
 		t.Helper()
-		if got, window, err := Server(dir); err != nil || got != want || window != wantWindow {
-			t.Errorf("Server = %+v, %q, %v, want %+v, %q", got, window, err, want, wantWindow)
+		if got, err := Server(dir); err != nil || got != want {
+			t.Errorf("Server = %+v, %v, want %+v", got, err, want)
 		}
 	}
-	want(store.Process{}, "")
+	want(store.Process{})
 	release, err := Lock(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -28,23 +28,20 @@ func TestLockNamesItsHolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want(this, "")
-	if err := SaveWindow(dir, "W 1"); err != nil {
-		t.Fatal(err)
-	}
+	want(this)
 	if _, err := Lock(dir); !errors.Is(err, ErrLocked) {
 		t.Errorf("second Lock = %v, want ErrLocked", err)
 	}
-	want(this, "W 1")
+	want(this)
 	if err := release(); err != nil {
 		t.Fatal(err)
 	}
-	want(store.Process{}, "")
+	want(store.Process{})
 
 	if err := os.WriteFile(filepath.Join(dir, serverLock), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if p, _, err := Server(dir); err == nil {
+	if p, err := Server(dir); err == nil {
 		t.Errorf("Server of a broken file = %+v, want an error", p)
 	}
 }

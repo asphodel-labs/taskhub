@@ -121,13 +121,6 @@ func TestTreeLocal(t *testing.T) {
 	}
 }
 
-func TestFindWindowMissing(t *testing.T) {
-	r := fake(t, fixture(t, "window_list.json"))
-	if _, err := FindWindow(t.Context(), r, "taskhub"); !errors.Is(err, ErrNoWindow) || len(r.calls) != 1 {
-		t.Errorf("err = %v, calls = %q, want ErrNoWindow and only the list", err, r.calls)
-	}
-}
-
 func TestRaise(t *testing.T) {
 	r := fake(t, ok(`{}`))
 	if err := NewWindow(r, "").Raise(t.Context()); err == nil {
@@ -139,74 +132,58 @@ func TestRaise(t *testing.T) {
 	checkCalls(t, r.calls, call{"", []string{"window", "select", "W", "--json"}})
 }
 
-func TestEnsureWindow(t *testing.T) {
-	const (
-		openID   = "00000000-0000-4000-8000-000000000059"
-		closedID = "00000000-0000-4000-8000-000000000060"
-	)
-	list := call{"", []string{"window", "list", "--json"}}
-	tests := []struct {
-		name, window, wantID string
-		replies              []reply
-		wantCalls            []call
-	}{
-		{"open", "taskhub-probe", openID, nil, []call{list}},
-		{"closed", "closed", closedID, []reply{ok(`{}`)},
-			[]call{list, {"", []string{"window", "select", closedID, "--json"}}}},
-		{"missing, not matched by a part of a name", "taskhub", "NEW", []reply{ok(`{"id":"NEW"}`)},
-			[]call{list, {"", []string{"window", "new", "taskhub", "--json"}}}},
+func TestWindowsAndFindWindow(t *testing.T) {
+	r := fake(t, fixture(t, "window_list.json"))
+	windows, err := Windows(t.Context(), r)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			r := fake(t, append([]reply{fixture(t, "window_list.json")}, tt.replies...)...)
-			w, err := EnsureWindow(t.Context(), r, tt.window)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if w.ID != tt.wantID {
-				t.Errorf("ID = %q, want %q", w.ID, tt.wantID)
-			}
-			checkCalls(t, r.calls, tt.wantCalls...)
-		})
+	checkCalls(t, r.calls, call{"", []string{"window", "list", "--json"}})
+	for name, want := range map[string]WindowInfo{
+		"taskhub-probe": {ID: "00000000-0000-4000-8000-000000000059", Name: "taskhub-probe", Open: true},
+		"closed":        {ID: "00000000-0000-4000-8000-000000000060", Name: "closed"},
+	} {
+		if w, err := FindWindow(windows, name); err != nil || w != want {
+			t.Errorf("FindWindow(%q) = %+v, %v, want %+v", name, w, err, want)
+		}
+	}
+	if w, err := FindWindow(windows, "taskhub"); !errors.Is(err, ErrNoWindow) { // only a part of a name
+		t.Errorf("FindWindow = %+v, %v, want ErrNoWindow", w, err)
+	}
+
+	// A list that could not be read must not look like one without the window.
+	for _, bad := range []reply{notRunning, {stdout: "garbage"}, ok(`{}`)} {
+		if _, err := Windows(t.Context(), fake(t, bad)); err == nil {
+			t.Errorf("no error for %+v", bad)
+		}
 	}
 }
 
-func TestEnsureWindowErrors(t *testing.T) {
-	duplicate := ok(`{"windows":[{"id":"A","name":"work","open":true},{"id":"B","name":"work","open":false}]}`)
-	r := fake(t, duplicate)
-	if _, err := EnsureWindow(t.Context(), r, "work"); !errors.Is(err, ErrDuplicateWindow) {
-		t.Errorf("err = %v, want ErrDuplicateWindow", err)
-	}
-	if len(r.calls) != 1 {
-		t.Errorf("calls = %q, want only the list", r.calls)
-	}
-
-	// A window that shows another host is neither opened nor used. A closed one has no state.
-	for _, remote := range []string{
-		`"open":true,"remote":{"host":"other","state":"connected"}`,
-		`"open":false,"remote":{"host":"other"}`,
+func TestFindWindowErrors(t *testing.T) {
+	for list, want := range map[string]error{
+		`{"id":"A","name":"work","open":true},{"id":"B","name":"work","open":false}`: ErrDuplicateWindow,
+		// A window that shows another host is not used. A closed one has no state.
+		`{"id":"A","name":"work","open":true,"remote":{"host":"other","state":"connected"}}`: ErrRemoteWindow,
+		`{"id":"A","name":"work","open":false,"remote":{"host":"other"}}`:                    ErrRemoteWindow,
+		`{"name":"work","open":true}`: errNoTarget,
 	} {
-		r := fake(t, ok(`{"windows":[{"id":"A","name":"work",`+remote+`}]}`), ok(`{}`))
-		if _, err := EnsureWindow(t.Context(), r, "work"); !errors.Is(err, ErrRemoteWindow) {
-			t.Errorf("err = %v, want ErrRemoteWindow", err)
+		windows, err := Windows(t.Context(), fake(t, ok(`{"windows":[`+list+`]}`)))
+		if err != nil {
+			t.Fatal(err)
 		}
-		if len(r.calls) != 1 {
-			t.Errorf("calls = %q, want only the list", r.calls)
-		}
-	}
-
-	// A list that could not be read must not create a second window.
-	for _, bad := range []reply{notRunning, {stdout: "garbage"}, ok(`{}`)} {
-		r := fake(t, bad)
-		if _, err := EnsureWindow(t.Context(), r, "work"); err == nil {
-			t.Errorf("no error for %+v", bad)
-		}
-		if len(r.calls) != 1 {
-			t.Errorf("calls = %q, want only the list", r.calls)
+		if _, err := FindWindow(windows, "work"); !errors.Is(err, want) {
+			t.Errorf("%s: err = %v, want %v", list, err, want)
 		}
 	}
+}
 
-	if _, err := EnsureWindow(t.Context(), fake(t, ok(`{"windows":[]}`), ok(`{}`)), "work"); err == nil {
+func TestCreateWindow(t *testing.T) {
+	r := fake(t, ok(`{"id":"NEW"}`))
+	if w, err := CreateWindow(t.Context(), r, "taskhub"); err != nil || w.ID != "NEW" {
+		t.Errorf("CreateWindow = %+v, %v", w, err)
+	}
+	checkCalls(t, r.calls, call{"", []string{"window", "new", "taskhub", "--json"}})
+	if _, err := CreateWindow(t.Context(), fake(t, ok(`{}`)), "work"); err == nil {
 		t.Error("no error for a new window without an id")
 	}
 }

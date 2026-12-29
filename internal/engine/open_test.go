@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -310,14 +311,24 @@ func TestOpenFails(t *testing.T) {
 }
 
 func TestOpenMovedProject(t *testing.T) {
-	w := newWorld(t, "")
-	id, err := w.store.CreateTask(t.Context(), "Fix it", w.project+"-old")
-	w.must(err)
-	for range maxAttempts {
-		_ = w.engine.Pass(t.Context())
-	}
-	if got := w.task(id).State; got != store.TaskLost || len(w.calls) > 0 {
-		t.Errorf("task = %s, calls = %q, want lost without a session", got, w.calls)
+	for note, move := range map[string]func(project, other string) error{
+		"no such file": os.Rename,
+		"now leads to": func(project, other string) error {
+			return errors.Join(os.Rename(project, other), os.Symlink(other, project))
+		},
+	} {
+		t.Run(note, func(t *testing.T) {
+			w := newWorld(t, "")
+			id := w.newTask("Fix it")
+			w.must(move(w.project, w.project+"-other"))
+			for range maxAttempts {
+				_ = w.engine.Pass(t.Context())
+			}
+			if got := w.task(id).State; got != store.TaskLost || len(w.calls) > 0 {
+				t.Errorf("task = %s, calls = %q, want lost without a session", got, w.calls)
+			}
+			w.wantNote(id, note)
+		})
 	}
 }
 

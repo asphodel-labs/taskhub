@@ -754,4 +754,7 @@ func TestEndFinished(t *testing.T) {
 	if got, err := s.LastSession(t.Context(), id); err != nil || got != "" {
 		t.Errorf("session = %q, %v, want none to use again", got, err)
 	}
+	if got, err := s.Sessions(t.Context()); err != nil || !slices.Equal(got, []string{r.SessionID}) {
+		t.Errorf("sessions = %q, %v, want also the one to close, %q", got, err, r.SessionID)
+	}
 }

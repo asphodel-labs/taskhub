@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -46,41 +45,30 @@ func Lock(dir string) (release func() error, err error) {
 	return release, nil
 }
 
-// SaveWindow adds the server's agterm window to its lock file, so that another hub can find out which window is
-// used without the database of this one. The caller must hold the lock, and calls it once.
-func SaveWindow(dir, windowID string) (err error) {
-	f, err := os.OpenFile(filepath.Join(dir, serverLock), os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		return fmt.Errorf("open lock: %w", err)
-	}
-	defer func() { err = errors.Join(err, f.Close()) }()
-	if _, err := fmt.Fprintln(f, windowID); err != nil {
-		return fmt.Errorf("write %s: %w", f.Name(), err)
-	}
-	return nil
-}
-
-// Server returns the process that has written itself into the server's lock last, or none, and the window from
-// SaveWindow, or "". After a crash it can be one that has ended.
-func Server(dir string) (p store.Process, windowID string, err error) {
+// Server returns the process that has written itself into the server's lock last, or none. After a
+// crash it can be one that has ended.
+func Server(dir string) (p store.Process, err error) {
 	data, err := os.ReadFile(filepath.Join(dir, serverLock))
 	if errors.Is(err, fs.ErrNotExist) || err == nil && len(data) == 0 {
-		return store.Process{}, "", nil
+		return store.Process{}, nil
 	}
 	if err != nil {
-		return store.Process{}, "", fmt.Errorf("read the server's lock: %w", err)
+		return store.Process{}, fmt.Errorf("read the server's lock: %w", err)
 	}
-	process, window, _ := strings.Cut(string(data), "\n")
-	if _, err := fmt.Sscanf(process, "%d %d", &p.PID, &p.StartedAt); err != nil {
-		return store.Process{}, "", fmt.Errorf("read %s: %w", filepath.Join(dir, serverLock), err)
+	if _, err := fmt.Sscanf(string(data), "%d %d", &p.PID, &p.StartedAt); err != nil {
+		return store.Process{}, fmt.Errorf("read %s: %w", filepath.Join(dir, serverLock), err)
 	}
-	return p, strings.TrimSuffix(window, "\n"), nil
+	return p, nil
 }
 
 // LockCommands waits for the lock that up and down of a hub hold while they work.
 func LockCommands(ctx context.Context, dir string) (release func() error, err error) {
+	return waitLock(ctx, dir, commandLock, "another taskhub up or down of this hub is still working")
+}
+
+func waitLock(ctx context.Context, dir, name, busy string) (release func() error, err error) {
 	for {
-		f, err := flock(dir, commandLock)
+		f, err := flock(dir, name)
 		if err == nil {
 			return f.Close, nil
 		}
@@ -89,7 +77,7 @@ func LockCommands(ctx context.Context, dir string) (release func() error, err er
 		}
 		select {
 		case <-ctx.Done():
-			return nil, errors.New("another taskhub up or down of this hub is still working, try again later")
+			return nil, errors.New(busy + ", try again later")
 		case <-time.After(50 * time.Millisecond):
 		}
 	}

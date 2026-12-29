@@ -52,12 +52,8 @@ func Windows(ctx context.Context, r execx.Runner) ([]WindowInfo, error) {
 	return res.Windows, nil
 }
 
-// EnsureWindow is FindWindow, but creates a missing window.
-func EnsureWindow(ctx context.Context, r execx.Runner, name string) (*Window, error) {
-	w, err := FindWindow(ctx, r, name)
-	if !errors.Is(err, ErrNoWindow) {
-		return w, err
-	}
+// CreateWindow creates a window with this name.
+func CreateWindow(ctx context.Context, r execx.Runner, name string) (*Window, error) {
 	id, err := newID(run(ctx, r, "", "window", "new", name))
 	if err != nil {
 		return nil, fmt.Errorf("create window %q: %w", name, err)
@@ -65,32 +61,29 @@ func EnsureWindow(ctx context.Context, r execx.Runner, name string) (*Window, er
 	return NewWindow(r, id), nil
 }
 
-// FindWindow finds the window with exactly this name, and opens it if it is closed. A window that shows
-// another host is refused: a call for it acts on that host.
-func FindWindow(ctx context.Context, r execx.Runner, name string) (*Window, error) {
-	windows, err := Windows(ctx, r)
-	if err != nil {
-		return nil, err
-	}
-	found := slices.DeleteFunc(windows, func(w WindowInfo) bool { return w.Name != name })
-	switch {
-	case len(found) > 1:
-		return nil, fmt.Errorf("%w: %q", ErrDuplicateWindow, name)
-	case len(found) == 0:
-		return nil, fmt.Errorf("%w: %q", ErrNoWindow, name)
-	case found[0].Remote != nil:
-		return nil, fmt.Errorf("%w: %q", ErrRemoteWindow, name)
-	case found[0].ID == "":
-		return nil, fmt.Errorf("window %q: %w", name, errNoTarget)
-	case !found[0].Open:
-		if _, err := run(ctx, r, "", "window", "select", found[0].ID); err != nil {
-			return nil, fmt.Errorf("open window %q: %w", name, err)
+// FindWindow finds the window with exactly this name in the list of all windows. A window that shows another host
+// is refused: a call for it acts on that host.
+func FindWindow(windows []WindowInfo, name string) (WindowInfo, error) {
+	var found []WindowInfo
+	for _, w := range windows {
+		if w.Name == name {
+			found = append(found, w)
 		}
 	}
-	return NewWindow(r, found[0].ID), nil
+	switch {
+	case len(found) > 1:
+		return WindowInfo{}, fmt.Errorf("%w: %q", ErrDuplicateWindow, name)
+	case len(found) == 0:
+		return WindowInfo{}, fmt.Errorf("%w: %q", ErrNoWindow, name)
+	case found[0].Remote != nil:
+		return WindowInfo{}, fmt.Errorf("%w: %q", ErrRemoteWindow, name)
+	case found[0].ID == "":
+		return WindowInfo{}, fmt.Errorf("window %q: %w", name, errNoTarget)
+	}
+	return found[0], nil
 }
 
-// Raise brings the window to the front.
+// Raise opens the window if it is closed, and brings it to the front.
 func (w *Window) Raise(ctx context.Context) error {
 	if w.ID == "" {
 		return fmt.Errorf("agtermctl window select: %w", errNoTarget)

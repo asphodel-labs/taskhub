@@ -77,6 +77,8 @@ func TestDispatchRefuses(t *testing.T) {
 		{"serve without --demo", []string{"serve"}, "", "serve needs a hub"},
 		{"conflicting hub", []string{"--hub", "personal", "tasks"}, "work", `--hub is "personal" but TASKHUB_HUB is "work"`},
 		{"empty --hub", []string{"--hub=", "down"}, "work", "the name is empty"},
+		{"another path to a hub", []string{"--hub", "work/../personal", "down"}, "", "the name may have only a-z, 0-9 and -"},
+		{"a hub in upper case", []string{"down"}, "PERSONAL", "the name may have only a-z, 0-9 and -"},
 		{"two different hubs", []string{"--hub", "personal", "--hub", "work", "down"}, "work", `--hub is already "personal"`},
 		{"up with --all after the terminator", []string{"up", "--", "--all"}, "", "up needs a hub"},
 		{"up with --all as an argument", []string{"up", "x", "--all"}, "", "up needs a hub"},

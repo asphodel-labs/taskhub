@@ -31,6 +31,10 @@ type inboxItemJSON struct {
 	Author    string            `json:"author"`
 	Bot       bool              `json:"bot"`
 	Draft     bool              `json:"draft"`
+	Mergeable string            `json:"mergeable"` // this and the next two as in store.PullStatus
+	Review    string            `json:"review"`
+	Checks    string            `json:"checks"`
+	Queued    bool              `json:"queued"` // in the merge queue
 	Labels    []labelJSON       `json:"labels"`
 	Project   string            `json:"project"`
 	UpdatedAt int64             `json:"updated_at"`
@@ -50,6 +54,7 @@ func (s *Server) inboxJSON(box store.Inbox) inboxJSON {
 			labels = append(labels, labelJSON{Name: name, Color: box.Colors[strings.ToLower(name)]})
 		}
 		out.Items = append(out.Items, inboxItemJSON{ID: i.ID, URL: i.URL, Kind: i.Kind, Reason: i.Reason, Title: i.Title, Author: i.Author, Bot: i.Bot, Draft: i.Draft, Labels: labels,
+			Mergeable: i.Mergeable, Review: i.Review, Checks: i.Checks, Queued: i.Queued,
 			Project: s.project(i.ProjectPath), UpdatedAt: i.UpdatedAt, Task: i.TaskID})
 	}
 	return out
@@ -195,7 +200,7 @@ func (s *Server) openBrowser(r *http.Request) (any, error) {
 	return nil, nil
 }
 
-// inboxPull reads how a pull request is now, for the question before the user approves it.
+// inboxPull reads how a pull request is now, for the question before the user approves or merges it.
 func (s *Server) inboxPull(r *http.Request) (any, error) {
 	item, err := s.pullItem(r)
 	if err != nil {
@@ -205,16 +210,25 @@ func (s *Server) inboxPull(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	p, commit, err := s.GitHub.PullCommit(r.Context(), env, item.URL)
+	p, err := s.GitHub.PullDetail(r.Context(), env, item.URL)
 	if err != nil {
 		return nil, status(http.StatusBadGateway, err.Error())
 	}
 	return struct {
 		pullJSON
-		Commit string `json:"commit"`
-		User   string `json:"user"` // the account that would approve it
+		Commit      string               `json:"commit"`
+		User        string               `json:"user"`        // the account that would do it
+		MergeState  string               `json:"merge_state"` // this and the next ones as in github.PullDetail
+		Running     bool                 `json:"running"`
+		Queued      bool                 `json:"queued"`
+		Queue       bool                 `json:"queue"`
+		AutoMerge   bool                 `json:"auto_merge"`
+		AutoAllowed bool                 `json:"auto_allowed"`
+		Methods     []github.MergeMethod `json:"methods"`
+		Method      github.MergeMethod   `json:"method"`
 	}{pullJSON{URL: item.URL, Title: p.Title, State: p.State, Draft: p.Draft, Mergeable: p.Mergeable, Review: p.Review, Checks: p.Checks,
-		Unresolved: p.Unresolved, Comments: p.Comments}, commit, s.GitHub.User}, nil
+		Unresolved: p.Unresolved, Comments: p.Comments}, p.Commit, s.GitHub.User, p.MergeState, p.Running, p.Queued, p.Queue, p.AutoMerge, p.AutoAllowed,
+		append([]github.MergeMethod{}, p.Methods...), p.Method}, nil
 }
 
 // approveInbox approves a pull request at the commit that the question named.
@@ -241,6 +255,36 @@ func (s *Server) approveInbox(r *http.Request) (any, error) {
 		return nil, status(http.StatusBadGateway, err.Error())
 	}
 	return s.refreshGitHub(r)
+}
+
+// mergeInbox merges a pull request at the commit that the question named, or lets GitHub do it later.
+func (s *Server) mergeInbox(r *http.Request) (any, error) {
+	var in struct {
+		Commit string             `json:"commit"`
+		Method github.MergeMethod `json:"method"`
+		Auto   bool               `json:"auto"`
+	}
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	if in.Commit == "" || !in.Method.Valid() {
+		return nil, status(http.StatusBadRequest, "the commit or the merge method is missing")
+	}
+	item, err := s.pullItem(r)
+	if err != nil {
+		return nil, err
+	}
+	ctx := context.WithoutCancel(r.Context()) // a page that closes must not leave it open whether this was sent
+	env, err := s.gitHubEnv(ctx)
+	if err != nil {
+		return nil, err
+	}
+	err = s.GitHub.Merge(ctx, env, item.URL, in.Commit, in.Method, in.Auto)
+	_, _ = s.refreshGitHub(r) // also after a failure: gh can fail after GitHub has merged
+	if err != nil {
+		return nil, status(http.StatusBadGateway, err.Error())
+	}
+	return nil, nil
 }
 
 // setDraft makes a pull request a draft, or marks it as ready for review.

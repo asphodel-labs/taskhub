@@ -62,7 +62,8 @@ func TestInbox(t *testing.T) {
 		"assigned":{"nodes":[` + node("PullRequest", "u1", "O/R") + `,` + node("Issue", "u2", "o/r") + `,` + node("Issue", "u3", "o/other") + `,` + own("PullRequest", "u6") + `,` + own("Issue", "u7") + `]},
 		"mentioned":{"nodes":[` + node("Issue", "u2", "o/r") + `]},
 		"discussions":{"nodes":[` + strings.Replace(node("Discussion", "u4", "o/r"), `{"__typename":"User","login":"mira"}`, "null", 1) + `]},
-		"open":{"pageInfo":{"hasNextPage":false},"nodes":[` + node("PullRequest", "u1", "O/R") + `,` + strings.Replace(node("PullRequest", "u5", "o/r"), `{`, `{"isDraft":true,`, 1) + `,` + own("PullRequest", "u8") + `]}}}`}
+		"nodes":[{"id":"P5","mergeable":"CONFLICTING","reviewDecision":"APPROVED","isInMergeQueue":true,"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE"}}}]}}],
+		"open":{"pageInfo":{"hasNextPage":false},"nodes":[` + node("PullRequest", "u1", "O/R") + `,` + strings.Replace(node("PullRequest", "u5", "o/r"), `{`, `{"isDraft":true,"id":"P5","state":"OPEN",`, 1) + `,` + own("PullRequest", "u8") + `,` + strings.Replace(node("PullRequest", "u9", "o/r"), `{`, `{"state":"MERGED",`, 1) + `]}}}`}
 	at := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC).UnixMilli()
 	got, err := Client{Runner: g}.Inbox(t.Context(), map[string]string{TokenEnv: "secret"}, map[string]string{"o/r": "/p"})
 	want := []store.InboxItem{
@@ -70,12 +71,12 @@ func TestInbox(t *testing.T) {
 		{URL: "u2", Kind: store.InboxIssue, Reason: store.InboxAssigned, Title: "T", Author: "mira", ProjectPath: "/p", UpdatedAt: at},
 		{URL: "u7", Kind: store.InboxIssue, Reason: store.InboxAssigned, Title: "T", Author: "Me", ProjectPath: "/p", UpdatedAt: at},
 		{URL: "u4", Kind: store.InboxDiscussion, Reason: store.InboxMentioned, Title: "T", ProjectPath: "/p", UpdatedAt: at},
-		{URL: "u5", Kind: store.InboxPull, Reason: store.InboxOpen, Title: "T", Author: "mira", Draft: true, ProjectPath: "/p", UpdatedAt: at},
+		{URL: "u5", Kind: store.InboxPull, Reason: store.InboxOpen, Title: "T", Author: "mira", Draft: true, Mergeable: "CONFLICTING", Review: "APPROVED", Checks: "FAILURE", Queued: true, ProjectPath: "/p", UpdatedAt: at},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("inbox = %+v, %v\nwant %+v", got, err, want)
 	}
-	if len(g.calls) != 3 || !strings.HasSuffix(g.calls[2], "is:pr repo:o/r") || strings.Contains(g.calls[1], ":@me") || !strings.Contains(g.calls[1], "review-requested:me") || g.env[1][TokenEnv] != "secret" {
+	if len(g.calls) != 4 || !strings.HasSuffix(g.calls[2], "is:pr repo:o/r") || strings.Contains(g.calls[1], ":@me") || !strings.Contains(g.calls[1], "review-requested:me") || g.env[1][TokenEnv] != "secret" {
 		t.Errorf("calls = %q in %v", g.calls, g.env)
 	}
 	for want, g := range map[string]*gh{"rate limit": {code: 1, stderr: "gh: rate limit"}, "name of the account": {answer: `{}`}, "read the answer": {answer: "<html>"}} {

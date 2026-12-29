@@ -6,6 +6,7 @@ import * as view from '/view.js';
 
 const pollEvery = 1000;
 const timeout = 8000;
+const mergeTimeout = 40_000; // gh asks GitHub several times, and the user must learn whether it was merged
 const maxImage = 20 << 20;
 const maxKeepalive = 15_000; // characters; the browser allows 64 KB
 
@@ -41,11 +42,11 @@ const openTask = () => shown?.task ?? state?.tasks.find(({ id }) => id === taskI
 
 /** Sends a request in the name of this page's hub. If another hub answers, the page shows nothing any more. The
  * error has the status of the answer; without one nobody knows whether the hub got the request. */
-async function call(method, path, body, headers = {}, keepalive = false) {
+async function call(method, path, body, headers = {}, keepalive = false, limit = timeout) {
   if (closed) {
     throw new Error('this page is closed');
   }
-  const res = await fetch(path, { method, body, keepalive, headers: { 'X-Taskhub-Hub': hub, ...headers }, cache: 'no-store', signal: AbortSignal.timeout(timeout) });
+  const res = await fetch(path, { method, body, keepalive, headers: { 'X-Taskhub-Hub': hub, ...headers }, cache: 'no-store', signal: AbortSignal.timeout(limit) });
   if (res.headers.get('X-Taskhub-Hub') !== hub) {
     close();
     throw new Error('another server has answered');
@@ -435,8 +436,8 @@ function back() {
   ($('tasks').querySelector(`[data-key="${from}"] .link`) ?? $('side-title')).focus({ preventScroll: true });
 }
 
-/** Asks before something that cannot be undone. */
-function confirm(question, text, yes, no) {
+/** Asks before something that cannot be undone. choices is an element with more to choose, or null. */
+function confirm(question, text, yes, no, choices = null) {
   const dialog = $('dialog');
   return new Promise((resolve) => {
     const choice = (label, value, main) => {
@@ -445,7 +446,7 @@ function confirm(question, text, yes, no) {
       return node;
     };
     dialog.setAttribute('aria-labelledby', 'dialog-title');
-    dialog.replaceChildren(h('h2', { id: 'dialog-title' }, question), h('p', {}, text), h('div', { class: 'line send' }, choice(no, ''), choice(yes, 'yes', true)));
+    dialog.replaceChildren(h('h2', { id: 'dialog-title' }, question), h('p', {}, text), ...(choices ? [choices] : []), h('div', { class: 'line send' }, choice(no, ''), choice(yes, 'yes', true)));
     dialog.returnValue = '';
     dialog.onclose = () => resolve(dialog.returnValue === 'yes');
     dialog.showModal();
@@ -513,6 +514,23 @@ const actions = {
     } else if (await confirm(question, text, 'Approve', 'Cancel')) {
       await post(`/api/inbox/${id}/approve`, { commit: pull.commit });
       say(`${logic.pullName(pull.url)} is approved.`);
+    }
+  },
+  'inbox-merge': async ({ id }) => {
+    const pull = await (await call('GET', `/api/inbox/${id}/pull`)).json();
+    const lastKey = `taskhub ${hub} merge method ${logic.repositoryOf(pull.url)}`;
+    const { note, question, text, yes, auto, method, methods } = logic.merging(pull, localStorage.getItem(lastKey));
+    if (note) {
+      say(note);
+      return;
+    }
+    const select = h('select', {}, ...methods.map(({ value, label }) => h('option', { value }, label)));
+    select.value = method;
+    if (await confirm(question, text, yes, 'Cancel', h('label', {}, 'Method', select))) {
+      const body = JSON.stringify({ commit: pull.commit, method: select.value, auto });
+      await call('POST', `/api/inbox/${id}/merge`, body, {}, false, mergeTimeout);
+      localStorage.setItem(lastKey, select.value);
+      say(auto ? `GitHub merges ${logic.pullName(pull.url)} as soon as it can.` : `${logic.pullName(pull.url)} is merged.`);
     }
   },
   'inbox-revdiff': ({ id }) => post(`/api/inbox/${id}/revdiff`),

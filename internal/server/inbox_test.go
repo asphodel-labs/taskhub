@@ -203,6 +203,36 @@ func TestDraft(t *testing.T) {
 	}
 }
 
+func TestMerge(t *testing.T) {
+	h, _ := newInboxHub(t)
+	gh := &reviewGH{}
+	h.server.GitHub = github.Client{Runner: gh, User: "me"}
+	h.must(h.store.SaveInbox(t.Context(), []store.InboxItem{
+		{URL: "https://github.com/o/r/pull/7", Kind: store.InboxPull, Reason: store.InboxOpen, Mergeable: "MERGEABLE", Review: "APPROVED", Checks: "PENDING", Queued: true, ProjectPath: "/p"},
+		{URL: "https://github.com/o/r/issues/8", Kind: store.InboxIssue, Reason: store.InboxAssigned, ProjectPath: "/p"}}, ""))
+	if got := h.state().Inbox.Items[0]; got.Mergeable != "MERGEABLE" || got.Review != "APPROVED" || got.Checks != "PENDING" || !got.Queued {
+		t.Errorf("item = %+v", got)
+	}
+	for _, body := range []string{`{"method":"SQUASH"}`, `{"commit":"abc"}`, `{"commit":"abc","method":"--admin"}`} {
+		h.post(http.StatusBadRequest, "/api/inbox/1/merge", "%s", body)
+	}
+	h.post(http.StatusBadRequest, "/api/inbox/2/merge", `{"commit":"abc","method":"SQUASH"}`)
+	gh.refuse = "Head branch was modified"
+	if got := h.post(http.StatusBadGateway, "/api/inbox/1/merge", `{"commit":"abc","method":"SQUASH"}`); !strings.Contains(got.body, "was modified") {
+		t.Errorf("a refusal = %s", got.body)
+	}
+	if len(h.server.refresh) != 1 {
+		t.Error("the inbox is not checked after a failure")
+	}
+	gh.refuse = ""
+	h.post(http.StatusNoContent, "/api/inbox/1/merge", `{"commit":"abc","method":"SQUASH"}`)
+	h.post(http.StatusNoContent, "/api/inbox/1/merge", `{"commit":"abc","method":"MERGE","auto":true}`)
+	const merge = "pr merge https://github.com/o/r/pull/7 "
+	if want := []string{merge + "--squash --match-head-commit abc", merge + "--merge --match-head-commit abc --auto"}; !slices.Equal(gh.sent, want) {
+		t.Errorf("sent = %q, want %q", gh.sent, want)
+	}
+}
+
 func TestReviewSkill(t *testing.T) {
 	h, _ := newInboxHub(t)
 	h.server.Hub.ReviewSkill = "review:pr"

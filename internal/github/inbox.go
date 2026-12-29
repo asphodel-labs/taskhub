@@ -23,7 +23,7 @@ const inboxQuery = `query($review:String!,$assigned:String!,$mentioned:String!,$
 	inboxItem
 
 const inboxItem = `fragment item on SearchResultItem{__typename ` +
-	`... on PullRequest{isDraft url title updatedAt author{__typename login} labels(first:20){nodes{name}} repository{nameWithOwner}} ` +
+	`... on PullRequest{id isDraft state url title updatedAt author{__typename login} labels(first:20){nodes{name}} repository{nameWithOwner}} ` +
 	`... on Issue{url title updatedAt author{__typename login} labels(first:20){nodes{name}} repository{nameWithOwner}} ` +
 	`... on Discussion{url title updatedAt author{__typename login} labels(first:20){nodes{name}} repository{nameWithOwner}}}`
 
@@ -44,7 +44,10 @@ type found struct {
 		Title     string
 		UpdatedAt time.Time
 		IsDraft   bool
-		Author    *struct { // null if the account was deleted
+		// the next ones only for a pull request
+		ID     string
+		State  string
+		Author *struct { // null if the account was deleted
 			Typename string `json:"__typename"`
 			Login    string
 		}
@@ -85,6 +88,7 @@ func (c Client) Inbox(ctx context.Context, env, repositories map[string]string) 
 		return nil, err
 	}
 	var items []store.InboxItem
+	var ids []string // of the items on GitHub
 	seen := map[string]bool{}
 	for _, search := range []struct {
 		reason store.InboxReason
@@ -100,6 +104,9 @@ func (c Client) Inbox(ctx context.Context, env, repositories map[string]string) 
 			if n.Typename == "PullRequest" && n.Author != nil && strings.EqualFold(n.Author.Login, login) {
 				continue
 			}
+			if n.State != "" && n.State != store.PullOpen { // the search can still find what was merged a moment ago
+				continue
+			}
 			item := store.InboxItem{URL: n.URL, Kind: kinds[n.Typename], Reason: search.reason, Title: n.Title, ProjectPath: project, UpdatedAt: n.UpdatedAt.UnixMilli(), Draft: n.IsDraft}
 			if n.Author != nil {
 				item.Author, item.Bot = n.Author.Login, n.Author.Typename == "Bot"
@@ -107,9 +114,10 @@ func (c Client) Inbox(ctx context.Context, env, repositories map[string]string) 
 			for _, label := range n.Labels.Nodes {
 				item.Labels = append(item.Labels, label.Name)
 			}
-			items = append(items, item)
+			items, ids = append(items, item), append(ids, n.ID)
 		}
 	}
+	c.addStatus(ctx, env, items, ids)
 	return items, nil
 }
 

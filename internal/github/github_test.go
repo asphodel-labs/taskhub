@@ -98,9 +98,6 @@ func TestPull(t *testing.T) {
 	if err != nil || got != want {
 		t.Errorf("status = %+v, %v", got, err)
 	}
-	if again, commit, err := c.PullCommit(t.Context(), env, address); err != nil || again != want || commit != "abc" {
-		t.Errorf("status = %+v at %q, %v", again, commit, err)
-	}
 	if !strings.Contains(g.calls[0], "-f owner=some-org -f name=api -F number=12") || g.env[0][TokenEnv] != "secret" || strings.Contains(g.calls[0], "secret") {
 		t.Errorf("call = %q in %v", g.calls, g.env)
 	}
@@ -118,6 +115,15 @@ func TestPull(t *testing.T) {
 		if _, err := (Client{Runner: g}).Pull(t.Context(), nil, address); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("error = %v, want %q", err, name)
 		}
+	}
+	g.answer = `{"data":{"repository":{"mergeCommitAllowed":true,"squashMergeAllowed":true,"autoMergeAllowed":true,"viewerDefaultMergeMethod":"SQUASH",
+		"pullRequest":{"state":"OPEN","headRefOid":"abc","mergeStateStatus":"BLOCKED","isInMergeQueue":true,"isMergeQueueEnabled":true,"autoMergeRequest":{"enabledAt":"2030-01-02T03:04:05Z"},"latestOpinionatedReviews":{"nodes":[{"state":"APPROVED"}]},
+		"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE","contexts":{"checkRunCountsByState":[{"state":"FAILURE","count":1},{"state":"IN_PROGRESS","count":2}]}}}}]}}}}}`
+	detail, err := c.PullDetail(t.Context(), env, address)
+	wantDetail := PullDetail{PullStatus: store.PullStatus{State: "OPEN", Review: "APPROVED", Checks: "FAILURE"}, Commit: "abc", Running: true, MergeState: "BLOCKED", Queued: true, Queue: true, AutoMerge: true, AutoAllowed: true,
+		Methods: []MergeMethod{MergeCommit, MergeSquash}, Method: MergeSquash}
+	if err != nil || !reflect.DeepEqual(detail, wantDetail) {
+		t.Errorf("detail = %+v, %v", detail, err)
 	}
 	if _, err := c.Pull(t.Context(), nil, "https://example.com"); err == nil {
 		t.Error("another address was read")

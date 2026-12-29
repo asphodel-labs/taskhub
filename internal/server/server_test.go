@@ -276,6 +276,9 @@ func TestPageAndHeaders(t *testing.T) {
 			t.Errorf("%s = %d %v", path, file.code, file.header)
 		}
 	}
+	if _, list, _ := strings.Cut(got.body, `<section class="list"`); !strings.Contains(list, `id="search"`) || strings.Index(list, `id="search"`) > strings.Index(list, `id="tasks"`) {
+		t.Error("the search is not above the list of tasks")
+	}
 	if strings.Contains(got.body, "style=") || strings.Contains(got.body, "<style") || strings.Contains(got.body, "://") {
 		t.Error("the page has something that its policy forbids")
 	}

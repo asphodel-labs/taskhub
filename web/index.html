@@ -35,7 +35,6 @@
   </div>
   <div class="end">
     <button type="button" class="need" id="need" data-do="need" aria-pressed="false">0 need you</button>
-    <label class="search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" placeholder="Search tasks" aria-label="Search tasks" aria-keyshortcuts="Control+F" autocomplete="off"><kbd>^F</kbd></label>
     <nav aria-label="Views" id="tabs">
       <button type="button" data-do="tab" data-tab="tasks" aria-current="true">Tasks <span class="count"></span></button>
       <button type="button" data-do="tab" data-tab="done">Done <span class="count"></span></button>
@@ -49,6 +48,7 @@
 <p id="offline" role="status" hidden></p>
 <main>
   <section class="list" aria-label="Tasks">
+    <label class="search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" placeholder="Search tasks" aria-label="Search tasks" aria-keyshortcuts="Control+F" autocomplete="off"><kbd>^F</kbd></label>
     <div id="filters" role="group" aria-label="Show only"></div>
     <div id="tasks" class="scroll" tabindex="0" role="region" aria-label="Tasks by project"></div>
   </section>

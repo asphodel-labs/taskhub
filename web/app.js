@@ -806,7 +806,6 @@ $('filters').addEventListener('change', ({ target }) => {
 });
 $('search').addEventListener('input', () => {
   if (state) {
-    leaveDocument(); // it covers the list
     drawTasks();
   }
 });
@@ -815,7 +814,7 @@ document.addEventListener('keydown', (event) => {
   if (closed || !state || $('dialog').open || review.shown() || !event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.target.closest('input, textarea')) {
     return; // in a text field these keys move the cursor
   }
-  if (event.code === 'KeyF') {
+  if (event.code === 'KeyF' && $('search').checkVisibility()) { // a narrow page can hide the list
     event.preventDefault();
     $('search').focus();
   } else if (event.code === 'KeyN') {

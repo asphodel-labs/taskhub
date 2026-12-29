@@ -92,7 +92,7 @@ func TestOpenCreates(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "hub.db")); err != nil {
 		t.Error(err)
 	}
-	for key, want := range map[string]string{metaHub: "work", metaVersion: "11", "autopilot": "0"} {
+	for key, want := range map[string]string{metaHub: "work", metaVersion: "12", "autopilot": "0"} {
 		if got, err := getMeta(t.Context(), s.db, key); err != nil || got != want {
 			t.Errorf("meta %s = %q, %v, want %q", key, got, err, want)
 		}
@@ -149,16 +149,17 @@ func TestUpgrade(t *testing.T) {
 	const dropLabels, dropBot = `ALTER TABLE inbox DROP COLUMN labels`, `ALTER TABLE inbox DROP COLUMN bot`
 	const dropDraft = `ALTER TABLE inbox DROP COLUMN draft`
 	for version, undo := range map[string][]string{
-		"1":  {`DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`, `DROP TABLE note_saves`, `DROP TABLE documents`, `DROP TABLE pulls`},
-		"2":  {`DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`, `DROP TABLE note_saves`, `DROP TABLE documents`},
-		"3":  {`DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`, `DROP TABLE note_saves`},
-		"4":  {`DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`},
-		"5":  {`DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`},
-		"6":  {`DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`},
-		"7":  {`DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`},
-		"8":  {`DROP TABLE label_colors`, `DROP TABLE branches`, dropLabels, dropBot, dropDraft},
-		"9":  {`DROP TABLE label_colors`, dropLabels, dropBot, dropDraft},
-		"10": {dropDraft},
+		"1":  {`DROP TABLE forms`, `DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`, `DROP TABLE note_saves`, `DROP TABLE documents`, `DROP TABLE pulls`},
+		"2":  {`DROP TABLE forms`, `DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`, `DROP TABLE note_saves`, `DROP TABLE documents`},
+		"3":  {`DROP TABLE forms`, `DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`, `DROP TABLE note_saves`},
+		"4":  {`DROP TABLE forms`, `DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`},
+		"5":  {`DROP TABLE forms`, `DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`},
+		"6":  {`DROP TABLE forms`, `DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`},
+		"7":  {`DROP TABLE forms`, `DROP TABLE label_colors`, `DROP TABLE branches`, `DROP TABLE inbox`},
+		"8":  {`DROP TABLE forms`, `DROP TABLE label_colors`, `DROP TABLE branches`, dropLabels, dropBot, dropDraft},
+		"9":  {`DROP TABLE forms`, `DROP TABLE label_colors`, dropLabels, dropBot, dropDraft},
+		"10": {`DROP TABLE forms`, dropDraft},
+		"11": {`DROP TABLE forms`},
 	} {
 		t.Run("from version "+version, func(t *testing.T) {
 			dir := t.TempDir()
@@ -183,7 +184,7 @@ func TestUpgrade(t *testing.T) {
 			}
 			wg.Wait()
 			s = open(t, dir)
-			if got, err := getMeta(t.Context(), s.db, metaVersion); err != nil || got != "11" {
+			if got, err := getMeta(t.Context(), s.db, metaVersion); err != nil || got != "12" {
 				t.Errorf("version = %q, %v", got, err)
 			}
 			if got := task(t, s, 1); got.Title != "t" {
@@ -210,6 +211,7 @@ func TestUpgrade(t *testing.T) {
 				`INSERT INTO web_pages (question_id, page_id, pane, path) VALUES (1, 'p', '', 'a')`,
 				`INSERT INTO document_questions (question_id, number, line_from, line_to, text, options) VALUES (1, 1, 1, 1, 'q', '[]')`,
 				`INSERT INTO dialogs (question_id, pane_id) VALUES (1, 'p')`,
+				`INSERT INTO forms (message_id, project_path, title, description, created_at) SELECT min(id), '/p', 't', 'd', 1 FROM messages`,
 				`INSERT INTO label_colors (name, color) VALUES ('bug', 1)`,
 				`INSERT INTO inbox (url, kind, reason, title, author, project_path, updated_at) VALUES ('u', 'issue', 'assigned', 't', 'a', '/p', 1)`,
 			} {
@@ -230,7 +232,7 @@ func TestOpenRefuses(t *testing.T) {
 	if _, err := Open(t.Context(), dir, "personal"); !errors.Is(err, ErrMismatch) {
 		t.Errorf("open as another hub: %v, want ErrMismatch", err)
 	}
-	mustExec(t, s, `UPDATE meta SET value = '12' WHERE key = 'schema_version'`)
+	mustExec(t, s, `UPDATE meta SET value = '13' WHERE key = 'schema_version'`)
 	if _, err := Open(t.Context(), dir, "work"); err == nil || !strings.Contains(err.Error(), "newer") {
 		t.Errorf("open a newer version: %v, want an error", err)
 	}
@@ -408,6 +410,7 @@ func TestEveryChangeRaisesRevision(t *testing.T) {
 	mustExec(t, s, `INSERT INTO dialogs (question_id, pane_id) VALUES (1, 'p')`)
 	mustExec(t, s, `INSERT INTO inbox (url, kind, reason, title, author, project_path, updated_at) VALUES ('u', 'issue', 'assigned', 't', 'a', '/p', 1)`)
 	mustExec(t, s, `INSERT INTO label_colors (name, color) VALUES ('bug', 1)`)
+	mustExec(t, s, `INSERT INTO forms (message_id, project_path, title, description, created_at) VALUES (1, '/p', 't', 'd', 1)`)
 	mustExec(t, s, `INSERT INTO branches (task_id, name, last_commit, place, missing, saved_at) VALUES (1, 'b', 'a', 'unmerged', 1, 1)`)
 
 	var tables []string
@@ -418,8 +421,8 @@ func TestEveryChangeRaisesRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tables) != 20 {
-		t.Fatalf("tables = %v, want 20", tables)
+	if len(tables) != 21 {
+		t.Fatalf("tables = %v, want 21", tables)
 	}
 
 	conn, err := s.db.Conn(t.Context()) // the pragma below is per connection
@@ -627,7 +630,7 @@ func TestUpgradeKeepsInbox(t *testing.T) {
 	seed(t, s)
 	for _, query := range []string{
 		`INSERT INTO inbox (id, url, kind, reason, title, author, project_path, updated_at, hidden, task_id, labels, bot) VALUES (3, 'u', 'pull', 'review', 't', 'a', '/p', 5, 1, 1, '["bug"]', 1), (8, 'gone', 'pull', 'review', 't', 'a', '/p', 5, 0, NULL, '[]', 0)`,
-		`DELETE FROM inbox WHERE id = 8`, `ALTER TABLE inbox DROP COLUMN draft`, `UPDATE meta SET value = '10' WHERE key = 'schema_version'`,
+		`DELETE FROM inbox WHERE id = 8`, `ALTER TABLE inbox DROP COLUMN draft`, `DROP TABLE forms`, `UPDATE meta SET value = '10' WHERE key = 'schema_version'`,
 	} {
 		mustExec(t, s, query)
 	}

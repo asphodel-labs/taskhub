@@ -107,6 +107,25 @@ func (s session) ok(want string, args ...string) {
 	}
 }
 
+// start is a start of the router that the user submits as it is.
+func (s session) start(args ...string) {
+	s.Helper()
+	s.ok("was created", append([]string{"start"}, args...)...)
+	s.submit()
+}
+
+// submit creates the task of the only open form.
+func (s session) submit() {
+	s.Helper()
+	forms, err := s.store.Forms(s.Context())
+	s.must(err)
+	if len(forms) != 1 {
+		s.Fatalf("forms = %+v, want one", forms)
+	}
+	_, err = s.store.SubmitForm(s.Context(), forms[0].ID, forms[0].FormInput, forms[0].Description)
+	s.must(err)
+}
+
 // refused wants an error, and no change of the database.
 func (s session) refused(want string, args ...string) {
 	s.Helper()
@@ -248,26 +267,29 @@ const (
 func TestStart(t *testing.T) {
 	s := newSession(t)
 	msg := s.user(threeAsk)
-	s.ok("Task #1 in api was created.", "start", msg, "api", "Fix login", "--part", "Fix the login.", "--note", "- look at #7")
-	s.ok("Task #2 in web was created.", "start", msg, "web", "--part=Add dark mode", "Dark mode")
-	s.ok("Task #3 in web was created.", "start", msg, filepath.Join(s.hub.Root, "web"), "All of it")
+	s.ok("Form 1 for a new task in api was created. The task starts when the user submits it.", "start", msg, "api", "Fix login", "--part", "Fix the login.", "--detail", "- look at #7")
+	s.ok("Form 1 \"Fix login\" in "+filepath.Join(s.hub.Root, "api")+": no task yet", "tasks")
+	s.want(`SELECT id FROM tasks`)
+	s.submit()
+	s.start(msg, "web", "--part=Add dark mode", "Dark mode")
+	s.start(msg, filepath.Join(s.hub.Root, "web"), "All of it")
 	s.want(messagesOfTasks,
-		"1 task user text queued 1 Fix the login.", "1 task router note shown 1 - look at #7",
+		"1 task user text queued 1 Fix the login.\n\n- look at #7",
 		"2 task user text queued 1 Add dark mode", "3 task user text queued 1 "+threeAsk)
 	if got := s.task(1); got.Title != "Fix login" || got.State != store.TaskNew || got.ProjectPath != filepath.Join(s.hub.Root, "api") {
 		t.Errorf("task = %+v", got)
 	}
 
 	before := s.revision()
-	s.ok("Already done before for this message, nothing was changed now: Task #1", "start", msg, "api", "Another title", "--part", "Fix the login.")
+	s.ok("Already done before for this message, nothing was changed now: Form 1", "start", msg, "api", "Another title", "--part", "Fix the login.")
 	if s.revision() != before {
 		t.Error("the repeat changed the database")
 	}
-	s.want(actions, `1 start api Fix the login. {"task":1,"message":2}`, `1 start web Add dark mode {"task":2,"message":4}`,
-		`1 start web `+threeAsk+` {"task":3,"message":5}`)
+	s.want(actions, `1 start api Fix the login. {"form":1}`, `1 start web Add dark mode {"form":2}`,
+		`1 start web `+threeAsk+` {"form":3}`)
 }
 
-// The images of the user's message go with each copy, and the note comes with the first prompt.
+// The images of the user's message go with each copy, and so do those of a form.
 func TestStartedTaskGetsFacts(t *testing.T) {
 	s := newSession(t)
 	image, err := s.store.AddAttachment(t.Context(), "a.png", "image/png", "/data/a.png")
@@ -275,20 +297,20 @@ func TestStartedTaskGetsFacts(t *testing.T) {
 	id, err := s.store.SendText(t.Context(), "", 0, "fix this", []int64{image})
 	s.must(err)
 	s.deliver()
-	s.ok("created", "start", fmt.Sprint(id), "api", "Fix", "--note", "a note")
+	s.start(fmt.Sprint(id), "api", "Fix")
 	agent := s.as(s.startRun(1))
 	agent.deliver()
 	facts, err := s.store.PromptFacts(t.Context(), agent.env.RunID, 2)
-	if err != nil || facts.Note != "a note" || len(facts.Message.Images) != 1 {
-		t.Errorf("facts = %+v, %v, want the note and the image", facts, err)
+	if err != nil || len(facts.Message.Images) != 1 {
+		t.Errorf("facts = %+v, %v, want the image", facts, err)
 	}
 }
 
 func TestSplitMessage(t *testing.T) {
 	s := newSession(t)
 	msg := s.user(threeAsk)
-	s.ok("created", "start", msg, "api", "Login", "--part", "Fix the login.")
-	s.ok("created", "start", msg, "web", "Dark mode", "--part", "Add dark mode")
+	s.start(msg, "api", "Login", "--part", "Fix the login.")
+	s.start(msg, "web", "Dark mode", "--part", "Add dark mode")
 	s.ok("sees the answer", "answer", msg, "It is 7801.")
 	s.ok("Message 1 is finished", "done", msg)
 	s.stop("")
@@ -301,7 +323,7 @@ func TestSplitMessage(t *testing.T) {
 func TestCrashAfterFirstPart(t *testing.T) {
 	s := newSession(t)
 	msg := s.user(threeAsk)
-	s.ok("created", "start", msg, "api", "Login", "--part", "Fix the login.")
+	s.start(msg, "api", "Login", "--part", "Fix the login.")
 	s.end()
 	s.handled(msg, "no")
 
@@ -310,12 +332,12 @@ func TestCrashAfterFirstPart(t *testing.T) {
 	s.deliver()
 	facts, err := s.store.PromptFacts(t.Context(), s.env.RunID, 1)
 	s.must(err)
-	want := []store.Action{{Action: "start", Target: filepath.Join(s.hub.Root, "api"), Text: "Fix the login.", Result: `{"task":1,"message":2}`}}
+	want := []store.Action{{Action: "start", Target: filepath.Join(s.hub.Root, "api"), Text: "Fix the login.", Result: `{"form":1,"state":"submitted","task":1}`}}
 	if !reflect.DeepEqual(facts.Actions, want) {
 		t.Errorf("actions = %+v, want %+v", facts.Actions, want)
 	}
 	s.ok("Already done before", "start", msg, "api", "Login", "--part", "Fix the login.")
-	s.ok("Task #2", "start", msg, "web", "Dark mode", "--part", "Add dark mode")
+	s.ok("Form 2", "start", msg, "web", "Dark mode", "--part", "Add dark mode")
 	s.ok("finished", "done", msg)
 	s.stop("")
 	s.handled(msg, "yes")
@@ -338,7 +360,7 @@ func (s session) sendAgain(number string) {
 func TestSendAgainWhileBusy(t *testing.T) {
 	s := newSession(t)
 	msg := s.user(threeAsk)
-	s.ok("created", "start", msg, "api", "Login", "--part", "Fix the login.")
+	s.start(msg, "api", "Login", "--part", "Fix the login.")
 	s.end()
 
 	s = s.as(s.startRun(0))
@@ -366,7 +388,7 @@ func TestSendAgainWhileBusy(t *testing.T) {
 func TestForward(t *testing.T) {
 	s := newSession(t)
 	first := s.user("fix it")
-	s.ok("created", "start", first, "api", "Fix")
+	s.start(first, "api", "Fix")
 	agent := s.as(s.startRun(1))
 	agent.deliver()
 	s.must(s.store.Finish(t.Context(), agent.caller(), "done", store.ResultGood))
@@ -391,7 +413,7 @@ func TestForwardOfStartedMessage(t *testing.T) {
 		t.Run(fmt.Sprintf("first copy is delivered: %v", delivered), func(t *testing.T) {
 			s := newSession(t)
 			msg := s.user(threeAsk)
-			s.ok("created", "start", msg, "api", "All")
+			s.start(msg, "api", "All")
 			agent := s.as(s.startRun(1))
 			if delivered {
 				agent.deliver()
@@ -412,7 +434,7 @@ func TestForwardOfStartedMessage(t *testing.T) {
 			}
 
 			s.ok("Task #1 gets", "forward", msg, "1", "--part", "Add dark mode")
-			s.ok("created", "start", msg, "web", "Other", "--part", "Add dark mode")
+			s.start(msg, "web", "Other", "--part", "Add dark mode")
 			s.ok("Task #2 gets", "forward", msg, "2")
 			s.want(`SELECT task_id || ' ' || body FROM messages WHERE recipient = 'task' ORDER BY id`,
 				"1 "+threeAsk, "1 Add dark mode", "2 Add dark mode", "2 "+threeAsk)
@@ -500,7 +522,7 @@ func TestOverlappingWords(t *testing.T) {
 func TestOfferOfCopiedWords(t *testing.T) {
 	s := newSession(t)
 	msg := s.user("push it")
-	s.ok("created", "start", msg, "api", "Push")
+	s.start(msg, "api", "Push")
 	s.startRun(1)
 	_, err := s.store.CreateTask(t.Context(), "Fix", filepath.Join(s.hub.Root, "api"))
 	s.must(err)
@@ -576,14 +598,14 @@ func TestPartWithTypo(t *testing.T) {
 	for _, args := range [][]string{{"start", msg, "api", "Login"}, {"forward", msg, "1"}, {"offer", msg, "1"}} {
 		s.refused("Do not leave out --part instead", append(args, "--part", "Fix login")...)
 	}
-	s.ok("created", "start", msg, "api", "Login", "--part", "Fix the login")
+	s.start(msg, "api", "Login", "--part", "Fix the login")
 	s.want(`SELECT body FROM messages WHERE recipient = 'task'`, "Fix the login")
 }
 
 func TestOffer(t *testing.T) {
 	s := newSession(t)
 	msg := s.user("Yes, push it. And fix the login.")
-	s.ok("created", "start", msg, "api", "Login", "--part", "fix the login.")
+	s.start(msg, "api", "Login", "--part", "fix the login.")
 	s.refused("no running session. Only forward and start", "offer", msg, "1", "--part", "Yes, push it.")
 	agent := s.as(s.startRun(1))
 	s.ok("under task #1", "offer", msg, "1", "--part", "Yes, push it.")
@@ -743,7 +765,7 @@ func TestAskWithoutReply(t *testing.T) {
 }
 
 func TestHandled(t *testing.T) {
-	act := func(s session, msg string) { s.ok("created", "start", msg, "api", "Fix") }
+	act := func(s session, msg string) { s.start(msg, "api", "Fix") }
 	for name, tt := range map[string]struct {
 		turn func(s session, msg string)
 		want string
@@ -768,7 +790,7 @@ func TestSendAgain(t *testing.T) {
 		t.Run(fmt.Sprintf("second turn finishes: %v", finish), func(t *testing.T) {
 			s := newSession(t)
 			msg := s.user("fix it")
-			s.ok("created", "start", msg, "api", "Fix")
+			s.start(msg, "api", "Fix")
 			s.stop("")
 			s.sendAgain(msg)
 			s.refused("waits to be sent to you again. Leave it", "done", msg)
@@ -828,13 +850,13 @@ func TestActionBeforeReturn(t *testing.T) {
 			// the user pressed Return in the terminal
 			_, err := s.store.StartTurn(t.Context(), s.caller(), "fix it", "p")
 			s.must(err)
-			s.ok("created", "start", "1", "api", "Fix")
+			s.start("1", "api", "Fix")
 		})
 	}
 	t.Run("proof is missing after Return", func(t *testing.T) {
 		s, d := setup(t, store.PhasePasted, store.PhaseReturnPending)
 		s.must(s.store.MarkUncertain(t.Context(), d.ID))
-		s.ok("created", "start", "1", "api", "Fix")
+		s.start("1", "api", "Fix")
 		s.ok("finished", "done", "1")
 	})
 }
@@ -844,7 +866,7 @@ func silent(t *testing.T, lastWords string) (s, agent session) {
 	t.Helper()
 	s = newSession(t)
 	msg := s.user("fix it")
-	s.ok("created", "start", msg, "api", "Fix")
+	s.start(msg, "api", "Fix")
 	s.ok("finished", "done", msg)
 	agent = s.as(s.startRun(1))
 	agent.deliver()
@@ -974,8 +996,8 @@ func TestRead(t *testing.T) {
 		t.Errorf("projects = %q, %v", got, err)
 	}
 	msg := s.user("fix it")
-	s.ok("created", "start", msg, "api", "Fix")
-	s.ok("created", "start", msg, "web", "Wait")
+	s.start(msg, "api", "Fix")
+	s.start(msg, "web", "Wait")
 	agent := s.as(s.startRun(1))
 	agent.deliver()
 	s.must(errors.Join(s.store.SetPlan(t.Context(), agent.caller(), []string{"look", "fix"}, 1),
@@ -1052,7 +1074,6 @@ func TestRefused(t *testing.T) {
 		{"would run as a shell command", []string{"forward", marked, "1", "--part", "!ls"}},
 		{"--part is empty", []string{"start", msg, "api", "Fix", "--part", ""}},
 		{"only once", []string{"start", msg, "api", "Fix", "--part", "Fix", "--part", "the login."}},
-		{"more than 2000 characters", []string{"start", msg, "api", "Fix", "--note", strings.Repeat("ä", 2001)}},
 		{`no project "nope". Run`, []string{"start", msg, "nope", "Fix"}},
 		{"no project", []string{"start", msg, "/x", "Fix"}},
 		{"no project", []string{"start", msg, "../work/api", "Fix"}},
@@ -1069,7 +1090,7 @@ func TestRefused(t *testing.T) {
 	} {
 		s.refused(tt.want, tt.args...)
 	}
-	s.ok("created", "start", msg, "api", "Fix", "--note", strings.Repeat("ä", 2000))
+	s.start(msg, "api", "Fix")
 
 	// only the active run of the router
 	for _, args := range [][]string{{"tasks"}, {"projects"}, {"show", "1"}, {"start", msg, "api", "x"}, {"forward", msg, "1"}, {"offer", msg, "1"},
@@ -1096,4 +1117,21 @@ func TestOtherRoot(t *testing.T) {
 	s.env.Config = func() (config.Hub, error) { return config.Hub{}, errors.New("broken config") }
 	s.refused("broken config", "start", msg, "api", "Fix")
 	s.ok("", "answer", msg, "x") // needs no config
+}
+
+// The user has rewritten the description, so the task's text is no piece of the message any more. The words with which
+// the form began still count as passed on.
+func TestWordsOfChangedForm(t *testing.T) {
+	s := newSession(t)
+	msg := s.user("Fix the login and push it")
+	s.ok("was created", "start", msg, "api", "Login", "--part", "Fix the login")
+	forms, err := s.store.Forms(t.Context())
+	s.must(err)
+	_, err = s.store.SubmitForm(t.Context(), forms[0].ID, forms[0].FormInput, "Task: Login\n\nMake it work")
+	s.must(err)
+	agent := s.as(s.startRun(1))
+	agent.deliver()
+	s.ok("Already done before", "forward", msg, "1", "--part", "Fix the login")
+	s.refused("already has some of these words", "offer", msg, "1")
+	s.ok("The offer is under task #1", "offer", msg, "1", "--part", "push it")
 }

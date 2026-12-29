@@ -35,6 +35,7 @@ type Page struct {
 	// Pulls are the pull requests of all tasks, without those that were closed more than a day ago.
 	Pulls []Pull
 	Inbox Inbox
+	Forms []Form // that wait for the user
 }
 
 // TaskCard is a task with what the page shows about it.
@@ -141,6 +142,9 @@ func (s *Store) Page(ctx context.Context, all bool) (p Page, revision int64, err
 			return err
 		}
 		if p.Inbox, err = inboxOf(ctx, tx); err != nil {
+			return err
+		}
+		if p.Forms, err = openForms(ctx, tx); err != nil {
 			return err
 		}
 		for _, pull := range p.Pulls {

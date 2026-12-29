@@ -153,7 +153,7 @@ func (s *Server) handler() http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(s.page) // the browser is gone if this fails
 	})
-	for _, name := range []string{"style.css", "app.js", "dom.js", "logic.js", "review.js", "view.js", "icon.svg"} {
+	for _, name := range []string{"style.css", "app.js", "dom.js", "form.js", "logic.js", "review.js", "view.js", "icon.svg"} {
 		mux.HandleFunc("GET /"+name, func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, web.Files, name) })
 	}
 	mux.HandleFunc("GET /attachments/{hub}/{id}", s.attachment)
@@ -164,6 +164,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/skills", s.api(s.skills))
 	mux.HandleFunc("GET /api/documents/{id}", s.api(s.document))
 	mux.HandleFunc("GET /api/inbox/{id}/pull", s.api(s.inboxPull))
+	mux.HandleFunc("GET /api/projects", s.api(s.projects))
 	mux.HandleFunc("POST /api/attachments", s.api(s.upload))
 	for path, do := range map[string]action{
 		"/api/send":                  s.send,
@@ -188,6 +189,9 @@ func (s *Server) handler() http.Handler {
 		"/api/inbox/{id}/browser":    s.openBrowser,
 		"/api/inbox/{id}/approve":    s.approveInbox,
 		"/api/inbox/{id}/draft":      s.setDraft,
+		"/api/forms/{id}":            s.saveForm,
+		"/api/forms/{id}/submit":     s.submitForm,
+		"/api/forms/{id}/discard":    s.discardForm,
 		"/api/tasks/{id}/stop":       s.stop,
 		"/api/tasks/{id}/restart":    s.restart,
 		"/api/tasks/{id}/close":      s.close,
@@ -309,11 +313,11 @@ var errOtherHub = status(http.StatusMisdirectedRequest, "this is another hub, re
 
 // refusals are the errors whose text is meant for the user.
 var refusals = map[int][]error{
-	http.StatusBadRequest: {store.ErrEmptyText, store.ErrShellCommand, store.ErrOption, store.ErrNote},
+	http.StatusBadRequest: {store.ErrEmptyText, store.ErrShellCommand, store.ErrOption, store.ErrNote, store.ErrNoTitle},
 	http.StatusNotFound:   {store.ErrNotFound},
 	http.StatusConflict: {store.ErrQuestionClosed, store.ErrOfferClosed, store.ErrNotUncertain, store.ErrStale, store.ErrNotStale,
 		store.ErrResending, store.ErrNotUnfinished, store.ErrAttachment, store.ErrSendKey, store.ErrChanged, store.ErrNoOpenSession, store.ErrTaskState,
-		store.ErrRunExists, store.ErrRunNotActive},
+		store.ErrRunExists, store.ErrRunNotActive, store.ErrFormClosed},
 	http.StatusUnsupportedMediaType: {images.ErrType},
 }
 

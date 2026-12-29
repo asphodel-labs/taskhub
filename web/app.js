@@ -1,4 +1,5 @@
 import { atEnd, drawInto, h, icon, mayFollow, patchChildren, setText } from '/dom.js';
+import { taskForm } from '/form.js';
 import * as logic from '/logic.js';
 import { reader } from '/review.js';
 import * as view from '/view.js';
@@ -69,12 +70,14 @@ function close() {
   const reviewed = new Map([...reviews.values(), ...noteDrafts.all().map(({ task, text }) => ({ question: task, ...text }))].map((review) => [review.question, review]));
   const notes = [...reviewed.values()].filter((review) => review.notes.length > 0)
     .map((review) => ({ id: `notes ${review.question}`, text: logic.notesText(review), busy: review.sending ?? false }));
-  const { unsent, unsure } = logic.leftover([...boxes.values(), ...notOpened, ...notes], outbox.all());
+  const forms = formDrafts.all().map(({ task, text }) => ({ id: `form ${task}`, text: `${text.title}\n\n${text.description}`, busy: false }));
+  const { unsent, unsure } = logic.leftover([...boxes.values(), ...notOpened, ...notes, ...forms], outbox.all());
   reviews.clear();
   sessionStorage.removeItem(draftsKey);
   sessionStorage.removeItem(outboxKey);
   sessionStorage.removeItem(notesKey);
   localStorage.removeItem(foldsKey);
+  sessionStorage.removeItem(formsKey);
   document.title = `${title}: reopen`;
   const parts = [h('h1', {}, `This is no longer the hub “${title}”`),
     h('p', {}, 'Another program answers at this address now. Nothing more is shown or sent from this page. Close it and open the hub again.')];
@@ -128,6 +131,9 @@ async function poll() {
     if (next || task || day) {
       draw();
     }
+    if (next) {
+      followForms();
+    }
     if (quiet() && !lastDay) {
       poll(); // at once, so that the journal is not seen first
       return;
@@ -164,7 +170,7 @@ function drawHeader() {
   setText($('autopilot').querySelector('b'), state.autopilot ? 'on' : 'off');
   const done = state.tasks.filter(logic.isDone);
   const { fresh, stuck } = logic.chatCount(state);
-  const counts = { tasks: state.tasks.length - done.length, done: done.filter((task) => logic.isRecent(task, now())).length, pulls: state.pulls.filter(logic.isOpenPull).length, inbox: logic.inboxCount(state.inbox), chat: fresh + stuck };
+  const counts = { tasks: state.forms.length + state.tasks.length - done.length, done: done.filter((task) => logic.isRecent(task, now())).length, pulls: state.pulls.filter(logic.isOpenPull).length, inbox: logic.inboxCount(state.inbox), chat: fresh + stuck };
   for (const node of $('tabs').children) {
     const name = node.dataset.tab;
     if (name === tab) {
@@ -197,7 +203,8 @@ function drawTasks() {
   const done = tab === 'done';
   const list = state.tasks.filter((task) => logic.isDone(task) === done && (!done || older || logic.isRecent(task, time)));
   const search = $('search').value;
-  const buttons = done ? [] : logic.filters(list, time, filter, search);
+  const forms = done ? [] : logic.findForms(state.forms, filter, search);
+  const buttons = done ? [] : logic.filters(list, time, filter, search, logic.findForms(state.forms, '', search).length);
   patchChildren($('filters'), buttons.map(({ key, label, count }) => h('button',
     { type: 'button', class: `filter ${key}`, 'data-key': key, 'data-do': 'filter', 'aria-pressed': String(key === filter) }, label, ' ', h('span', { class: 'count' }, String(count)))));
   const found = list.filter((task) => (done || !filter || logic.status(task, time).key === filter) && logic.matches(task, search, time));
@@ -205,7 +212,11 @@ function drawTasks() {
   const parts = done ? [h('ul', { class: 'rows', 'data-key': 'done' }, ...logic.byEnd(found).map((task) => view.doneRow(task, common(task))))]
     : logic.groups(found).map(({ project, tasks }) => h('section', { 'data-key': `p${project}` },
       view.projectName('h2', project), h('ul', { class: 'rows' }, ...tasks.map((task) => view.row(task, { ...common(task), bar: task.state === 'done' ? null : bar(task, time) })))));
-  if (found.length === 0) {
+  if (forms.length > 0) {
+    parts.unshift(h('section', { 'data-key': 'forms' }, h('h2', { class: 'project' }, 'New tasks to submit'),
+      h('ul', { class: 'rows' }, ...forms.map((one) => view.formRow(one, { time, selected: one.id === form.shown() })))));
+  }
+  if (found.length === 0 && forms.length === 0) {
     parts.push(h('p', { class: 'empty', 'data-key': 'empty' }, nothing(list, search)));
     if (search.trim() !== '') {
       parts.push(h('button', { type: 'button', class: 'older', 'data-key': 'clear', 'data-do': 'clear-search' }, icon('remove'), 'Clear the search'));
@@ -380,6 +391,7 @@ function toEnd() {
 function go(name, id = 0) {
   keepText();
   leaveDocument();
+  leaveForm();
   const moves = name !== tab || id !== taskID;
   if (name !== tab) {
     tab = name;
@@ -585,6 +597,16 @@ const actions = {
     $('search').value = '';
     $('search').focus();
     drawTasks();
+  },
+  form: ({ id }) => openForm(Number(id)),
+  'close-form': closeForm,
+  'discard-form': async () => {
+    const id = form.shown();
+    if (await confirm('Discard this new task?', 'No task starts, and your changes here are lost. Your message stays in Chat.', 'Discard', 'Keep it')) {
+      await post(`/api/forms/${id}/discard`);
+      formDrafts.forget(id);
+      closeForm();
+    }
   },
   older: () => {
     older = !older;
@@ -826,7 +848,7 @@ document.addEventListener('keydown', (event) => {
     $('search').focus();
   } else if (event.code === 'KeyN') {
     event.preventDefault();
-    if (taskID) {
+    if (taskID || form.shown()) {
       go(tab);
     }
     area.focus();
@@ -1022,6 +1044,112 @@ async function lateNotes(question) {
     throw new Error('the question is still open');
   }
   return text;
+}
+
+// --- the form of a new task ---
+
+const formsKey = `taskhub ${hub} forms`;
+let knownForms = null; // the numbers of the forms that this page has seen
+
+const formDrafts = logic.drafts(sessionStorage, formsKey, async ({ task: id, text: fields }) => {
+  try {
+    await post(`/api/forms/${id}`, fields, JSON.stringify(fields).length < maxKeepalive);
+    formProblem(id, '');
+    return true;
+  } catch (error) {
+    if (error.status === 404 || error.status === 409) {
+      return true; // it was submitted or discarded in another page
+    }
+    formProblem(id, `Your last changes are only in this page, the hub did not save them: ${error.message}`);
+    return false;
+  }
+});
+
+const form = taskForm({ change: (id, fields) => formDrafts.keep(id, fields), submit: submitForm, back: closeForm });
+let submitting = false;
+
+function formProblem(id, text) {
+  if (!closed && form.shown() === id && !submitting) {
+    setText($('form-problem'), text);
+  }
+}
+
+/** Shows the form of a new task in place of the right side. */
+async function openForm(id) {
+  const found = state.forms.find((one) => one.id === id);
+  if (!found || submitting) {
+    return;
+  }
+  go(tab);
+  form.show(id, formDrafts.get(id)?.text ?? found, found.images);
+  document.body.classList.add('has-form');
+  drawTasks();
+  try {
+    const names = await (await get('/api/projects')).json();
+    if (form.shown() === id) {
+      form.projects(names);
+    }
+  } catch (error) {
+    formProblem(id, `The other projects could not be read: ${error.message}`);
+  }
+}
+
+function leaveForm() {
+  const id = form.shown();
+  if (id) {
+    formDrafts.flush(id);
+    form.hide();
+    document.body.classList.remove('has-form');
+  }
+}
+
+function closeForm() {
+  const id = form.shown();
+  go(tab);
+  ($('tasks').querySelector(`[data-key="f${id}"] .link`) ?? $('side-title')).focus({ preventScroll: true });
+}
+
+/** Opens a form that has just come, unless the user is busy: then it waits in the list. Closes one that is over. */
+function followForms() {
+  const fresh = knownForms === null ? [] : state.forms.filter(({ id }) => !knownForms.has(id));
+  knownForms = new Set(state.forms.map(({ id }) => id));
+  if (form.shown() && !submitting && !knownForms.has(form.shown())) {
+    formDrafts.forget(form.shown());
+    closeForm();
+    say('This new task was submitted or discarded in another page.');
+  }
+  const busy = review.shown() || form.shown() || $('dialog').open || !menu.hidden || area.value.trim() !== '' || document.activeElement?.closest('input, select, .card');
+  if (fresh.length > 0 && !busy) {
+    openForm(fresh[0].id);
+  }
+}
+
+async function submitForm() {
+  const id = form.shown();
+  if (!id || submitting || closed) {
+    return;
+  }
+  const fields = form.fields();
+  submitting = true;
+  form.state(true, '');
+  try {
+    await formDrafts.flush(id);
+    const { task } = await (await post(`/api/forms/${id}/submit`, fields)).json();
+    formDrafts.forget(id);
+    submitting = false;
+    form.state(false, '');
+    const next = state.forms.find((one) => one.id !== id);
+    if (next) {
+      await openForm(next.id);
+    } else {
+      await go('tasks', task);
+    }
+  } catch (error) {
+    submitting = false;
+    if (!closed) {
+      form.state(false, error.status ? `The task was not started: ${error.message}` : `The hub did not answer (${error.message}). Submit it again: the hub starts the task only once.`);
+    }
+  }
 }
 
 // --- the box: one text for the router, and one for each task ---
@@ -1425,7 +1553,7 @@ $('new-task').addEventListener('click', () => {
 });
 
 // a page that goes away or into the background saves the drafts at once
-const leave = () => [drafts, noteDrafts].forEach((kept) => kept.leave());
+const leave = () => [drafts, noteDrafts, formDrafts].forEach((kept) => kept.leave());
 document.addEventListener('visibilitychange', () => document.hidden && leave());
 window.addEventListener('pagehide', leave);
 window.addEventListener('focus', () => state && markRead());

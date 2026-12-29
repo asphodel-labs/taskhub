@@ -132,9 +132,13 @@ func otherOpenTasks(ctx context.Context, tx *sql.Tx, taskID int64) (tasks []Task
 	return tasks, rows.Err()
 }
 
+// resultNow is the result of an action. For a form it also has what the user did with it.
+const resultNow = `coalesce((SELECT json_patch(actions.result, json_object('state', state, 'task', task_id)) FROM forms
+	WHERE id = json_extract(actions.result, '$.form')), actions.result)`
+
 func actionsOf(ctx context.Context, tx *sql.Tx, messageID int64) (actions []Action, err error) {
 	rows, err := tx.QueryContext(ctx,
-		`SELECT action, target, text, result, `+lostOffer+` FROM actions WHERE message_id = ? ORDER BY id`, messageID)
+		`SELECT action, target, text, `+resultNow+`, `+lostOffer+` FROM actions WHERE message_id = ? ORDER BY id`, messageID)
 	if err != nil {
 		return nil, fmt.Errorf("read actions: %w", err)
 	}

@@ -56,6 +56,23 @@
   <section class="side">
     <div id="side-head"><h2 id="side-title" tabindex="-1">Last 24 hours</h2></div>
     <div id="side" class="scroll" tabindex="0" role="region" aria-labelledby="side-title"></div>
+    <form id="task-form" autocomplete="off" aria-labelledby="form-title" hidden>
+      <div class="line head"><h2 id="form-title" tabindex="-1">New task</h2>
+        <button type="button" class="back" data-do="close-form" aria-label="Decide later" title="Decide later: the form stays in the list (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-remove"/></svg></button></div>
+      <p class="help">The task starts when you submit it. The agent gets exactly what stands here.</p>
+      <label>Project <select name="project"></select></label>
+      <label>Title <input name="title" type="text" maxlength="200"></label>
+      <label class="grow">Description <textarea name="description"></textarea></label>
+      <div id="form-images"></div>
+      <fieldset><legend>Steps of the agent</legend>
+        <label><input type="checkbox" name="brainstorm"> <span><b>Brainstorm first</b> <span class="help">The agent asks you questions and proposes ways to do it</span></span></label>
+        <label><input type="checkbox" name="plan"> <span><b>Write a plan first</b> <span class="help">You approve the plan before the agent implements it</span></span></label>
+        <label><input type="checkbox" name="peer_review"> <span><b>Peer review</b> <span class="help">Another agent checks the changes before you get the result</span></span></label>
+      </fieldset>
+      <p id="form-problem" class="problem" role="alert"></p>
+      <div class="line send"><button type="submit" id="form-send" class="reply">Submit the task</button>
+        <button type="button" data-do="discard-form">Discard</button><span class="help keys">⌘↵ submits · Esc decides later</span></div>
+    </form>
     <form id="box" autocomplete="off">
       <ul id="skills" role="listbox" aria-label="Skills" hidden></ul>
       <ul id="images" aria-label="Images"></ul>

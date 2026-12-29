@@ -92,9 +92,10 @@ function step(task) {
 
 export const resultLabel = (kind) => ({ good: 'Completed', bad: 'Failed', answer: 'Answered' })[kind] ?? 'Result';
 
-/** Returns the buttons above the list: one for each state that a found task has, and the chosen one also without a task. */
-export function filters(tasks, now, chosen, search = '') {
-  const counts = new Map();
+/** Returns the buttons above the list: one for each state that a found task has, and the chosen one also without a task.
+ * forms is the number of new tasks that wait for the user. */
+export function filters(tasks, now, chosen, search = '', forms = 0) {
+  const counts = new Map(forms > 0 ? [['needs', forms]] : []);
   for (const task of tasks.filter((one) => matches(one, search, now))) {
     const { key } = status(task, now);
     counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -110,6 +111,12 @@ export function matches(task, search, now) {
   return search.toLowerCase().split(/\s+/).filter(Boolean)
     .every((word) => (/^#\d+$/.test(word) ? word === `#${task.id}` : all.includes(word)));
 }
+
+/** Returns the forms of new tasks that the list shows. */
+export const findForms = (forms, filter, search) => (filter && filter !== 'needs' ? [] : forms.filter((form) => {
+  const all = [form.title, form.project, form.description].join('\n').toLowerCase();
+  return search.toLowerCase().split(/\s+/).filter(Boolean).every((word) => all.includes(word));
+}));
 
 /** Groups tasks by project, both in an order that does not change while the agents work. */
 export function groups(tasks) {
@@ -221,7 +228,7 @@ export function summary(state, now) {
   const needs = count('needs');
   const parts = [
     [open.length - waiting - lost - needs, 'at work'], [waiting, 'waiting'], [needs, needs === 1 ? 'needs you' : 'need you'],
-    [lost, 'without a session'], [state.tasks.filter((task) => task.state === 'done' && !task.to_check && task.finished_at >= now - day).length, 'finished'],
+    [state.forms.length, 'to submit'], [lost, 'without a session'], [state.tasks.filter((task) => task.state === 'done' && !task.to_check && task.finished_at >= now - day).length, 'finished'],
   ];
   return parts.filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}`).join(' · ') || 'Nothing has happened yet';
 }
@@ -229,7 +236,7 @@ export function summary(state, now) {
 // --- the last day ---
 
 /** Says whether a tab shows the last day: Stats always, Tasks instead of the journal when nothing is open. */
-export const hasDay = (tab, state) => tab === 'stats' || tab === 'tasks' && state.tasks.every(isDone);
+export const hasDay = (tab, state) => tab === 'stats' || tab === 'tasks' && state.forms.length === 0 && state.tasks.every(isDone);
 
 /** Names a day in a sentence and as a title. */
 function dayName(at, now) {
@@ -744,6 +751,9 @@ export function did({ action, target, result, lost }) {
   const task = Number(result?.task ?? target) || 0;
   switch (action) {
     case 'start':
+      if (result?.form && !task) {
+        return result.state === 'discarded' ? { text: 'Prepared a new task, which you discarded', task } : { text: 'Prepared a new task for you to submit:', task, form: result.form };
+      }
       return { text: 'Started', task };
     case 'forward':
       return { text: 'Passed on to', task };

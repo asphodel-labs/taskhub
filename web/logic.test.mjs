@@ -15,7 +15,7 @@ function task(change = {}) {
 }
 
 const question = (change = {}) => ({ id: 1, source: 'need', text: 'Which **one**?', auto_at: 0, ...change });
-const state = (tasks, journal = []) => ({ tasks, journal });
+const state = (tasks, journal = [], forms = []) => ({ tasks, journal, forms });
 
 test('what is left after a task is finished', () => {
   const done = (change) => task({ state: 'done', result_kind: 'good', result: 'ok', run: { session: false }, branch: null, ...change });
@@ -333,6 +333,9 @@ test('texts that wait for a decision', () => {
 
 test('what the router did', () => {
   assert.deepEqual(logic.did({ action: 'start', result: { task: 4 } }), { text: 'Started', task: 4 });
+  assert.deepEqual(logic.did({ action: 'start', target: '4', result: { form: 7, state: 'submitted', task: 4 } }), { text: 'Started', task: 4 });
+  assert.equal(logic.did({ action: 'start', target: 'web', result: { form: 7, state: 'open' } }).form, 7);
+  assert.deepEqual(logic.did({ action: 'start', target: 'web', result: { form: 7, state: 'discarded' } }), { text: 'Prepared a new task, which you discarded', task: 0 });
   assert.deepEqual(logic.did({ action: 'forward', target: '4' }), { text: 'Passed on to', task: 4 });
   assert.match(logic.did({ action: 'offer', target: '4', lost: true }).text, /over/);
   assert.deepEqual(logic.did({ action: 'answer' }), { text: 'Answered', task: 0 });
@@ -902,6 +905,7 @@ test('the last day is shown in Stats, and in Tasks only when nothing is open', (
   assert.equal(isQuiet(state([task({ state: 'lost' })])), false);
   assert.equal(logic.hasDay('stats', state([task()])), true);
   assert.equal(logic.hasDay('done', state([])), false);
+  assert.equal(logic.hasDay('tasks', state([], [], [{ id: 1 }])), false);
 });
 
 test('numbers of the last day', () => {
@@ -972,4 +976,13 @@ test('question before an approval', () => {
   assert.deepEqual(logic.approval(pull), { question: 'Approve shop#7?', text: '“Faster” at the commit abcdef1, as me. Now: Checks failed.' });
   assert.equal(logic.approval({ ...pull, checks: '' }).text, '“Faster” at the commit abcdef1, as me.');
   assert.deepEqual(logic.approval({ ...pull, state: 'MERGED' }), { note: 'shop#7 is not open any more: Merged.' });
+});
+
+test('forms of new tasks in the list', () => {
+  const forms = [{ id: 1, title: 'Dark mode', project: 'web/shop', description: 'softer' }, { id: 2, title: 'Backup', project: 'infra', description: 'daily' }];
+  const found = (filter, search) => logic.findForms(forms, filter, search).map(({ id }) => id);
+  assert.deepEqual(found('', ''), [1, 2]);
+  assert.deepEqual(found('needs', 'SHOP soft'), [1]);
+  assert.deepEqual(found('implementing', ''), []);
+  assert.deepEqual(logic.filters([], now, '', '', 2), [{ key: 'needs', label: 'Needs you', count: 2 }]);
 });

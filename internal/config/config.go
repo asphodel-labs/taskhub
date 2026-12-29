@@ -65,6 +65,10 @@ type Hub struct {
 	GitHubUser string
 	// ReviewSkill is the skill that a review from the inbox starts with, without the slash; empty means none.
 	ReviewSkill string
+	// BrainstormSkill, PlanSkill and PeerReviewSkill belong to the options in the form of a new task; empty means none.
+	BrainstormSkill string
+	PlanSkill       string
+	PeerReviewSkill string
 
 	// rootInfo identifies the directory that was at Root when the config was loaded.
 	rootInfo  os.FileInfo
@@ -81,18 +85,21 @@ type fileConfig struct {
 }
 
 type fileHub struct {
-	Title     string            `toml:"title"`
-	Root      string            `toml:"root"`
-	Window    string            `toml:"window"`
-	Port      int               `toml:"port"`
-	ScanDepth *int              `toml:"scan_depth"`
-	Exclude   []string          `toml:"exclude"`
-	Router    fileRouter        `toml:"router"`
-	Agent     fileAgent         `toml:"agent"`
-	Env       map[string]string `toml:"env"`
-	GitHub    string            `toml:"github_user"`
-	Review    string            `toml:"review_skill"`
-	Projects  []fileProject     `toml:"projects"`
+	Title      string            `toml:"title"`
+	Root       string            `toml:"root"`
+	Window     string            `toml:"window"`
+	Port       int               `toml:"port"`
+	ScanDepth  *int              `toml:"scan_depth"`
+	Exclude    []string          `toml:"exclude"`
+	Router     fileRouter        `toml:"router"`
+	Agent      fileAgent         `toml:"agent"`
+	Env        map[string]string `toml:"env"`
+	GitHub     string            `toml:"github_user"`
+	Review     string            `toml:"review_skill"`
+	Brainstorm string            `toml:"brainstorm_skill"`
+	Plan       string            `toml:"plan_skill"`
+	PeerReview string            `toml:"peer_review_skill"`
+	Projects   []fileProject     `toml:"projects"`
 }
 
 type fileRouter struct {
@@ -281,20 +288,26 @@ func newHub(name string, fh fileHub, home string) (Hub, error) {
 		return Hub{}, errors.New("github_user is missing: name the GitHub account of the hub, one that gh auth status shows")
 	case !githubUser.MatchString(fh.GitHub):
 		return Hub{}, fmt.Errorf("github_user %q is not the name of a GitHub account", fh.GitHub)
-	case fh.Review != "" && !skillName.MatchString(fh.Review):
-		return Hub{}, fmt.Errorf("review_skill %q is not the name of a skill; write it without a slash, such as \"pr\" or \"review:pr\"", fh.Review)
+	}
+	for _, skill := range []struct{ key, name string }{{"review_skill", fh.Review}, {"brainstorm_skill", fh.Brainstorm}, {"plan_skill", fh.Plan}, {"peer_review_skill", fh.PeerReview}} {
+		if skill.name != "" && !skillName.MatchString(skill.name) {
+			return Hub{}, fmt.Errorf("%s %q is not the name of a skill; write it without a slash, such as \"pr\" or \"review:pr\"", skill.key, skill.name)
+		}
 	}
 
 	hub := Hub{
-		Name:        name,
-		GitHubUser:  fh.GitHub,
-		ReviewSkill: fh.Review,
-		Title:       fh.Title,
-		Window:      fh.Window,
-		Port:        fh.Port,
-		Env:         map[string]string{},
-		scanDepth:   defaultScanDepth,
-		overrides:   slices.Clone(fh.Projects),
+		Name:            name,
+		GitHubUser:      fh.GitHub,
+		ReviewSkill:     fh.Review,
+		BrainstormSkill: fh.Brainstorm,
+		PlanSkill:       fh.Plan,
+		PeerReviewSkill: fh.PeerReview,
+		Title:           fh.Title,
+		Window:          fh.Window,
+		Port:            fh.Port,
+		Env:             map[string]string{},
+		scanDepth:       defaultScanDepth,
+		overrides:       slices.Clone(fh.Projects),
 	}
 	if err := checkNoParent(fh.Root); err != nil {
 		return Hub{}, fmt.Errorf("root: %w", err)

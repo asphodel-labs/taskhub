@@ -87,6 +87,7 @@ github_user = "octocat"
 | `agent.second` | Command of a second agent in the right pane | none |
 | `github_user` | GitHub account for the hub, its agents and the second agent. `gh` must be logged in to it: `gh auth status` shows the accounts, `gh auth login` adds one. The hub never uses the active account of `gh` instead. Two hubs may name the same account | required |
 | `review_skill` | Skill for **Start review** in the Inbox, such as `pr` or `review:pr`, without a slash. The agents of the hub must have it. It decides how to review, also whether to run tests | none: a prepared text, which takes test results from the CI |
+| `brainstorm_skill`, `plan_skill`, `peer_review_skill` | Skills for the options in the form of a new task, written like `review_skill` | none: a plain instruction |
 | `env` | Extra environment of the router and the agents. Not `HOME`, `TASKHUB_*` or `AGTERM_*` | none |
 | `projects` | `workspace` (in agterm, default `projects`) and `description` (for the router) of a project | none |
 
@@ -138,7 +139,18 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 
 ## Daily use
 
-**New task.** Write it in the box at the bottom. Enter sends, Shift+Enter starts a new line, and an image can be pasted. The router, a Claude session under the page, chooses the project and starts the task. It passes on your words unchanged. You need not name the project if the text makes it clear.
+**New task.** Write it in the box at the bottom. Enter sends, Shift+Enter starts a new line, and an image can be pasted. The router, a Claude session under the page, chooses the project and prepares a form. You need not name the project if the text makes it clear.
+
+**Check and submit it.** The form opens on the right side. No task and no session exist until you submit it.
+
+- You can change the project, the title and the description. The description starts with your words, unchanged. Below them the router says the same in more detail, with open points as questions.
+- **Brainstorm first**, **Write a plan first** and **Peer review** add these steps to the first text of the agent, in this order. They use the skills in `brainstorm_skill`, `plan_skill` and `peer_review_skill`. Without one, the agent gets a plain instruction.
+- The agent gets the title, your description and the steps, exactly as you submit them. Images of your message go along.
+- If you are typing, reading a document or answering a question when the form comes, it waits at the top of the list and counts under "Needs you". Esc closes an open form, and it stays there too.
+- Your changes are saved while you type. If two pages change the same form, the last change counts.
+- **Discard** drops the form. Your message stays in Chat.
+- Autopilot never submits a form. Submitting does not allow a push or a merge.
+- **Start review** and **Start task** in the Inbox start at once, without a form.
 
 **Follow a task.** The list shows the stage, the steps and the estimated time. Click a task for its conversation. A text that you write there goes to its agent, also while it works or after the task is finished.
 
@@ -156,7 +168,7 @@ The agent names its branch with the result, and is told to ask you before that w
 
 - The hub asks Claude Code for the list each time you type `/`, without a prompt to a model. If that fails, the box says so, and a name that you type yourself still works.
 - Commands that are built into Claude Code are not in the list, see "Good to know".
-- There is no list for a new task, because the router chooses the project only later, and none while a question is open.
+- There is no list for a new task, and none while a question is open.
 
 **Answer.** "Needs you" at the top counts what waits for you:
 

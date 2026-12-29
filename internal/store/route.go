@@ -13,10 +13,6 @@ import (
 	"unicode/utf8"
 )
 
-// MaxNote is the number of characters that the router's note to a new task may have. A hook gives it
-// to the agent whole.
-const MaxNote = 2_000
-
 // backgroundWait is how long an agent that has stopped may leave tasks running in the background
 // before its silence counts.
 const backgroundWait = 10 * time.Minute
@@ -41,8 +37,6 @@ var (
 	ErrNotDelivered = errors.New("this message was not sent to you yet")
 	// ErrNotInMessage means that a part is not an exact piece of the user's message.
 	ErrNotInMessage = errors.New("this is not an exact piece of the user's message")
-	// ErrNoteTooLong means that a note has more than MaxNote characters.
-	ErrNoteTooLong = fmt.Errorf("the note has more than %d characters", MaxNote)
 	// ErrNoSession means that a task has no running session that could get a text.
 	ErrNoSession = errors.New("the task has no running session")
 	// ErrAskOpen means that the agent has not answered a request made for the message, or that its
@@ -66,7 +60,8 @@ var (
 
 // ActionResult is what an action of the router has made. Numbers are 0 if there is none.
 type ActionResult struct {
-	Task     int64 `json:"task,omitempty"`
+	Task     int64 `json:"task,omitempty"` // only in results from before version 12
+	Form     int64 `json:"form,omitempty"`
 	Offer    int64 `json:"offer,omitempty"`
 	Question int64 `json:"question,omitempty"`
 	Message  int64 `json:"message,omitempty"`
@@ -79,28 +74,8 @@ func (s *Store) CheckRouter(ctx context.Context, c Caller) error {
 	return routerRun(ctx, s.db, c)
 }
 
-// StartTask creates a task from a message of the user. The agent gets the part, or the whole message
-// if part is nil, as the user's words, and the note, if it is not empty, as the router's.
-func (s *Store) StartTask(ctx context.Context, c Caller, messageID int64, title, projectPath string, part *string, note string) (ActionResult, error) {
-	if utf8.RuneCountInString(note) > MaxNote {
-		return ActionResult{}, ErrNoteTooLong
-	}
-	return s.act(ctx, c, messageID, "start", projectPath, words(part), func(tx *sql.Tx, text string) (r ActionResult, err error) {
-		if r.Task, err = createTask(ctx, tx, title, projectPath); err != nil {
-			return r, err
-		}
-		if r.Message, err = addMessage(ctx, tx, copyFor(r.Task, messageID, text)); err != nil || note == "" {
-			return r, err
-		}
-		// PromptFacts gives it to the agent with the first prompt
-		_, err = addMessage(ctx, tx, Message{TaskID: r.Task, Recipient: ToTask, Author: AuthorRouter, Kind: KindNote,
-			Body: note, SourceID: messageID, State: MessageShown})
-		return r, err
-	})
-}
-
-// Forward passes the user's words to a task, and reopens a closed one. part is as in StartTask. If
-// the task has the same words from this message already, from StartTask, it changes nothing. It returns
+// Forward passes the user's words to a task, and reopens a closed one. part is as in AddForm. If
+// the task has the same words from this message already, it changes nothing. It returns
 // ErrOffered if any of them were ever offered under the task, whatever became of the offer.
 func (s *Store) Forward(ctx context.Context, c Caller, messageID, taskID int64, part *string) (ActionResult, error) {
 	return s.act(ctx, c, messageID, "forward", number(taskID), words(part), func(tx *sql.Tx, text string) (r ActionResult, err error) {
@@ -117,8 +92,8 @@ func (s *Store) Forward(ctx context.Context, c Caller, messageID, taskID int64, 
 		} else if shared {
 			return r, fmt.Errorf("task %d: %w", taskID, ErrOffered)
 		}
-		err = tx.QueryRowContext(ctx, `SELECT coalesce(min(id), 0) FROM messages WHERE `+copiesIn+` AND body = ?`,
-			taskID, messageID, m.Body).Scan(&r.Message)
+		err = tx.QueryRowContext(ctx, `SELECT coalesce(min(id), 0) FROM messages WHERE `+copiesIn+` AND (body = ? OR ? IN (`+formTexts+`))`,
+			taskID, messageID, m.Body, m.Body, taskID, messageID).Scan(&r.Message)
 		if err != nil {
 			return r, fmt.Errorf("find an earlier copy: %w", err)
 		}
@@ -136,6 +111,10 @@ func (s *Store) Forward(ctx context.Context, c Caller, messageID, taskID int64, 
 
 // copiesIn selects the messages with which a task got words of the user's message without a click.
 const copiesIn = `task_id = ? AND source_id = ? AND recipient = 'task' AND author = 'user' AND offer_id IS NULL`
+
+// formTexts selects the words of the user's message with which the form of a task began. The user can have changed them there.
+const formTexts = `SELECT actions.text FROM forms JOIN actions ON json_extract(actions.result, '$.form') = forms.id
+	WHERE forms.task_id = ? AND forms.message_id = ?`
 
 // shareWords says whether text overlaps one of the others in the user's message that they were cut
 // from. If a piece stands there more than once, any of its places counts.
@@ -189,15 +168,14 @@ func insideWord(text string, i int) bool {
 }
 
 // Offer puts the user's words under a task, for the user to send with one click. part is as in
-// StartTask. It returns ErrNoSession if the task has no active run, and ErrPassedOn if StartTask or
-// Forward gave the task any of the words. An offer that expired, or whose text became unsent after the
+// AddForm. It returns ErrNoSession if the task has no active run, and ErrPassedOn if its form or Forward gave the task any of the words. An offer that expired, or whose text became unsent after the
 // click, can be made again.
 func (s *Store) Offer(ctx context.Context, c Caller, messageID, taskID int64, part *string) (ActionResult, error) {
 	return s.act(ctx, c, messageID, "offer", number(taskID), words(part), func(tx *sql.Tx, text string) (r ActionResult, err error) {
 		if _, err := getTask(ctx, tx, taskID); err != nil {
 			return r, err
 		}
-		copies, err := queryTexts(ctx, tx, `SELECT body FROM messages WHERE `+copiesIn, taskID, messageID)
+		copies, err := queryTexts(ctx, tx, `SELECT body FROM messages WHERE `+copiesIn+` UNION ALL `+formTexts, taskID, messageID, taskID, messageID)
 		if err != nil {
 			return r, err
 		}

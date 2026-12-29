@@ -39,7 +39,7 @@ var commands = map[string]command{
 	"tasks":    {"tasks", nil, call.tasks},
 	"projects": {"projects", nil, call.projects},
 	"show":     {"show TASK", nil, call.show},
-	"start":    {"start MESSAGE PROJECT 'title' [--part 'text'] [--note 'text']", map[string]bool{"part": true, "note": true}, call.start},
+	"start":    {"start MESSAGE PROJECT 'title' [--part 'text'] [--detail 'text']", map[string]bool{"part": true, "detail": true}, call.start},
 	"forward":  {"forward MESSAGE TASK [--part 'text']", map[string]bool{"part": true}, call.forward},
 	"offer":    {"offer MESSAGE TASK [--part 'text']", map[string]bool{"part": true}, call.offer},
 	"answer":   {"answer MESSAGE 'text'", nil, call.answer},
@@ -99,11 +99,18 @@ func (c call) tasks(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if len(infos) == 0 {
+	forms, err := c.Store.Forms(ctx)
+	if err != nil {
+		return "", err
+	}
+	if len(infos) == 0 && len(forms) == 0 {
 		return "There are no tasks.", nil
 	}
 	closed := 0
 	var lines []string
+	for _, f := range forms {
+		lines = append(lines, fmt.Sprintf("Form %d %q in %s: no task yet, waits for the user to submit it", f.ID, f.Title, f.ProjectPath))
+	}
 	for _, info := range infos {
 		t := info.Task
 		line := fmt.Sprintf("#%d %q in %s: %s", t.ID, t.Title, t.ProjectPath, t.State)
@@ -219,7 +226,7 @@ func (c call) start(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	note, err := c.flag("note")
+	detail, err := c.flag("detail")
 	if err != nil {
 		return "", err
 	}
@@ -232,11 +239,11 @@ func (c call) start(ctx context.Context) (string, error) {
 	if i < 0 {
 		return "", fmt.Errorf("this hub has no project %q. Run `%s projects` to see their names", name, c.Command)
 	}
-	if note == nil {
-		note = new(string)
+	if detail == nil {
+		detail = new(string)
 	}
-	r, err := c.Store.StartTask(ctx, c.Caller, message, c.Args.Texts[2], projects[i].Path, part, *note)
-	return result(r, fmt.Sprintf("Task #%d in %s was created.", r.Task, projects[i].Name)), err
+	r, err := c.Store.AddForm(ctx, c.Caller, message, c.Args.Texts[2], projects[i].Path, part, *detail)
+	return result(r, fmt.Sprintf("Form %d for a new task in %s was created. The task starts when the user submits it.", r.Form, projects[i].Name)), err
 }
 
 func (c call) forward(ctx context.Context) (string, error) {

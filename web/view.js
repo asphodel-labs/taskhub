@@ -44,6 +44,14 @@ export function row(task, { time, readAt, autopilot, selected, bar }) {
     openButton(task));
 }
 
+/** Makes the row of a new task that the user has not submitted yet. */
+export const formRow = (form, { time, selected }) => h('li', { class: `row needs${selected ? ' selected' : ''}`, 'data-key': `f${form.id}`, 'data-do': 'form', 'data-id': form.id },
+  icon('ask'),
+  h('div', { class: 'what' },
+    h('div', { class: 'line' }, h('h3', { title: form.title }, h('button', { type: 'button', class: 'link', 'data-do': 'form', 'data-id': form.id, 'aria-current': selected ? 'true' : null }, form.title || 'Without a title')),
+      projectName('span', form.project), h('span', { class: 'time' }, logic.duration(time - form.created_at))),
+    h('div', { class: 'line' }, h('span', { class: 'chip' }, 'New task'), h('span', { class: 'text' }, 'Check it and submit it'))));
+
 const leftChips = (task) => logic.leftovers(task).map(({ text, tone, title }) => h('span', { class: `chip ${tone}`, title }, text));
 
 /** Makes the row of a finished task. */
@@ -275,7 +283,7 @@ function entryLine(entry, task, held, notes) {
       parts.push(own ? null : tag(speaker(entry)), body(text, html));
   }
   if (entry.source_text) {
-    parts.push(h('details', {}, h('summary', {}, 'Part of a longer message'), body(entry.source_text)));
+    parts.push(h('details', {}, h('summary', {}, entry.source_text.includes(text) ? 'Part of a longer message' : 'Your message in Chat'), body(entry.source_text)));
   }
   parts.push(pictures(entry.images), marks(entry, task.run.session, held));
   return h('li', { class: own ? 'user' : author === 'autopilot' ? 'auto' : kind, 'data-key': `m${entry.id}` }, timeOf(entry.at), h('div', { class: 'entry' }, ...parts));
@@ -300,7 +308,7 @@ function requestBody(text, html) {
   return asked ? h('div', { class: 'body html' }, h('p', {}, asked.head), asked.detail ? h('pre', { tabindex: '0' }, h('code', {}, asked.detail)) : null) : body(text, html);
 }
 
-const pictures = (images) => (images.length === 0 ? null : h('div', { class: 'pictures' }, ...images.map(({ id, name, url }) => h('button',
+export const pictures = (images) => (images.length === 0 ? null : h('div', { class: 'pictures' }, ...images.map(({ id, name, url }) => h('button',
   { type: 'button', 'data-key': `i${id}`, 'data-do': 'picture', 'data-url': url, 'data-name': name, 'aria-label': `Show ${name} large` }, h('img', { src: url, alt: name })))));
 
 /** Makes what an entry says about the way of its text, with its buttons. session says that Open session is possible,
@@ -323,8 +331,8 @@ function marks(entry, session, held) {
 }
 
 const actionList = (actions, whole) => (actions.length === 0 ? null : h('ul', { class: 'did' }, ...actions.map((action) => {
-  const { text, task } = logic.did(action);
-  return h('li', {}, text, ' ', task ? show(task, `#${task}`) : null, action.text && action.text !== whole ? h('span', { class: 'quote' }, action.text) : null);
+  const { text, task, form } = logic.did(action);
+  return h('li', {}, text, ' ', form ? h('button', { type: 'button', class: 'link', 'data-do': 'form', 'data-id': form }, 'open the form') : null, task ? show(task, `#${task}`) : null, action.text && action.text !== whole ? h('span', { class: 'quote' }, action.text) : null);
 })));
 
 /** Makes the button that opens the document of a question. notes says something about the notes on it, or is empty. */

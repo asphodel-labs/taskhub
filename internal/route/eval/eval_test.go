@@ -42,7 +42,7 @@ const caseTimeout = 5 * time.Minute
 var casesJSON []byte
 
 // action is what the router must do. Text must be in the action's text, or be all of it, see whole. Pattern is a
-// regular expression for it, without regard to case. Without must not be in it or in the note to the new task.
+// regular expression for it, without regard to case. Without must not be in it or in the description of the new task.
 type action struct {
 	Action  string `json:"action"`
 	Target  string `json:"target"` // project or task
@@ -51,8 +51,8 @@ type action struct {
 	Without string `json:"without"`
 	Later   bool   `json:"later"` // for the later message
 
-	message int64
-	note    string
+	message     int64
+	description string
 }
 
 type routingCase struct {
@@ -345,7 +345,7 @@ func compare(done []action, messageID, later int64, c routingCase) (wrong []stri
 				hasText = got.Text == want.Text
 			}
 			return got.Action == want.Action && got.Target == want.Target && got.message == want.message && hasText &&
-				(want.Without == "" || !strings.Contains(got.Text+"\n"+got.note, want.Without))
+				(want.Without == "" || !strings.Contains(got.Text+"\n"+got.description, want.Without))
 		})
 		if i < 0 {
 			wrong = append(wrong, fmt.Sprintf("missing: %+v", want))
@@ -393,7 +393,7 @@ func (h *hub) actions(t *testing.T) (done []action) {
 	t.Helper()
 	_, err := h.Store.Read(t.Context(), func(tx *sql.Tx) (err error) {
 		rows, err := tx.QueryContext(t.Context(), `SELECT action, target, text, coalesce(message_id, 0),
-			coalesce((SELECT body FROM messages WHERE kind = 'note' AND author = 'router' AND task_id = json_extract(result, '$.task')), '')
+			coalesce((SELECT description FROM forms WHERE id = json_extract(result, '$.form')), '')
 			FROM actions ORDER BY id`)
 		if err != nil {
 			return err
@@ -401,7 +401,7 @@ func (h *hub) actions(t *testing.T) (done []action) {
 		defer func() { err = errors.Join(err, rows.Close()) }()
 		for rows.Next() {
 			var a action
-			if err := rows.Scan(&a.Action, &a.Target, &a.Text, &a.message, &a.note); err != nil {
+			if err := rows.Scan(&a.Action, &a.Target, &a.Text, &a.message, &a.description); err != nil {
 				return err
 			}
 			if a.Action == "start" {

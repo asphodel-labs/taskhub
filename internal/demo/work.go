@@ -172,6 +172,8 @@ var steps = []step{
 	question(4, 10, "is it still worth waiting for the browser upgrade?", "Is the test run close to its end? The user asks whether to wait."),
 	need(3, 5, store.SourcePermission, "Claude wants to run:\nnpm run test:payments -- --live-sandbox --grep '*declined*'", nil,
 		"Yes", "Yes, and always allow Bash(npm run test:payments *) (this session)", "Yes, and always allow Bash(npm run test:payments *) (this repository)", store.AnswerNo),
+	form(2, "web/shop", "Remember the last delivery address", "the checkout should remember where I sent my last order",
+		"**Goal:** A customer who orders again does not type the delivery address a second time.\n\n**Expected:**\n- The checkout starts with the address of the last order.\n- The customer can change it before the order is sent.\n\n**Open:** Is the address also remembered for a customer without an account?"),
 	unfinished(1, "web/docs", "Dark mode for the code examples", "code examples are too bright in dark mode, see the picture", ". And the footer has last year in it"),
 	waits(0, 0, "what did we finish today?", "The input line of the session is not empty, or a dialog is open there."),
 }

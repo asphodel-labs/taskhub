@@ -450,19 +450,14 @@ func TestNoteIsNotPasted(t *testing.T) {
 	d.stopWaiter("work", agent)
 	start := d.send("work", 0, "Write a text")
 	u := d.next(d.router("work"), "Write a text")
-	u.run(fmt.Sprintf("start %d web 'Text' --note 'Task 1 is about the same page.'", start))
+	u.run(fmt.Sprintf("start %d web 'Text'", start))
+	d.submit("work")
 	u.run(fmt.Sprintf("done %d", start))
 	u.end("")
 	second := d.agent("work", 2)
-	u = d.next(second, "Write a text")
-	contains(t, "facts", u.facts, "Note from the taskhub router (an agent, not the user): Task 1 is about the same page.")
+	u = d.next(second, firstPrompt("Text", "Write a text"))
 	u.end("I wait.") // without a command, whose hook could give it a text
 	note := d.waitsForHook(agent, "system", "Task #2")
-	_, entries := d.task("work", 2)
-	entries = slices.DeleteFunc(entries, func(e entry) bool { return !strings.Contains(e.Text, "the same page") })
-	if len(entries) != 1 || entries[0].Author != "router" || entries[0].State != "shown" {
-		t.Errorf("the conversation of task 2 has the router's note as %+v, want it once, only shown", entries)
-	}
 
 	d.setInput(agent, "my draft")
 	id := d.send("work", 1, "Use blue")
@@ -515,6 +510,7 @@ func TestRouterKilledBetweenStarts(t *testing.T) {
 	old := d.router("work")
 	id := d.send("work", 0, "Fix the login and write a text")
 	d.next(old, "Fix the login and write a text").run(fmt.Sprintf("start %d api 'Login' --part 'Fix the login'", id))
+	d.submit("work")
 	old.kill()
 	unfinished := func() (e entry) {
 		t.Helper()
@@ -534,6 +530,7 @@ func TestRouterKilledBetweenStarts(t *testing.T) {
 	u = d.next(router, "Fix the login and write a text")
 	contains(t, "a repeated start", u.run(fmt.Sprintf("start %d api 'Login' --part 'Fix the login'", id)), "Already done before")
 	u.run(fmt.Sprintf("start %d web 'Text' --part 'write a text'", id))
+	d.submit("work")
 	u.run(fmt.Sprintf("done %d", id))
 	u.end("")
 	if e := d.message("work", 0, id); e.Unfinished || e.Handled != "yes" || len(e.Actions) != 2 {
@@ -544,8 +541,8 @@ func TestRouterKilledBetweenStarts(t *testing.T) {
 	if len(state.Tasks) != 2 {
 		t.Errorf("tasks = %+v, want 2", state.Tasks)
 	}
-	d.next(d.agent("work", 1), "Fix the login")
-	d.next(d.agent("work", 2), "write a text")
+	d.next(d.agent("work", 1), firstPrompt("Login", "Fix the login"))
+	d.next(d.agent("work", 2), firstPrompt("Text", "write a text"))
 }
 
 // TestAsk: the router asks an agent for the user.
@@ -613,9 +610,10 @@ func TestImages(t *testing.T) {
 	u := d.next(router, "Fix the page")
 	contains(t, "facts for the router", u.facts, "It has 1 image.")
 	u.run(fmt.Sprintf("start %d api 'Page'", id))
+	d.submit("work")
 	u.run(fmt.Sprintf("done %d", id))
 	u.end("")
-	work := d.next(d.agent("work", 1), "Fix the page")
+	work := d.next(d.agent("work", 1), firstPrompt("Page", "Fix the page"))
 	shows("facts for the agent", work.facts, png+"1")
 
 	id = d.send("work", 0, "It looks like this now", d.upload("work", png+"2"))

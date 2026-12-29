@@ -428,15 +428,22 @@ func TestGitHubUser(t *testing.T) {
 	}
 }
 
-func TestReviewSkill(t *testing.T) {
+func TestSkills(t *testing.T) {
 	testHome(t, "work")
-	for _, skill := range []string{"", "pr", "review:pr"} {
-		if cfg, err := load(t, hub("work", "~/work", "work", 7801, `review_skill = "`+skill+`"`)); err != nil || cfg.Hubs["work"].ReviewSkill != skill {
-			t.Errorf("%q: config = %+v, %v", skill, cfg, err)
+	for key, of := range map[string]func(Hub) string{
+		"review_skill":      func(h Hub) string { return h.ReviewSkill },
+		"brainstorm_skill":  func(h Hub) string { return h.BrainstormSkill },
+		"plan_skill":        func(h Hub) string { return h.PlanSkill },
+		"peer_review_skill": func(h Hub) string { return h.PeerReviewSkill },
+	} {
+		for _, skill := range []string{"", "pr", "review:pr"} {
+			if cfg, err := load(t, hub("work", "~/work", "work", 7801, key+` = "`+skill+`"`)); err != nil || of(cfg.Hubs["work"]) != skill {
+				t.Errorf("%s %q: config = %+v, %v", key, skill, cfg, err)
+			}
 		}
-	}
-	for _, skill := range []string{"/pr", "pr 12", "a:"} {
-		_, err := load(t, hub("work", "~/work", "work", 7801, `review_skill = "`+skill+`"`))
-		wantError(t, err, "is not the name of a skill")
+		for _, skill := range []string{"/pr", "pr 12", "a:"} {
+			_, err := load(t, hub("work", "~/work", "work", 7801, key+` = "`+skill+`"`))
+			wantError(t, err, key+` "`+skill+`" is not the name of a skill`)
+		}
 	}
 }

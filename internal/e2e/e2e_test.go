@@ -608,16 +608,35 @@ func (d *desk) startTask(hub, text string) (agent *claude, first *turn) {
 	d.Helper()
 	id := d.send(hub, 0, text)
 	u := d.next(d.router(hub), text)
-	var number int64
-	out := u.run(fmt.Sprintf("start %d api '%s'", id, text))
-	if _, err := fmt.Sscanf(out, "Task #%d", &number); err != nil {
-		d.Fatalf("start printed %q: %v", out, err)
-	}
+	u.run(fmt.Sprintf("start %d api '%s'", id, text))
+	number := d.submit(hub)
 	u.run(fmt.Sprintf("done %d", id))
 	u.end("")
 	agent = d.agent(hub, number)
-	return agent, d.next(agent, text)
+	return agent, d.next(agent, firstPrompt(text, text))
 }
+
+// submit submits the only open form as it is, and returns the number of the new task.
+func (d *desk) submit(hub string) int64 {
+	d.Helper()
+	var state struct{ Forms []object }
+	d.get(hub, "/api/state", &state)
+	if len(state.Forms) != 1 {
+		d.Fatalf("forms = %+v, want one", state.Forms)
+	}
+	form := state.Forms[0]
+	fields := object{}
+	for _, name := range []string{"project", "title", "description", "brainstorm", "plan", "peer_review"} {
+		fields[name] = form[name]
+	}
+	d.post(hub, fmt.Sprintf("/api/forms/%v/submit", form["id"]), fields)
+	var after struct{ Tasks []task }
+	d.get(hub, "/api/state?all=1", &after)
+	return after.Tasks[len(after.Tasks)-1].ID
+}
+
+// firstPrompt is what the agent of a submitted form gets.
+func firstPrompt(title, description string) string { return "Task: " + title + "\n\n" + description }
 
 // startIdle is startTask, and the agent has asked the user something and waits.
 func (d *desk) startIdle(hub, text string) *claude {
@@ -654,7 +673,9 @@ func TestWholePath(t *testing.T) {
 	contains(t, "facts for the router", u.facts, fmt.Sprintf("message %d", id))
 	contains(t, "tasks", u.run("tasks"), "There are no tasks.")
 	contains(t, "projects", u.run("projects"), "api", "web")
-	u.run(fmt.Sprintf("start %d api 'Login error' --note 'The new form is meant.'", id))
+	u.run(fmt.Sprintf("start %d api 'Login error' --detail 'The new form is meant.'", id))
+	contains(t, "tasks", u.run("tasks"), "no task yet, waits for the user to submit it")
+	d.submit("work")
 	u.run(fmt.Sprintf("done %d", id))
 	u.end("")
 	if e := d.message("work", 0, id); e.Handled != "yes" || e.State != "delivered" {
@@ -662,8 +683,7 @@ func TestWholePath(t *testing.T) {
 	}
 
 	agent := d.agent("work", 1)
-	u = d.next(agent, "Fix the login")
-	contains(t, "facts for the agent", u.facts, "Note from the taskhub router (an agent, not the user): The new form is meant.")
+	u = d.next(agent, firstPrompt("Login error", "Fix the login\n\nThe new form is meant."))
 	if agent.dir != filepath.Join(d.home, "work/api") {
 		t.Errorf("the agent works in %s", agent.dir)
 	}

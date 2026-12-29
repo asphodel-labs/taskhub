@@ -14,7 +14,9 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/asphodel-labs/taskhub/internal/config"
 	"github.com/asphodel-labs/taskhub/internal/images"
+	"github.com/asphodel-labs/taskhub/internal/prompts"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
@@ -187,14 +189,34 @@ func (f *filler) paste(c store.Caller) (store.Delivery, error) {
 	return d, nil
 }
 
-// create makes a task from a message of the user, and its agent begins.
-func (f *filler) create(messageID int64, project, title, text string, part *string, note string) error {
-	r, err := f.store.StartTask(f.ctx, f.router, messageID, title, filepath.Join(f.root, project), part, note)
+// create makes a form from a message of the user, which the user submits, and the agent begins.
+func (f *filler) create(messageID int64, project, title, text string, part *string, detail string) error {
+	path := filepath.Join(f.root, project)
+	r, err := f.store.AddForm(f.ctx, f.router, messageID, title, path, part, detail)
 	if err != nil {
 		return err
 	}
-	f.agents[r.Task], err = f.run(r.Task, text)
+	if detail != "" {
+		text += "\n\n" + detail
+	}
+	in := store.FormInput{ProjectPath: path, Title: title, Description: text}
+	prompt := prompts.NewTask(in, config.Hub{})
+	task, err := f.store.SubmitForm(f.ctx, r.Form, in, prompt)
+	if err != nil {
+		return err
+	}
+	f.agents[task], err = f.run(task, prompt)
 	return err
+}
+
+// form lets the router prepare a new task, which waits for the user.
+func form(ago int, project, title, text, detail string) step {
+	return step{ago, func(f *filler) error {
+		return f.chat(text, func(id int64) error {
+			_, err := f.store.AddForm(f.ctx, f.router, id, title, filepath.Join(f.root, project), nil, detail)
+			return err
+		})
+	}}
 }
 
 // picture saves an image with a page before and after a change, and returns it.

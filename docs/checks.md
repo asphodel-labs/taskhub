@@ -327,7 +327,7 @@ Agents started in **auto mode** on this machine, where the classifier decides mo
 ### Plans, subagents, several requests
 
 - `ExitPlanMode`: `allow` without `updatedInput` left the dialog open and ended the hook. `allow` with `updatedInput` set to the unchanged `tool_input` approved the plan. The mode changed from `plan` to `default`, so the next `Write` asked again. `tool_input` has `plan` and `planFilePath`.
-- The user's plan review plugins run on `ExitPlanMode` before the permission request, and open an overlay in the agent's session. The turn waits there and the hub gets no request. The check above ran with these plugins off. `agent.md` therefore tells the agent to use `taskhub need` instead of plan mode.
+- The user's plan review plugins run on `ExitPlanMode` before the permission request, and open an overlay in the agent's session. The turn waits there and the hub gets no request. The check above ran with these plugins off. `agent.md` therefore tells the agent to use `taskhub review` instead of plan mode.
 - Subagent: the request carries `agent_id` and `agent_type`. Two subagents gave two requests at once; answering them in reverse order worked.
 - Two parallel calls of the main agent: the second request came only after the first was answered.
 

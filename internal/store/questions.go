@@ -15,7 +15,7 @@ type Source string
 
 // Sources of a question.
 const (
-	SourceNeed       Source = "need"       // "taskhub need"
+	SourceNeed       Source = "need"       // "taskhub need", or "taskhub review" with a document
 	SourcePermission Source = "permission" // a permission request of Claude Code
 	SourceSilence    Source = "silence"    // an agent stopped without a report: its last words, or a text of the router or the hub about it
 	SourceRouter     Source = "router"     // an "ask" of the router to the agent; all others are for the user

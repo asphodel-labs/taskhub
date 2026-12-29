@@ -45,7 +45,7 @@ function need(task, now) {
   if (question) {
     const text = plain(question.text);
     const left = countdown(question, now);
-    return { label: question.source === 'permission' ? 'Needs your permission' : question.document ? 'Needs your review' : 'Needs your answer', text: left ? `${left} · ${text}` : text };
+    return { label: question.source === 'permission' && !question.second ? 'Needs your permission' : question.document ? 'Needs your review' : 'Needs your answer', text: left ? `${left} · ${text}` : text };
   }
   if (task.offers.length > 0) {
     return { label: 'Needs your approval', text: plain(task.offers[0].text) };
@@ -209,6 +209,117 @@ export function summary(state, now) {
   return parts.filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}`).join(' · ') || 'Nothing has happened yet';
 }
 
+// --- nothing is open ---
+
+/** Says whether the page can show the last day instead of the journal. */
+export const isQuiet = (state) => state.tasks.every(isDone);
+
+/** Names a day in a sentence and as a title. */
+function dayName(at, now) {
+  const date = new Date(at).toDateString();
+  const before = new Date(now);
+  before.setDate(before.getDate() - 1);
+  if (date === new Date(now).toDateString()) {
+    return { inText: 'today', title: 'Today' };
+  }
+  if (date === before.toDateString()) {
+    return { inText: 'yesterday', title: 'Yesterday' };
+  }
+  const title = new Date(at).toLocaleDateString('en', { weekday: 'long', day: 'numeric', month: 'long' });
+  return { inText: `on ${title}`, title };
+}
+
+/** Prepares the last day for the page: its numbers, the work by project, the stages and the changes in the code. */
+export function lastDay({ from, ended_at: ended, done, failed, spans, code }, now) {
+  const day = dayName(from, now);
+  const tasks = new Map();
+  for (const span of spans) {
+    const task = tasks.get(span.task) ?? { id: span.task, title: span.title, project: span.project, ms: 0, parts: [] };
+    tasks.set(span.task, task);
+    task.ms += span.to - span.from;
+    const last = task.parts.at(-1);
+    if (last?.to === span.from) { // only the stage is another one
+      last.to = span.to;
+    } else {
+      task.parts.push({ from: span.from, to: span.to });
+    }
+  }
+  const list = [...tasks.values()];
+  const total = list.reduce((sum, { ms }) => sum + ms, 0);
+  return {
+    line: `the last task ended ${duration(now - ended)} ago`, day: day.title,
+    numbers: [[String(done), `done ${day.inText}${failed > 0 ? `, ${failed} failed` : ''}`], [duration(total), 'of work'],
+      [duration(Math.max(0, ...list.map(({ ms }) => ms))), 'the longest task'], [String(atOnce(list.flatMap(({ parts }) => parts))), 'at once at most']],
+    ...timeline(from, list), stages: shares(spans, total), code: codeBars(code),
+  };
+}
+
+/** Returns how many periods there are at the same time at most. */
+function atOnce(periods) {
+  let count = 0;
+  let most = 0;
+  for (const [, change] of periods.flatMap(({ from, to }) => [[from, 1], [to, -1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1])) {
+    count += change;
+    most = Math.max(most, count);
+  }
+  return most;
+}
+
+/** Places the work between two full hours. Tasks of a project that overlap get lanes of their own. Places are in
+ * percent of the width. */
+function timeline(midnight, tasks) {
+  if (tasks.length === 0) {
+    return { hours: [], projects: [] };
+  }
+  const at = (hour) => new Date(midnight).setHours(hour); // also right on a day with 23 or 25 hours
+  const parts = tasks.flatMap((task) => task.parts);
+  const first = new Date(Math.min(...parts.map(({ from }) => from))).getHours();
+  const end = Math.max(...parts.map(({ to }) => to));
+  let last = first + 1;
+  while (last < 24 && at(last) < end) {
+    last += 1;
+  }
+  const step = [1, 2, 3, 4].find((n) => Math.ceil(last / n) - Math.floor(first / n) <= 6);
+  const start = Math.floor(first / step) * step;
+  const stop = Math.ceil(last / step) * step;
+  const place = (time) => ((time - at(start)) / (at(stop) - at(start))) * 100;
+  const hours = [];
+  for (let hour = start; hour <= stop; hour += step) {
+    hours.push({ label: `${String(hour).padStart(2, '0')}:00`, place: place(at(hour)) });
+  }
+  const projects = groups(tasks).map(({ project, tasks: list }) => {
+    const lanes = [];
+    for (const task of [...list].sort((a, b) => a.parts[0].from - b.parts[0].from)) {
+      let lane = lanes.find((other) => other.at(-1).parts.at(-1).to <= task.parts[0].from);
+      if (!lane) {
+        lane = [];
+        lanes.push(lane);
+      }
+      lane.push(task);
+    }
+    return { project, lanes: lanes.map((lane) => lane.flatMap(({ id, title, ms, parts: own }) => own.map(({ from, to }) => ({
+      id, place: place(from), size: place(to) - place(from), label: `#${id} ${title}, ${clock(from)}–${clock(to)}, ${duration(ms)} of work` })))) };
+  });
+  return { hours, projects };
+}
+
+/** Returns the share of each stage in the work, in the order of the stages. */
+function shares(spans, total) {
+  return ['', ...Object.keys(stages)].map((stage) => {
+    const share = spans.filter((span) => (stages[span.stage] ? span.stage : '') === stage).reduce((sum, { from, to }) => sum + to - from, 0) / total * 100;
+    return { key: stage || 'starting', label: stage ? stages[stage] : labels.starting, share };
+  }).filter(({ share }) => share > 0).map((part) => ({ ...part, percent: part.share < 1 ? '<1 %' : `${Math.round(part.share)} %` }));
+}
+
+/** Sorts the projects by the size of their changes. The bars are in percent of the largest one. */
+function codeBars(code) {
+  const size = ({ added, removed }) => added + removed;
+  const largest = Math.max(1, ...code.map(size));
+  const lines = (n) => n.toLocaleString('en');
+  return [...code].sort((a, b) => size(b) - size(a) || a.project.localeCompare(b.project)).map((c) => ({ project: c.project, failed: c.failed,
+    commits: several(c.commits, 'commit'), lines: `+${lines(c.added)} −${lines(c.removed)}`, added: c.added / largest * 100, removed: c.removed / largest * 100 }));
+}
+
 // --- one task ---
 
 /** Returns the question that the user's own words answer, or null. A permission request has only its options. */
@@ -225,10 +336,10 @@ export function option(question, index) {
   return what ? { text: what, recommended, scope: where === 'this session' ? 'until this session ends' : 'saved for this repository' } : { text, recommended, scope: '' };
 }
 
-/** Splits a permission request into its first line and what Claude wants to do, or returns null for a text in
- * markdown. Markdown would change characters of a command. */
+/** Splits a permission request, or a question of the second agent, into its first line and the rest, or returns null for
+ * a text in markdown. Markdown would change characters of a command. */
 export function request(text) {
-  if (!text.startsWith('Claude wants to ')) {
+  if (!text.startsWith('Claude wants to ') && !text.startsWith('The second agent asks:\n')) {
     return null;
   }
   const end = text.indexOf('\n');
@@ -394,29 +505,70 @@ export function buttons(task) {
   return { open: session, stop: busy, restart: task.state === 'lost' && state === 'ended', close: session && state !== 'starting', ask };
 }
 
+/** Returns the entry of a menu that a key moves to, or -1. at is the entry with the focus, or -1. */
+export function menuMove(key, at, count) {
+  switch (key) {
+    case 'ArrowDown':
+      return (at + 1) % count;
+    case 'ArrowUp':
+      return at <= 0 ? count - 1 : at - 1;
+    case 'Home':
+      return 0;
+    case 'End':
+      return count - 1;
+  }
+  return -1;
+}
+
+/** Returns where a menu begins on one axis, so that all of it is in the window: at the pointer if there is room. */
+export const menuStart = (pointer, size, room) => Math.max(0, Math.min(pointer, room - size));
+
 /** Says when the agent has last told something, or 0. */
 export const reportedAt = (messages) => messages.findLast(({ author, recipient }) => author === 'agent' && recipient === 'user')?.at ?? 0;
 
 // --- the document of a question ---
 
-const sameLines = (a, b) => a.from === b.from && a.to === b.to;
+// A note with a question is the answer to that question of the agent in the document, counted from 1.
+const sameLines = (a, b) => a.from === b.from && a.to === b.to && (a.question ?? 0) === (b.question ?? 0);
 
 export const noteAt = (notes, lines) => notes.find((note) => sameLines(note, lines)) ?? null;
 
 /** Returns the notes, in the order of the file, with this one in place of the one on the same lines. Without a text the
  * note is deleted. A note on the whole file has the lines 0 to 0. */
-export function setNote(notes, { from, to, text }) {
-  const rest = notes.filter((note) => !sameLines(note, { from, to }));
-  return (text.trim() === '' ? rest : [...rest, { from, to, text }]).sort((a, b) => a.from - b.from || a.to - b.to);
+export function setNote(notes, { from, to, text, question }) {
+  const note = { from, to, text, ...(question ? { question } : {}) };
+  const rest = notes.filter((one) => !sameLines(one, note));
+  return (text.trim() === '' ? rest : [...rest, note]).sort((a, b) => a.from - b.from || a.to - b.to || (a.question ?? 0) - (b.question ?? 0));
 }
+
+/** Returns the answer to a question in the document: picked is the position of its option, or -1, and words are the
+ * user's own. question has its number. */
+export function answerAt(notes, question) {
+  const text = noteAt(notes, question)?.text ?? '';
+  const picked = question.options.findIndex((_, index) => option(question, index).text === text.trim());
+  return { picked, words: picked < 0 ? text : '' };
+}
+
+/** Returns the position of the block that a question stands below: the last one that starts before the end of its lines.
+ * The first block is for the whole file and has the lines 0 to 0. */
+export const blockOf = (blocks, { to }) => blocks.findLastIndex(({ from }) => from <= to);
 
 export const linesOf = ({ from, to }) => (from === 0 ? 'Whole file' : from === to ? `Line ${from}` : `Lines ${from}-${to}`);
 
 /** Returns notes as text, for a page that cannot ask its hub for it any more. */
-export const notesText = ({ name, notes }) => [`Notes on ${name}:`, ...notes.map((note) => `## ${linesOf(note).toLowerCase()}\n${note.text.trim()}`)].join('\n\n');
+export const notesText = ({ name, notes }) => [`Notes on ${name}:`, ...notes.map((note) => `## ${linesOf(note).toLowerCase()}${note.question ? `, answer to question ${note.question}` : ''}\n${note.text.trim()}`)].join('\n\n');
 
-/** Returns the number of notes on a question's document. draft has those that the hub may not have yet, or is null. */
-export const noteCount = (question, draft) => draft?.text.notes.length ?? question.notes;
+/** Returns the number of notes on a question's document, and of answers to the questions in it. */
+export const countNotes = (notes) => {
+  const replied = notes.filter(({ question }) => question).length;
+  return { notes: notes.length - replied, replied };
+};
+
+/** Says how much the user has written on a document with so many questions, or returns ''. */
+export const countLine = (asked, { notes, replied }) => [asked > 0 && `${replied} of ${several(asked, 'question')} answered`, notes > 0 && several(notes, 'note')].filter(Boolean).join(' · ');
+
+/** Is countLine for a question's card. draft has the notes that the hub may not have yet, or is null. */
+export const noteLine = (question, draft) => countLine(question.asked, draft ? countNotes(draft.text.notes) : question);
 
 /** Returns what a page needs to save the notes on a document that it opens, see NotesSave in the hub: the notes of the hub,
  * or the draft that the hub may not have yet. */
@@ -445,23 +597,24 @@ export const hasNothingToSend = ({ notes }, { status, notesText }) => status ===
 
 /** Says at the entry of a closed question that notes on its document did not go to the agent with an answer, or returns
  * ''. The user can still have sent them as a text of his own. draft has notes that the hub did not save, or is null. */
-export function unsentNotes({ unsent_notes: unsent, answered }, draft) {
+export function unsentNotes({ unsent_notes: unsent, asked, answered }, draft) {
   const count = draft?.text.notes.length ?? unsent;
   if (count === 0) {
     return '';
   }
-  return answered ? 'your last changes to the notes were not sent' : `${several(count, 'note')} ${count === 1 ? 'was' : 'were'} not sent with an answer`;
+  const what = asked > 0 ? `${count} ${count === 1 ? 'answer or note' : 'answers and notes'}` : several(count, 'note');
+  return answered ? 'your last changes to the notes were not sent' : `${what} ${count === 1 ? 'was' : 'were'} not sent with an answer`;
 }
 
 /** Says what the user can do with an open document: edit is true while notes can be written, put offers to move the notes
  * into the text box, line says why. unsaved means that the hub does not have the last notes, unsent is the number of
  * those that it has and no answer has sent, answered that the user answered the question with those that it had. */
-export function documentState({ open, notes, unsaved, unsent, answered }) {
+export function documentState({ open, notes, unsaved, unsent, answered, asked = 0 }) {
   if (open) {
     return { edit: true, put: false, line: '' };
   }
   const put = unsaved ? notes.length > 0 : unsent > 0;
-  const missing = answered ? 'your last changes to the notes' : 'these notes';
+  const missing = answered ? 'your last changes to the notes' : asked > 0 ? 'these answers and notes' : 'these notes';
   return { edit: false, put, line: put ? `This question is over. The agent did not get ${missing}.` : 'This question is over, so the document can only be read.' };
 }
 
@@ -855,6 +1008,39 @@ export function saver(save, wait = 400) {
       next = null;
     },
   };
+}
+
+// --- the skills in the box ---
+
+/** Returns the part of a skill's name that the user has typed after "/", or null if the text is something else. */
+export const skillSearch = (text) => /^\/([^\s/]*)$/.exec(text)?.[1].toLowerCase() ?? null;
+
+/** Returns the skills whose name has the search in it: first the one with exactly this name, then those where the name,
+ * or the part after a plugin's name, begins with it. */
+export function findSkills(skills, search) {
+  const rank = (name) => (name === search ? 0 : name.startsWith(search) ? 1 : name.includes(`:${search}`) ? 2 : name.includes(search) ? 3 : 4);
+  return skills.map((skill) => ({ skill, at: rank(skill.name.toLowerCase()) })).filter(({ at }) => at < 4).sort((a, b) => a.at - b.at).map(({ skill }) => skill);
+}
+
+/** Says what a key does while the list of skills is open: {at} moves, {take} puts the name into the box, {close} closes
+ * the list. null leaves the key to the box, also Enter behind a whole name, which sends the text. */
+export function skillKey({ key, shiftKey, altKey, ctrlKey, metaKey }, { at, found, text }) {
+  if (shiftKey || altKey || ctrlKey || metaKey) {
+    return null;
+  }
+  if (key === 'Escape') {
+    return { close: true };
+  }
+  if (found.length === 0) {
+    return null;
+  }
+  if (key === 'ArrowDown' || key === 'ArrowUp') {
+    return { at: (at + (key === 'ArrowDown' ? 1 : found.length - 1)) % found.length };
+  }
+  if (key === 'Tab' || key === 'Enter' && text !== `/${found[at].name}`) {
+    return { take: found[at].name };
+  }
+  return null;
 }
 
 // --- what was read ---

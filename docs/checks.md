@@ -383,6 +383,27 @@ Agents started in **auto mode** on this machine, where the classifier decides mo
 - In each of the first three runs one command was refused at first: an `answer` whose text in single quotes had several lines, in the first two runs also double quotes. The model repeated it in one line, and that passed. The texts were not kept. Several lines and double quotes pass, a later line with `#` does not: see "Acceptance". In the last run too one `answer` with a list of several lines was refused, and a second one passed.
 - **Found later:** Claude Code asks for a command with several lines if the path of `taskhub` has quotes without need: see "Quotes around the path" under "Acceptance". Whether this caused the refusals here is not known, because the texts were not kept.
 
+## Dialogs of a second agent
+
+Run on 2026-12-29 with agterm 0.49.1, Codex 0.180.0 and Claude Code 2.1.358 (Haiku 5.5) in the right pane, 40 columns wide. Codex had no model credits, so a small local program stood in for its model and asked for the tool calls. The dialogs and the keys were those of the real Codex.
+
+| Dialog | On the screen | Digit |
+|---|---|---|
+| Codex: command, edit, no credits | `› 1. …`, numbered. Each line is filled with spaces up to the width of the pane, and the first one is empty | Answers at once: 1 and 3, 1, 2 |
+| Codex: trust a folder | The same | Not pressed: Codex saves the answer |
+| Codex: command of 40 lines | `[… 127 lines]`, and the third option, No, is not on the screen | Not offered |
+| Codex: `request_user_input_async` | Nothing was seen within 30 s | None |
+| Claude Code: `AskUserQuestion`, a tip | `❯ 1. …` below a rule `────` | Answers at once: 2, 2 |
+| Claude Code: Bash permission | The same | Not pressed |
+| Claude Code: question with several answers | `❯ 1. [ ] …`, `space to toggle` | Not offered |
+| Claude Code: trust a folder | `❯ No, exit`, no numbers | Not offered |
+| Claude Code: command of 40 lines | The rule is not on the screen, and `↑ 67 more lines` is | Not offered |
+
+- The last lines of every dialog have `esc` with `cancel` or `back`. While the agents work, they have `esc to interrupt`.
+- With the real engine, server, agterm and Codex, the question was in the hub 1.6 s after the start of the engine. The answer "Yes, proceed" ran the command, and nothing was asked again within 9 s.
+- The dialog of Codex about an edit names only the file. The changed lines are above it on the screen, so the hub does not have them.
+- **Cost:** one `agtermctl session text` every 3 s for each task with a second agent. Its CPU time was not measured.
+
 ## CPU time of one pass
 
 Measured on 2026-12-29 with 10 open tasks: 40 passes of the real engine, `getrusage` for the process and for its ended commands, a temporary database, empty logs. `tree` was a real `agtermctl tree` of a window in use, and `ps` was real. For the two reads of a screen `agtermctl window list` ran instead. The CPU time inside agterm is not included. The rows marked "now" were measured later that day in the same way, with 42 passes, 1.5 s apart by the engine's clock.
@@ -518,6 +539,35 @@ Run on 2026-12-29 with Claude Code 2.1.358 and agterm 0.49.1, in one hub with a 
 - The first launch in a new project waited at Claude's trust question, as in "One task from start to end".
 - **Not checked:** real key presses and mouse clicks, how the document looks in agterm (the window was minimized, so there is no picture), scrolling, a diff, and a hub in which autopilot is on.
 
+### Questions at lines of a document: pass
+
+Run on 2026-12-29 with Claude Code 2.1.358.
+
+| Check | Observed |
+|---|---|
+| `claude -p` with Haiku, in the default permission mode, with a script in place of `taskhub` and the rule for `review` in a settings file: one `review` with two `--at`, the first with two answers on lines of their own | Ran without a refusal, and the script got all texts |
+| The same with an answer line that starts with `#` | Refused, as for other reports |
+| Page of the demo in headless Chromium: pick by click and by arrow and Space, own words, Esc, reload, "Send answers", open again | All three answers were there after the reload and in the message to the agent. Esc kept the document open. After sending, the cards could only be read. No error in the console. Light and dark themes looked right |
+
+- **Not checked:** an agent that chooses `--at` by itself, and the page inside agterm.
+
+### Webrev in the session of an agent: pass
+
+Run on 2026-12-29 with Claude Code 2.1.358 and agterm 0.49.1, in one hub with a minimized window of its own. The test build differed from the product in the folder for config and data, in that the window stayed minimized, and in that a linked git worktree counted as a project. The agent was asked in plain words to use the user's webrev skill. Answers were requests to the hub's API.
+
+| Check | Observed |
+|---|---|
+| The agent opens webrev | The task had the question with the document and both answers |
+| A note on a line and one on the whole file, with quotes and `$USER` | The agent applied both and opened webrev again, which gave a new question |
+| "Submit the review" without notes | First refused: `agtermctl` does not take an empty `--value=`. The question stayed open. With `--value ''` webrev ended without notes, and the agent went on |
+| The server restarts while the page is open | The same question was open, and its answer reached webrev |
+| Answered in the session | The question closed. A later answer in the hub got 409 |
+| "Cancel the review" | The agent reported the cancel and changed nothing |
+| Stop, then an answer while the page is still open | The agent got the answer as a prompt and followed it |
+
+- The branch was merged with `main` after this run. The tests ran again after the merge, this check did not.
+- **Not checked:** a webrev that its time limit ended (Stop stood in for it), one over a single pane, one of a second agent, and clicks in the page.
+
 ### Database of version 1: pass
 
 On 2026-12-29 a copy of a real database of version 1 was opened with the new program. It became version 3. Its 3 tasks, 89 messages, 7 questions and 19 deliveries were there before and after, all 3 conversations could be read, and `integrity_check` was `ok`.
@@ -543,11 +593,28 @@ On 2026-12-29 the page of `serve --demo` was used by a script with two headless 
 | Only the answer to a save lost, then the other page answers the question | The button put nothing into the text box and said that the agent already has the notes |
 | A note written too late for the answer of the other page | The text box got only this note |
 
+### The page at the size of a phone: pass in WebKit, not checked on a phone
+
+Run on 2026-12-29 with `serve --demo` in the WebKit of Playwright 1.50.1 (build 2123), with touch, at 320×568, 375×667, 390×763, 430×932 and 763×390. The iPhone app of agterm and the keyboard of a phone were not checked.
+
+- Before the change the page was 120 pixels wider than the screen at 390×763, so that it moved sideways, and Chat had 131 pixels of height. Fields had text of 14 pixels, and Safari on an iPhone zooms in on a field below 16.
+- Now no view is wider than the screen. These worked with taps: open and close a task, pick and send an answer, open a document and save a note, send a new task, and go from Chat to the tasks that need the user.
+- At 1400 and 900 pixels without touch, the parts of the page have the same places as before, to within one pixel.
+
 ### Faults found and fixed
 
 - `session restart` closes the page over its pane (agterm reference, and observed). So the first `up` ended without a page, and each new start of the router removed it. The engine now opens the page after each start; checked with `/exit` in the router's pane.
 - The page covered the trust question of the router, and Chat only said "open it". The text now names the folder and says to answer in another terminal.
 - The option for a directory behind a symlink named the target twice.
+
+### The list of skills
+
+Run on 2026-12-29 with Claude Code 2.1.358.
+
+- `claude --print` with `--input-format stream-json` and only the control request `initialize` listed 117 commands and ended with 0. It wrote no `assistant` or `result` line. Without hooks and MCP servers one call took 0.8 s and another 1.3 s; `internal/skills` with the real program took 1.3 s and returned 62 skills, without the 55 entries with `builtin: true`.
+- `builtin` is set for `/compact` and also for `/code-review` and `/simplify`. No other field in the entries that were compared tells commands and skills apart.
+- With `--setting-sources ""`, as for the router, the list had no entry without `builtin`. **Not checked:** what the router does with a text that starts with a skill's name.
+- The page of `serve --demo` in headless Chrome: opening, search, ↑ ↓, Enter, Tab, Esc, a click, sending a whole name, no list for a new task or an open question.
 
 ### Tests of the separation rules
 
@@ -570,4 +637,22 @@ Coverage of `internal/` without `internal/demo`, by all tests, also with the doc
 - `internal/hook/testdata/*.json`: real hook inputs. `claude_log.jsonl`: Claude log lines for a typed prompt that starts with a literal tag, an answer, a long paste, a prompt typed while Claude works, a wake, `additionalContext` deliveries and an interrupt.
 - `internal/agterm/testdata/*.json`: replies of `tree`, `window list`, `session new` and `session restart`.
 - `internal/agterm/testdata/screen_*.txt`: screens after a paste, in both renderers, and `screen_fullscreen_hidden_*`, `_history` and `_long_title_empty` from the narrow pane. Only the folder in the header was replaced.
+- `internal/agterm/testdata/dialog_*.txt`: the dialogs from "Dialogs of a second agent". Names of folders and the user were replaced by others of the same length.
 - Ids, home folder and temporary paths were replaced. Nothing else was changed, except that sessions of other checks were left out of `tree.json`, and windows other than the probe's were left out of `window_list.json`, apart from one closed window that was renamed.
+
+### Files from a conversation: pass
+
+Run on 2026-12-29 with agterm 0.49.1, in a minimized window of its own, with the real server and `agtermctl`, a text of the router with seven file names, and a script in the page that clicked them.
+
+| Check | Observed |
+|---|---|
+| Click on `a.go:42` | Opened over the page as text, language Go, line 42 |
+| Click on a second file while it was open | Refused. The page said that another file or program is open, and the first file stayed |
+| Click on a markdown file, a PNG and a PDF | Each opened in its own viewer |
+| Close the panel | The page below was still there |
+| Click on a program file | Refused by agterm. The page said "Agterm cannot show this file" |
+| Name of a file that does not exist | No link |
+| `--text` for files with other names | Shown: `.env`, `.gitignore`, `.csv`, `.fish`, `.go`, `.jsonl`, `.lock`, `.mjs`, `.sql`, `.txt`, `LICENSE`, `Makefile`. Refused, although all were text: `.html`, `.ipynb`, `.markdown`, `.md`, `.svg`, `.tmpl`, `.xyz`, `go.mod`, `go.sum`, and a name without an ending |
+
+- `README.md:7` was refused in this run, because the hub used `--text` for markdown with a line. It now uses `--markdown` and leaves out the line; the tests with the fake `agtermctl` cover that.
+- **Not checked:** how the panel and the links look (the window was minimized), which keys close the panel, real mouse clicks, selecting the text of a link, and how often agents follow the new rule for names.

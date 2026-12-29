@@ -35,6 +35,19 @@ func Env(ctx context.Context) map[string]string {
 	return env
 }
 
+type dirKey struct{}
+
+// WithDir returns a context in which a command starts in this folder instead of the one of this process.
+func WithDir(ctx context.Context, dir string) context.Context {
+	return context.WithValue(ctx, dirKey{}, dir)
+}
+
+// Dir returns the folder of WithDir, or "".
+func Dir(ctx context.Context) string {
+	dir, _ := ctx.Value(dirKey{}).(string)
+	return dir
+}
+
 // Exec is the real Runner. It uses os/exec.
 type Exec struct{}
 
@@ -49,6 +62,7 @@ func (Exec) Run(ctx context.Context, stdin, name string, args ...string) (string
 	cmd.Stdin = strings.NewReader(stdin)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = pipeDelay
+	cmd.Dir = Dir(ctx)
 	if env := Env(ctx); len(env) > 0 {
 		cmd.Env = os.Environ()
 		for name, value := range env {

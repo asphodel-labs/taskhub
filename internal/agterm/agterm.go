@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/asphodel-labs/taskhub/internal/execx"
@@ -17,6 +19,8 @@ var (
 	ErrNoSession = errors.New("no such session")
 	// ErrRefused means that agterm answered that it did not do what it was asked.
 	ErrRefused = errors.New("refused")
+	// ErrOverlayOpen means that something is already open over the whole session.
+	ErrOverlayOpen = errors.New("overlay already open")
 	// ErrDuplicateWindow means that several windows have the hub's window name.
 	ErrDuplicateWindow = errors.New("more than one agterm window has this name")
 	// ErrNoWindow means that no window has the hub's window name.
@@ -150,14 +154,29 @@ func (w *Window) Paste(ctx context.Context, session, pane, text string) error {
 	return err
 }
 
+// PressDigit presses a digit from 1 to 9 in a pane.
+func (w *Window) PressDigit(ctx context.Context, session, pane string, digit int) error {
+	_, err := w.onPane(ctx, strconv.Itoa(digit), session, pane, "session", "type", "--stdin")
+	return err
+}
+
+// ReadText reads the visible text of a pane.
+func (w *Window) ReadText(ctx context.Context, session, pane string) (string, error) {
+	res, err := w.onPane(ctx, "", session, pane, "session", "text")
+	if err != nil {
+		return "", err
+	}
+	if res.Text == nil {
+		return "", errors.New("agtermctl session text: the reply has no text")
+	}
+	return *res.Text, nil
+}
+
 // ReadScreen reads the visible text of a pane, then its cursor column.
 func (w *Window) ReadScreen(ctx context.Context, session, pane string) (Screen, error) {
-	text, err := w.onPane(ctx, "", session, pane, "session", "text")
+	text, err := w.ReadText(ctx, session, pane)
 	if err != nil {
 		return Screen{}, err
-	}
-	if text.Text == nil {
-		return Screen{}, errors.New("agtermctl session text: the reply has no text")
 	}
 	cursor, err := w.onPane(ctx, "", session, pane, "surface", "cursor")
 	if err != nil {
@@ -166,7 +185,7 @@ func (w *Window) ReadScreen(ctx context.Context, session, pane string) (Screen, 
 	if cursor.Cursor == nil || cursor.Cursor.Column == nil {
 		return Screen{}, errors.New("agtermctl surface cursor: the reply has no column")
 	}
-	return Screen{Text: *text.Text, Column: *cursor.Cursor.Column}, nil
+	return Screen{Text: text, Column: *cursor.Cursor.Column}, nil
 }
 
 // Select selects a session.
@@ -242,6 +261,31 @@ func (w *Window) onPage(ctx context.Context, session, pane string, args ...strin
 		args = append(args, "--pane", pane)
 	}
 	return w.onSession(ctx, "", session, args...)
+}
+
+// OpenFile shows a file in a panel over a session, and over a page on one of its panes. line is 0 for none, and
+// counts only for a file that is shown as text.
+// agterm refuses it while another panel is open, and for a file that it cannot show.
+func (w *Window) OpenFile(ctx context.Context, session, path string, line int) error {
+	args := []string{"session", "overlay", "open"}
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp":
+		args = append(args, "--image", path)
+	case ".pdf":
+		args = append(args, "--pdf", path)
+	case ".md", ".markdown":
+		args = append(args, "--markdown", path, "--navigation") // cannot start at a line, and --text refuses markdown
+	default:
+		args = append(args, "--text", path)
+		if line > 0 {
+			args = append(args, "--line", strconv.Itoa(line))
+		}
+	}
+	_, err := w.onSession(ctx, "", session, append(args, "--size-percent", "95")...)
+	if errors.Is(err, ErrRefused) && strings.HasSuffix(err.Error(), ": "+ErrOverlayOpen.Error()) {
+		return errors.Join(ErrOverlayOpen, err)
+	}
+	return err
 }
 
 func (w *Window) onPane(ctx context.Context, stdin, session, pane string, args ...string) (result, error) {

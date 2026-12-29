@@ -33,10 +33,19 @@ func TestAgent(t *testing.T) {
 // The user does not see a page that opens in the session.
 func TestAgentUsesReview(t *testing.T) {
 	got := Agent(command)
-	for _, want := range []string{"give it with `review`", "Do not open webrev, revdiff or another page", "`need` and `review` end your turn",
+	for _, want := range []string{"give it with `review`", "Do not open webrev, revdiff or another page", "ask it there with `--at`", "without answering each question", "`need` and `review` end your turn",
 		"line numbers of the file as you gave it", "Ask for it with `need` or `review` and without a recommended answer"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("agent.md does not say %q", want)
+		}
+	}
+}
+
+// A click opens a relative name in the project's folder, or for the router in the root.
+func TestFileNames(t *testing.T) {
+	for want, got := range map[string]string{"make a link with the full path": Agent(command), "has its path from this folder": Router(command)} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the text does not say %q", want)
 		}
 	}
 }

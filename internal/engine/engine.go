@@ -53,6 +53,7 @@ type Engine struct {
 	starts map[string]*start // by run, only of runs that have not started yet
 	// occupied are the runs whose input line was not empty at the last look.
 	occupied map[string]occupied
+	seconds  map[string]*second // by run, what the screen of its second agent showed
 
 	// pagesRead has the time of the next look at a page of a session, by its id. It is zero for a page that is no webrev.
 	pagesRead map[string]time.Time
@@ -83,7 +84,7 @@ type start struct {
 func New(o Options) *Engine {
 	o.Runner = deadline{o.Runner}
 	return &Engine{Options: o, window: agterm.NewWindow(o.Runner, o.WindowID), wake: make(chan struct{}, 1),
-		now: time.Now, sleep: sleep, starts: map[string]*start{}, occupied: map[string]occupied{},
+		now: time.Now, sleep: sleep, starts: map[string]*start{}, occupied: map[string]occupied{}, seconds: map[string]*second{},
 		pagesRead: map[string]time.Time{}, pagesGone: map[int64]time.Time{}}
 }
 
@@ -220,6 +221,7 @@ func (e *Engine) forget(runs []store.Run) {
 	}
 	maps.DeleteFunc(e.starts, func(id string, _ *start) bool { return states[id] != store.RunStarting })
 	maps.DeleteFunc(e.occupied, func(id string, _ occupied) bool { return states[id] == "" })
+	maps.DeleteFunc(e.seconds, func(id string, _ *second) bool { return states[id] == "" })
 }
 
 // deadline gives each command its own time limit.

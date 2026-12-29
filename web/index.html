@@ -54,8 +54,9 @@
     <div id="side-head"><h2 id="side-title" tabindex="-1">Last 24 hours</h2></div>
     <div id="side" class="scroll" tabindex="0" role="region" aria-labelledby="side-title"></div>
     <form id="box" autocomplete="off">
+      <ul id="skills" role="listbox" aria-label="Skills" hidden></ul>
       <ul id="images" aria-label="Images"></ul>
-      <textarea id="text" rows="1" readonly aria-label="New task for {{.Title}}" aria-keyshortcuts="Control+N"
+      <textarea id="text" rows="1" readonly aria-autocomplete="list" aria-controls="skills" aria-label="New task for {{.Title}}" aria-keyshortcuts="Control+N"
         placeholder="New task in {{.Title}}: what should be done?"></textarea>
       <button type="button" id="new-task" title="New task (Control+N)" hidden>+ New task <kbd>^N</kbd></button>
       <button type="button" id="change" title="Change the text instead of sending it again" hidden>Change it</button>
@@ -68,6 +69,7 @@
     <div id="review-body" class="scroll"></div>
   </section>
 </main>
+<div id="menu" role="menu" tabindex="-1" hidden></div>
 <dialog id="dialog"></dialog>
 <noscript><p class="closed">This page needs JavaScript.</p></noscript>
 </body>

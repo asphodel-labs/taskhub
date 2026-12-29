@@ -34,6 +34,7 @@ test('status of each state', () => {
     [{ needs_you: true, questions: [question()] }, 'needs', 'Needs your answer', 'Which one?'],
     [{ needs_you: true, questions: [question({ document: 'plan.md' })] }, 'needs', 'Needs your review', 'Which one?'],
     [{ needs_you: true, questions: [question({ source: 'permission' })] }, 'needs', 'Needs your permission', 'Which one?'],
+    [{ needs_you: true, questions: [question({ source: 'permission', second: true })] }, 'needs', 'Needs your answer', 'Which one?'],
     [{ needs_you: true, offers: [{ text: 'push it' }] }, 'needs', 'Needs your approval', 'push it'],
     [{ needs_you: true, state: 'done', result_kind: 'answer', result: '42' }, 'needs', 'Answer ready', '42'],
   ]) {
@@ -226,6 +227,7 @@ test('options', () => {
 test('a permission request keeps each character of the command', () => {
   assert.deepEqual(logic.request('Claude wants to run:\nrm *_old*\n# done'), { head: 'Claude wants to run:', detail: 'rm *_old*\n# done' });
   assert.deepEqual(logic.request('Claude wants to fetch a page'), { head: 'Claude wants to fetch a page', detail: '' });
+  assert.deepEqual(logic.request('The second agent asks:\nRun *a*?'), { head: 'The second agent asks:', detail: 'Run *a*?' });
   assert.equal(logic.request('Which **one**?'), null);
 });
 
@@ -362,6 +364,15 @@ test('buttons of a task', () => {
   assert.deepEqual(names(of({ state: 'lost' }, { state: 'ended', session: false })), ['restart']);
   assert.equal(of({ state: 'done' }, { turn: 'idle' }).ask, '');
   assert.match(of({ state: 'done' }).ask, /at work again/);
+});
+
+test('keys and place of a menu', () => {
+  assert.deepEqual(['ArrowDown', 'ArrowUp', 'Home', 'End', 'a'].map((key) => logic.menuMove(key, 1, 3)), [2, 0, 0, 2, -1]);
+  assert.deepEqual([logic.menuMove('ArrowDown', 2, 3), logic.menuMove('ArrowUp', 0, 3)], [0, 2]);
+  assert.deepEqual([logic.menuMove('ArrowDown', -1, 3), logic.menuMove('ArrowUp', -1, 3)], [0, 2]);
+  assert.equal(logic.menuStart(50, 100, 400), 50);
+  assert.equal(logic.menuStart(350, 100, 400), 300);
+  assert.equal(logic.menuStart(50, 100, 80), 0);
 });
 
 test('links of a result', () => {
@@ -606,8 +617,31 @@ test('notes on a document', () => {
   assert.equal(changed.length, 4);
   assert.equal(logic.noteAt(notes, { from: 12, to: 15 }).text, 'b'); // what is on its way to the hub does not change
   assert.equal(logic.noteAt(logic.setNote(notes, note(3, 3, ' \n')), { from: 3, to: 3 }), null);
-  assert.equal(logic.noteCount({ notes: 2 }, null), 2);
-  assert.equal(logic.noteCount({ notes: 2 }, { text: { notes: [] } }), 0);
+  assert.equal(logic.noteLine({ notes: 2, asked: 0, replied: 0 }, null), '2 notes');
+  assert.equal(logic.noteLine({ notes: 2, asked: 0, replied: 0 }, { text: { notes: [] } }), '');
+});
+
+test('answers to questions in a document', () => {
+  const asked = { question: 2, from: 3, to: 4, options: ['Yes (Recommended)', 'No'], recommended: 0 };
+  let notes = [{ from: 3, to: 4, text: 'a note' }];
+  assert.deepEqual(logic.answerAt(notes, asked), { picked: -1, words: '' });
+  notes = logic.setNote(notes, { ...asked, text: 'Yes' });
+  assert.deepEqual(notes, [{ from: 3, to: 4, text: 'a note' }, { from: 3, to: 4, text: 'Yes', question: 2 }]); // as the hub sends it
+  assert.deepEqual(logic.answerAt(notes, asked), { picked: 0, words: '' });
+  assert.equal(logic.noteAt(notes, { from: 3, to: 4 }).text, 'a note');
+  assert.equal(logic.noteLine({ notes: 0, asked: 3, replied: 0 }, { text: { notes } }), '1 of 3 questions answered · 1 note');
+  assert.equal(logic.noteLine({ notes: 0, asked: 1, replied: 0 }, null), '0 of 1 question answered');
+  assert.match(logic.notesText({ name: 'a', notes }), /## lines 3-4, answer to question 2\nYes$/);
+  notes = logic.setNote(notes, { ...asked, text: 'Later' });
+  assert.deepEqual(logic.answerAt(notes, asked), { picked: -1, words: 'Later' });
+  assert.equal(logic.setNote(notes, { ...asked, text: '' }).length, 1);
+});
+
+test('the block that a question stands below', () => {
+  const blocks = [[0, 0], [1, 1], [3, 5], [4, 4], [8, 8]].map(([from, to]) => ({ from, to }));
+  const of = (to) => logic.blockOf(blocks, { from: to, to });
+  assert.deepEqual([1, 2, 3, 4, 7, 8, 20].map(of), [1, 1, 2, 3, 3, 4, 4]);
+  assert.equal(logic.blockOf([{ from: 0, to: 0 }, { from: 3, to: 3 }], { from: 1, to: 1 }), 0); // empty lines at the start
 });
 
 test('notes that no answer has sent', () => {
@@ -616,6 +650,7 @@ test('notes that no answer has sent', () => {
   assert.equal(of(1), '1 note was not sent with an answer');
   assert.equal(of(2), '2 notes were not sent with an answer');
   assert.equal(of(0, true), '');
+  assert.equal(logic.unsentNotes({ unsent_notes: 2, asked: 1, answered: false }, null), '2 answers and notes were not sent with an answer');
   // with notes that the hub did not save
   const draft = { text: { notes: [{ from: 1, to: 1, text: 'no' }] } };
   assert.equal(of(0, false, draft), '1 note was not sent with an answer');
@@ -789,4 +824,79 @@ test('name, order and search of pull requests', () => {
   for (const [search, found] of [['', true], ['faster SHOP', true], ['shop#12', true], ['#4', true], ['#12', false], ['fix', true], ['draft', false]]) {
     assert.equal(logic.matchesPull(pull(), search), found, search);
   }
+});
+
+const time = (hour, min = 0, day = 14) => new Date(2030, 0, day, hour, min).getTime();
+const span = (id, stage, from, to, project = 'web/shop') => ({ task: id, title: `Task ${id}`, project, stage, from, to });
+const dayOf = (spans, change = {}) => logic.lastDay({ from: time(0), ended_at: time(17), done: 3, failed: 0, spans, code: [], ...change }, now);
+
+test('the last day is shown only when nothing is open', () => {
+  assert.equal(logic.isQuiet(state([])), true);
+  assert.equal(logic.isQuiet(state([task({ state: 'done' }), task({ state: 'moved' })])), true);
+  assert.equal(logic.isQuiet(state([task({ state: 'done' }), task()])), false);
+  assert.equal(logic.isQuiet(state([task({ state: 'done', needs_you: true })])), false);
+  assert.equal(logic.isQuiet(state([task({ state: 'lost' })])), false);
+});
+
+test('numbers of the last day', () => {
+  const { line, day, numbers } = dayOf([
+    span(1, 'planning', time(9), time(10)), span(1, 'implementing', time(10), time(11)), span(1, 'implementing', time(12), time(12, 30)),
+    span(2, 'analyzing', time(10, 30), time(12)), span(3, 'analyzing', time(12), time(13)), // 2 ends when 3 begins
+  ], { failed: 1 });
+  assert.equal(line, 'the last task ended 19h 0m ago');
+  assert.equal(day, 'Yesterday');
+  assert.deepEqual(numbers, [['3', 'done yesterday, 1 failed'], ['5h 0m', 'of work'], ['2h 30m', 'the longest task'], ['2', 'at once at most']]);
+  assert.equal(dayOf([], { from: time(0, 0, 15) }).day, 'Today');
+  assert.equal(dayOf([], { from: time(0, 0, 11) }).numbers[0][1], 'done on Friday, January 11');
+});
+
+test('lanes and hours of the last day', () => {
+  const { hours, projects } = dayOf([
+    span(1, 'planning', time(9, 30), time(10)), span(1, 'implementing', time(10), time(10, 30)), span(1, 'implementing', time(11), time(12)),
+    span(2, '', time(10, 30), time(10, 45)), span(3, '', time(12), time(13)), span(4, '', time(9), time(10), 'api'),
+  ]);
+  assert.deepEqual(hours.map(({ label, place }) => [label, place]), [['09:00', 0], ['10:00', 25], ['11:00', 50], ['12:00', 75], ['13:00', 100]]);
+  assert.deepEqual(projects.map(({ project, lanes }) => [project, lanes.map((lane) => lane.map(({ id, place, size }) => [id, place, size]))]), [
+    ['api', [[[4, 0, 25]]]],
+    ['web/shop', [[[1, 12.5, 25], [1, 50, 25], [3, 75, 25]], [[2, 37.5, 6.25]]]], // 2 runs while 1 waits
+  ]);
+  assert.equal(projects[1].lanes[0][0].label, '#1 Task 1, 09:30–10:30, 2h 0m of work');
+  const whole = dayOf([span(1, '', time(1), time(24))]).hours.map(({ label }) => label);
+  assert.deepEqual(whole, ['00:00', '04:00', '08:00', '12:00', '16:00', '20:00', '24:00']);
+  assert.deepEqual(dayOf([]).hours, []);
+});
+
+test('stages and code of the last day', () => {
+  const { stages, code } = dayOf([span(1, '', time(9), time(9, 1)), span(1, 'reviewing', time(9, 1), time(10)), span(2, 'planning', time(9), time(10))],
+    { code: [{ project: 'a', commits: 1, added: 10, removed: 0 }, { project: 'b', commits: 0, added: 0, removed: 0, failed: true }, { project: 'c', commits: 12, added: 1500, removed: 500 }] });
+  assert.deepEqual(stages.map(({ key, label, percent }) => [key, label, percent]), [['starting', 'Starting', '<1 %'], ['planning', 'Planning', '50 %'], ['reviewing', 'In review', '49 %']]);
+  assert.deepEqual(code.map(({ project, commits, lines, added, removed }) => [project, commits, lines, added, removed]),
+    [['c', '12 commits', '+1,500 −500', 75, 25], ['a', '1 commit', '+10 −0', 0.5, 0], ['b', '0 commits', '+0 −0', 0, 0]]);
+  assert.equal(code[2].failed, true);
+});
+
+test('skills that match what is typed', () => {
+  for (const [text, want] of [['/', ''], ['/Co', 'co'], ['/review:pr', 'review:pr'], ['', null], ['/commit ', null], ['/commit now', null], ['/tmp/x', null], ['see /co', null], ['/co\n', null]]) {
+    assert.equal(logic.skillSearch(text), want, text);
+  }
+  const skills = ['worktree-pr', 'review:pr', 'print', 'pr', 'docs'].map((name) => ({ name }));
+  const names = (search) => logic.findSkills(skills, search).map(({ name }) => name);
+  assert.deepEqual(names('pr'), ['pr', 'print', 'review:pr', 'worktree-pr']);
+  assert.deepEqual(names(''), ['worktree-pr', 'review:pr', 'print', 'pr', 'docs']);
+  assert.deepEqual(names('x'), []);
+});
+
+test('keys in the list of skills', () => {
+  const found = [{ name: 'pr' }, { name: 'print' }];
+  const press = (key, change = {}, event = {}) => logic.skillKey({ key, ...event }, { at: 0, found, text: '/p', ...change });
+  assert.deepEqual(press('ArrowDown'), { at: 1 });
+  assert.deepEqual(press('ArrowDown', { at: 1 }), { at: 0 });
+  assert.deepEqual(press('ArrowUp'), { at: 1 });
+  assert.deepEqual(press('Enter', { at: 1 }), { take: 'print' });
+  assert.deepEqual(press('Tab', { text: '/pr' }), { take: 'pr' });
+  assert.deepEqual(press('Escape'), { close: true });
+  assert.equal(press('Enter', { text: '/pr' }), null, 'a whole name is sent');
+  assert.equal(press('Enter', {}, { shiftKey: true }), null);
+  assert.equal(press('Enter', { found: [] }), null);
+  assert.equal(press('a'), null);
 });

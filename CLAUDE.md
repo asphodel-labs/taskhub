@@ -16,17 +16,20 @@ See `README.md` for its use, `docs/plans/` for the design, `docs/checks.md` for 
 
 - `cmd/taskhub/`: parse `--hub`, choose the subcommand. `up.go` has `up`, `down` and `status`, `serve.go` the server and the demo. The tests of `up` start real servers: the test program runs `serve` with a fake agterm, whose state is one file.
 - `internal/config`: load and check `config.toml`, find the projects of a hub.
-- `internal/store`: the SQLite database of one hub: schema, revision, tasks, runs, messages, deliveries, documents to review. `schema.sql` is version 1; a later version adds a table in a file of its own (`pulls.sql`, `documents.sql`), an entry in `laterTables` and a higher `schemaVersion`, and `upgrade` adds what an older database lacks. A change that must be all-or-nothing is one exported method with one write transaction.
+- `internal/store`: the SQLite database of one hub: schema, revision, tasks, runs, messages, deliveries, documents to review. `schema.sql` is version 1; a later version adds a table in a file of its own (`pulls.sql`, `documents.sql`, `dialogs.sql`, `document_questions.sql`, `web_pages.sql`), an entry in `laterTables` and a higher `schemaVersion`, and `upgrade` adds what an older database lacks. A change that must be all-or-nothing is one exported method with one write transaction.
 - `internal/claudelog`: read the log that Claude Code writes for a conversation.
 - `internal/engine`: the pass every 1.5 s: open sessions, read logs, paste the user's texts, end runs. Only the process that holds `engine.Lock` may use it. `binding.go` keeps which window and root each hub uses, so that no other hub takes them.
 - `internal/demo`: the sample data of `serve --demo`. It goes through the store like real work, and is then moved into the past.
-- `internal/server`: the HTTP API and the page of one hub, on 127.0.0.1. Agent text becomes HTML here; `document.go` does it for a document to review, with the line numbers for the notes.
+- `internal/server`: the HTTP API and the page of one hub, on 127.0.0.1. Agent text becomes HTML here; `document.go` does it for a document to review, with the line numbers for the notes. `quiet.go` gives the last working day, which the page shows when nothing is open.
+- `internal/git`: count the commits and changed lines on the main branch of a project.
 - `internal/github`: read pull requests with `gh`, and get the token of the hub's account.
+- `internal/skills`: ask Claude Code which skills an agent has in a project.
+- `internal/webrev`: read the document from the page of webrev, a skill that an agent can open in its session, and write notes as that page does. `engine/reviews.go` finds the pages.
 - `internal/images`: save the images of a hub.
 - `internal/e2e`: tests that run two hubs with the real `taskhub` program, a fake agterm and a fake Claude.
-- `web`: the page, plain HTML, CSS and JavaScript without a build step. `logic.js` has no DOM access and is tested with node; `dom.js` makes and changes elements, `view.js` builds the parts of the page, `review.js` shows an open document and its notes, `app.js` holds the state and sends. A new file goes into `embed.go`.
+- `web`: the page, plain HTML, CSS and JavaScript without a build step. `logic.js` has no DOM access and is tested with node; `dom.js` makes and changes elements, `view.js` builds the parts of the page, `review.js` shows an open document, the questions in it and its notes, `app.js` holds the state and sends. A new file goes into `embed.go`.
 - `internal/execx`: the `Runner` interface for external commands.
-- `internal/agterm`: one agterm window through `agtermctl`: tree, sessions, paste, screen, the rules for an empty input line.
+- `internal/agterm`: one agterm window through `agtermctl`: tree, sessions, paste, screen, the rules for an empty input line. `dialog.go` reads the dialog of a second agent.
 - `internal/launch`: replace the process in a pane with Claude: flags, settings file, environment, first prompt. Tests replace `Launcher.Exec`.
 - `internal/report`: the commands of a task's agent.
 - `internal/route`: the commands of the router. `eval` checks its decisions with the real model.

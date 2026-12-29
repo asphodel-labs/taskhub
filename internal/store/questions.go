@@ -88,9 +88,13 @@ type Question struct {
 	Images []Attachment
 	// Document is what the user reviews. Only OpenQuestion uses it, without its notes; Store.Document reads it.
 	Document *Document
-	// DocumentName and Notes, the number of saved notes, are set when a question with a document is read.
-	DocumentName string
-	Notes        int
+	// These are set when a question with a document is read: its name, the number of saved notes, the number of
+	// questions in it, and how many of these have a saved answer.
+	DocumentName   string
+	Notes          int
+	Asked, Replied int
+	// Pane is where the second agent asks this on its screen, empty for every other question. SetDialog saves it.
+	Pane string
 }
 
 // Permission is the part of a question that only a permission request has.
@@ -240,7 +244,7 @@ func answer(ctx context.Context, tx *sql.Tx, questionID int64, by Author, text s
 		if isOption {
 			text = strings.TrimSuffix(text, RecommendedMark)
 		}
-		if text, err = withNotes(ctx, tx, q.ID, text); err != nil {
+		if text, err = withNotes(ctx, tx, q.ID, by, text); err != nil {
 			return err
 		}
 		waits, err := pageWaits(ctx, tx, q)
@@ -378,10 +382,10 @@ func (s *Store) EndSubagent(ctx context.Context, c Caller, agentID string) error
 }
 
 // closePermissions closes the permission requests of one agent of a run. agentID is empty for the
-// main agent.
+// main agent. Those of a second agent stay.
 func closePermissions(ctx context.Context, tx *sql.Tx, runID, agentID string) error {
 	_, err := change(ctx, tx, "close permission questions", `UPDATE questions SET state = 'closed', resolved_at = ?
-		WHERE run_id = ? AND source = 'permission' AND agent_id = ? AND state = 'open'`, nowMS(), runID, agentID)
+		WHERE run_id = ? AND source = 'permission' AND agent_id = ? AND state = 'open'`+notDialog, nowMS(), runID, agentID)
 	return err
 }
 
@@ -466,7 +470,7 @@ func (s *Store) SendOffer(ctx context.Context, offerID int64) error {
 		if err != nil {
 			return fmt.Errorf("send offer: %w", err)
 		}
-		if m.Body, err = withNotes(ctx, tx, question, m.Body); err != nil {
+		if m.Body, err = withNotes(ctx, tx, question, AuthorUser, m.Body); err != nil {
 			return err
 		}
 		if err := saveAnswer(ctx, tx, question, AuthorUser, m.Body); err != nil {
@@ -554,11 +558,13 @@ func getQuestion(ctx context.Context, q querier, id int64) (Question, error) {
 	var options string
 	err := q.QueryRowContext(ctx, `SELECT id, task_id, run_id, source, text, options, recommended, state, answer, answered_by,
 		held, coalesce(auto_at, 0), opened_at, coalesce(resolved_at, 0), coalesce(hook_pid, 0), coalesce(hook_started, 0), agent_id, prompt_id, tool, input,
-		coalesce(name, ''), coalesce(json_array_length(notes), 0)
-		FROM questions LEFT JOIN documents ON question_id = id WHERE id = ?`, id).
+		coalesce(name, ''), (SELECT count(*) FROM json_each(notes) WHERE value ->> 'question' IS NULL),
+		(SELECT count(*) FROM document_questions WHERE document_questions.question_id = questions.id),
+		(SELECT count(*) FROM json_each(notes) WHERE value ->> 'question' IS NOT NULL), coalesce(pane_id, '')
+		FROM questions LEFT JOIN documents ON documents.question_id = id LEFT JOIN dialogs ON dialogs.question_id = id WHERE id = ?`, id).
 		Scan(&a.ID, &a.TaskID, &a.RunID, &a.Source, &a.Text, &options, &a.Recommended, &a.State, &a.Answer, &a.AnsweredBy,
 			&a.Held, &a.AutoAt, &a.OpenedAt, &a.ResolvedAt, &a.Hook.PID, &a.Hook.StartedAt, &a.AgentID, &a.PromptID, &a.Tool, &a.Input,
-			&a.DocumentName, &a.Notes)
+			&a.DocumentName, &a.Notes, &a.Asked, &a.Replied, &a.Pane)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Question{}, fmt.Errorf("question %d: %w", id, ErrNotFound)
 	}

@@ -48,32 +48,33 @@ Read in the source of webrev, not run: closing the page gives `dismissed`, and w
 ## Tasks
 
 ### Task 1: agterm
-- [ ] `Page` gets `id`, `file` and `state`; new calls: read a page, submit a value, close a page, each with an optional pane
-- [ ] tests with the fake runner, also for a refused call
+- [x] `Page` gets `id`, `file` and `state`; new calls: read a page, submit a value, close a page, each with an optional pane
+- [x] tests with the fake runner, also for a refused call
 
 ### Task 2: read webrev
-- [ ] new package `internal/webrev`: get the document from the HTML, write notes in webrev's format
-- [ ] tests: markdown, text, `</script>` in the document, another page, broken JSON, order of the notes, `## ` in a note
+- [x] new package `internal/webrev`: get the document from the HTML, write notes in webrev's format
+- [x] tests: markdown, text, `</script>` in the document, another page, broken JSON, order of the notes, `## ` in a note
 
 ### Task 3: database
-- [ ] `web_pages.sql` with the next free version, an entry in `laterTables`
-- [ ] open the question for a page unless a need or silence is open; answer it without a message, or with one if the agent no longer waits; keep it out of `newestQuestion`
-- [ ] tests: second page, same page twice, open question stays, offer from Chat, upgrade
+- [x] `web_pages.sql` with the next free version, an entry in `laterTables`
+- [x] open the question for a page unless a need or silence is open; answer it without a message, or with one if the agent no longer waits; keep it out of `newestQuestion`
+- [x] tests: second page, same page twice, open question stays, offer from Chat, upgrade
 
 ### Task 4: engine
-- [ ] find loaded pages in the sessions of active tasks, read new ones, open the question
-- [ ] close the question when its page is gone
-- [ ] tests: page appears and goes, no webrev, failed read, page after an answered question
+- [x] find loaded pages in the sessions of active tasks, read new ones, open the question
+- [x] close the question when its page is gone
+- [x] tests: page appears and goes, no webrev, failed read, page after an answered question
 
 ### Task 5: answer from the page
-- [ ] the server submits or closes the page, then saves the answer; error if the page is gone or agterm refuses
-- [ ] page: check that Send notes, both answers and the text box work, change only what does not
-- [ ] tests for server and `logic.js`, and one whole path in `internal/e2e` with the fake agterm
+- [x] the server submits or closes the page, then saves the answer; error if the page is gone or agterm refuses
+- [x] page: check that Send notes, both answers and the text box work, change only what does not
+- [x] tests for server and `logic.js`, and one whole path in `internal/e2e` with the fake agterm
 
 ### Task 6: check and document
-- [ ] `make test`, `make lint`, `go test -race ./...`
-- [ ] live check in a test hub with a minimized window: notes, no notes, cancel, answer in the session, webrev after its time limit; record in `docs/checks.md`
-- [ ] `README.md`, `CLAUDE.md`, the sentence in `agent.md` that says the user does not see webrev; delete the backlog item; move this plan to `completed/`
+- [x] `make test`, `make lint`, `go test -race ./...`
+- [x] live check in a test hub with a minimized window: notes, no notes, cancel, answer in the session, answer after Stop; record in `docs/checks.md`
+- [x] ➕ pass an empty answer as an argument of its own: `agtermctl` refuses `--value=`
+- [x] `README.md`, `CLAUDE.md`, the sentence in `agent.md` that says the user does not see webrev; delete the backlog item; move this plan to `completed/`
 
 ## Risk
 

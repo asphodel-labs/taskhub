@@ -1,0 +1,25 @@
+ ▐▛███▛█   Claude Code v2.1.358
+▝▜██████▀  Haiku 5.5 · Claude Team
+ ▝▝   ▝▝   ~/…/private/examples
+
+
+❯ Use the AskUserQuestion tool once     
+  with two questions: which colors I    
+  like (multiSelect true: red, green,   
+  blue) and which size I like (small,   
+  large).                               
+
+────────────────────────────────────────
+  Ask  Colors   Size   Submit
+
+  Which colors do you like?
+  ❯ 1. [ ] Red
+           Red as a color you like
+    2. [ ] Green
+           Green as a color you like
+    3. [ ] Blue
+           Blue as a color you like
+    4. [ ] Type something else
+       Next
+
+  space to toggle · esc to cancel

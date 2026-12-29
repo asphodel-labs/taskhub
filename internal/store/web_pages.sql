@@ -1,4 +1,4 @@
--- Added in version 5. The need questions that the hub opened for a webrev page in an agent's session.
+-- Added in version 7. The need questions that the hub opened for a webrev page in an agent's session.
 CREATE TABLE web_pages (
     question_id INTEGER PRIMARY KEY REFERENCES documents (question_id),
     page_id     TEXT NOT NULL UNIQUE, -- of agterm: each page is shown once

@@ -1,0 +1,32 @@
+                                        
+  Would you like to run the following   
+  command?                              
+                                        
+  Environment: local                    
+                                        
+  Reason: Create many files?            
+                                        
+  $ touch                               
+  /private/tmp/claude-501/s/4064332717  
+  70/scratchpad/probe/f0.txt            
+  touch                                 
+  /private/tmp/claude-501/s/4064332717  
+  70/scratchpad/probe/f1.txt            
+  touch                                 
+  /private/tmp/claude-501/s/4064332717  
+  70/scratchpad/probe/f2.txt            
+  touch                                 
+  /private/tmp/claude-501/s/4064332717  
+  70/scratchpad/probe/f3.txt            
+  touch                                 
+  /private/tmp/claude-501/s/4064332717  
+  70/scratchpad/probe/f4.txt            
+  touch                                 
+  /private/tmp/claude-501/s/4064332717  
+  70/scratchpad/probe/f5.txt            
+  [… 127 lines] ⌃a view all             
+› 1. Yes, proceed (y)                   
+  2. Yes, and don't ask again for       
+     commands that start with `touch /  
+  Press enter to confirm or esc to      
+  cancel                                

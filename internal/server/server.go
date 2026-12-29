@@ -21,8 +21,10 @@ import (
 
 	"github.com/asphodel-labs/taskhub/internal/agterm"
 	"github.com/asphodel-labs/taskhub/internal/config"
+	"github.com/asphodel-labs/taskhub/internal/execx"
 	"github.com/asphodel-labs/taskhub/internal/github"
 	"github.com/asphodel-labs/taskhub/internal/images"
+	"github.com/asphodel-labs/taskhub/internal/skills"
 	"github.com/asphodel-labs/taskhub/internal/store"
 	"github.com/asphodel-labs/taskhub/web"
 )
@@ -52,6 +54,9 @@ type Options struct {
 	Wake    func()        // starts a pass of the engine
 	Report  func(error)   // gets the failures that the user only sees as "failed"
 	GitHub  github.Client // without a Runner no pull request is checked
+	Git     execx.Runner  // nil: the page shows no changes in the code
+	// Skills returns the skills that an agent has in the folder of a project.
+	Skills func(ctx context.Context, dir string) ([]skills.Skill, error)
 }
 
 // Server is the HTTP server of one hub.
@@ -64,8 +69,11 @@ type Server struct {
 	refresh   chan struct{} // asks for a check of the pull requests now
 	lastRead  atomic.Int64  // when a page asked last, in Unix milliseconds
 
-	mu    sync.Mutex
+	mu    sync.Mutex         // also while a key is pressed
 	stops map[turn]time.Time // when Esc was pressed, or may have been
+
+	codeMu   sync.Mutex // held while git works
+	lastCode codeCache
 }
 
 // Listen takes a port of this computer that other computers cannot reach.
@@ -148,6 +156,8 @@ func (s *Server) handler() http.Handler {
 
 	mux.HandleFunc("GET /api/state", s.read(s.state))
 	mux.HandleFunc("GET /api/tasks/{id}", s.read(s.task))
+	mux.HandleFunc("GET /api/quiet", s.read(s.quiet))
+	mux.HandleFunc("GET /api/tasks/{id}/skills", s.api(s.skills))
 	mux.HandleFunc("GET /api/documents/{id}", s.api(s.document))
 	mux.HandleFunc("POST /api/attachments", s.api(s.upload))
 	for path, do := range map[string]action{
@@ -164,6 +174,7 @@ func (s *Server) handler() http.Handler {
 		"/api/messages/{id}/arrived": s.arrived,
 		"/api/messages/{id}/discard": s.discard,
 		"/api/messages/{id}/dismiss": s.dismiss,
+		"/api/files/open":            s.openFile,
 		"/api/pulls/refresh":         s.refreshPulls,
 		"/api/pulls/{id}/fix":        s.fixPull,
 		"/api/tasks/{id}/stop":       s.stop,

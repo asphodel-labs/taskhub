@@ -74,11 +74,15 @@ func (s *Server) answer(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if page, pageErr := s.Store.WebPage(r.Context(), id); pageErr == nil {
+	page, pageErr := s.Store.WebPage(r.Context(), id)
+	switch {
+	case q.Pane != "":
+		err = s.answerDialog(r, q, in.Text)
+	case pageErr == nil:
 		err = s.answerPage(r, q, page, in.Text)
-	} else if errors.Is(pageErr, store.ErrNotFound) {
+	case errors.Is(pageErr, store.ErrNotFound):
 		err = s.Store.Answer(r.Context(), id, store.AuthorUser, in.Text)
-	} else {
+	default:
 		return nil, pageErr
 	}
 	if errors.Is(err, store.ErrQuestionClosed) {
@@ -130,6 +134,33 @@ func (s *Server) answerPage(r *http.Request, q store.Question, page store.WebPag
 	return s.Store.Answer(ctx, q.ID, store.AuthorUser, text)
 }
 
+// answerDialog presses the digit of an answer in the pane of the second agent, if its screen still shows the question.
+// The answer is saved first, so that two clicks press one key. If the key does not work, the engine finds the dialog
+// again and asks again.
+func (s *Server) answerDialog(r *http.Request, q store.Question, text string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	run, err := s.Store.Run(r.Context(), q.RunID)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := agtermContext(r)
+	defer cancel()
+	screen, err := s.Window.ReadText(ctx, run.SessionID, q.Pane)
+	if err != nil {
+		return s.agtermFailed(err)
+	}
+	dialog, _ := agterm.ReadDialog(screen)
+	if !dialog.Equal(agterm.Dialog{Text: strings.TrimPrefix(q.Text, store.SecondAsks), Options: q.Options}) {
+		s.Wake()
+		return fmt.Errorf("question %d: %w", q.ID, store.ErrQuestionClosed)
+	}
+	if err := s.Store.Answer(r.Context(), q.ID, store.AuthorUser, text); err != nil {
+		return err
+	}
+	return s.agtermFailed(s.Window.PressDigit(ctx, run.SessionID, q.Pane, slices.Index(q.Options, text)+1))
+}
+
 // outdated tells the page which question the task asks now, so that the user's words can wait there.
 func (s *Server) outdated(r *http.Request, taskID int64, refused error) error {
 	current, err := s.Store.CurrentQuestion(r.Context(), taskID)
@@ -138,7 +169,11 @@ func (s *Server) outdated(r *http.Request, taskID int64, refused error) error {
 	}
 	p := problem{code: http.StatusConflict, text: refused.Error()}
 	if current != nil {
-		question, err := newQuestionJSON(*current)
+		task, err := s.Store.Task(r.Context(), taskID)
+		if err != nil {
+			return err
+		}
+		question, err := s.questionJSON(*current, task.ProjectPath)
 		if err != nil {
 			return err
 		}
@@ -161,7 +196,17 @@ func (s *Server) document(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := documentJSON{Name: d.Name, Kind: d.Kind, Notes: d.Notes, Open: q.State == store.QuestionOpen}
+	if q.AnsweredBy == store.AuthorAutopilot { // it gave the recommended answers, and had no notes
+		d.Notes = d.Recommended()
+	}
+	out := documentJSON{Name: d.Name, Kind: d.Kind, Notes: d.Notes, Open: q.State == store.QuestionOpen, Questions: []placeJSON{}}
+	for _, one := range d.Questions {
+		text, err := toHTML(one.Text, folder{}) // without links to files, as in the document
+		if err != nil {
+			return nil, err
+		}
+		out.Questions = append(out.Questions, placeJSON{one.From, one.To, one.Text, text, one.Options, one.Recommended})
+	}
 	if out.HTML, err = documentHTML(d); err != nil {
 		return nil, err
 	}

@@ -271,6 +271,34 @@ func TestPageOfSession(t *testing.T) {
 		call{"", []string{"session", "overlay", "close", "--target", "S", "--window", "W", "--json"}}, call{"", page})
 }
 
+func TestOpenFile(t *testing.T) {
+	for _, tt := range []struct {
+		path string
+		line int
+		want []string
+	}{
+		{"/p/a.go", 0, []string{"--text", "/p/a.go"}},
+		{"/p/a.go", 42, []string{"--text", "/p/a.go", "--line", "42"}},
+		{"/p/a.MD", 0, []string{"--markdown", "/p/a.MD", "--navigation"}},
+		{"/p/a.md", 42, []string{"--markdown", "/p/a.md", "--navigation"}},
+		{"/p/a.png", 1, []string{"--image", "/p/a.png"}},
+		{"/p/a.pdf", 0, []string{"--pdf", "/p/a.pdf"}},
+	} {
+		r := fake(t, ok(`{}`))
+		if err := NewWindow(r, "W").OpenFile(t.Context(), "S", tt.path, tt.line); err != nil {
+			t.Errorf("%s: %v", tt.path, err)
+		}
+		args := append([]string{"session", "overlay", "open"}, tt.want...)
+		checkCalls(t, r.calls, call{"", append(args, "--size-percent", "95", "--target", "S", "--window", "W", "--json")})
+	}
+	for reply, open := range map[string]bool{"overlay already open": true, "unreadable text file: /p/overlay already open.go": false} {
+		err := NewWindow(fake(t, refused(reply)), "W").OpenFile(t.Context(), "S", "/p/a.go", 0)
+		if !errors.Is(err, ErrRefused) || errors.Is(err, ErrOverlayOpen) != open {
+			t.Errorf("%s: err = %v", reply, err)
+		}
+	}
+}
+
 func TestEnsurePage(t *testing.T) {
 	const url = "http://127.0.0.1:7801/"
 	covered := func(pane, by string) reply {

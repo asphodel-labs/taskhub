@@ -544,7 +544,7 @@ func TestDocumentOnPage(t *testing.T) {
 	c := activeRun(t, s, newTask(t, s))
 	need(t, s, c)
 	id := review(t, s, c)
-	saveNotes(t, s, id, Note{3, 4, "why?"}, Note{0, 0, "split it"})
+	saveNotes(t, s, id, Note{3, 4, "why?", 0}, Note{0, 0, "split it", 0})
 	if q := card(t, s, 1).Questions; len(q) != 1 || q[0].DocumentName != "docs/plan.md" || q[0].Notes != 2 {
 		t.Errorf("questions = %+v, want docs/plan.md with 2 notes", q)
 	}
@@ -557,7 +557,7 @@ func TestDocumentOnPage(t *testing.T) {
 // TestUnsentNotes: the entry of a question about a document tells how many saved notes it had if it closed without an
 // answer, and whether the user answered it.
 func TestUnsentNotes(t *testing.T) {
-	notes := []Note{{3, 4, "why?"}, {0, 0, "split it"}}
+	notes := []Note{{3, 4, "why?", 0}, {0, 0, "split it", 0}}
 	for _, tt := range []struct {
 		name  string
 		notes []Note
@@ -600,7 +600,7 @@ func TestSourceOfOfferWithNotes(t *testing.T) {
 	for message, want := range map[string]string{"push it": "", "push it and tell me": "push it and tell me"} {
 		s := newStore(t)
 		id := review(t, s, activeRun(t, s, newTask(t, s)))
-		saveNotes(t, s, id, Note{0, 0, "split it"})
+		saveNotes(t, s, id, Note{0, 0, "split it", 0})
 		offerSent(t, s)
 		mustExec(t, s, `UPDATE messages SET body = '`+message+`' WHERE recipient = 'router'`)
 		_, entries, _, _, err := s.Conversation(t.Context(), 1)

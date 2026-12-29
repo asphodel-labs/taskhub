@@ -57,7 +57,7 @@ func TestOpenPage(t *testing.T) {
 		t.Errorf("page = %+v, %v, want %+v", got, err, want)
 	}
 
-	saveNotes(t, s, id, Note{3, 3, "why?"})
+	saveNotes(t, s, id, Note{From: 3, To: 3, Text: "why?"})
 	if m := answerIt(t, s, id, AnswerSubmit); m.State != MessageShown || m.Body != AnswerSubmit+"\n\nNotes on plan:\n\n## line 3\n> first\nwhy?" {
 		t.Errorf("answer = %+v, want it only shown", m)
 	}

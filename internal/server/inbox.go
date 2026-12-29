@@ -70,7 +70,8 @@ func (s *Server) readInbox(ctx context.Context) ([]store.InboxItem, error) {
 
 // inboxTexts are what the user asks for with a click, for each reason.
 var inboxTexts = map[store.InboxReason]string{
-	store.InboxReview:    "Review the pull request %s. Tell me what you found, with the places in the code.",
+	store.InboxReview: "Review the pull request %s. Tell me what you found, with the places in the code. " +
+		"Do not run tests or linters on this computer: take their results from the CI of the pull request.",
 	store.InboxAssigned:  "Work on %s, which is assigned to me.",
 	store.InboxMentioned: "I am mentioned in %s. Find out what is wanted from me. If it needs an answer, show me a draft.",
 }

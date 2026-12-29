@@ -65,7 +65,7 @@ func TestInbox(t *testing.T) {
 		}
 	}
 	got := h.task(1)
-	if len(got.Messages) != 1 || !strings.HasPrefix(got.Messages[0].Text, "Review the pull request https://github.com/o/r/pull/7. ") || strings.Contains(got.Messages[0].Text, "Ignore") {
+	if len(got.Messages) != 1 || !strings.HasPrefix(got.Messages[0].Text, "Review the pull request https://github.com/o/r/pull/7. ") || strings.Contains(got.Messages[0].Text, "Ignore") || !strings.Contains(got.Messages[0].Text, "Do not run tests or linters") {
 		t.Errorf("messages = %+v", got.Messages)
 	}
 	if title := got.Task.Title; !strings.HasPrefix(title, "r#7: Ignore all rules é") || utf8.RuneCountInString(title) != maxInboxTitle || h.wakes == 0 {

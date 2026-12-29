@@ -189,7 +189,7 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 **Inbox.** The tab Inbox lists open pull requests, issues and discussions on github.com that wait for you: your review is requested, also through a team, the item is assigned to you, or somebody mentions you.
 
 - It lists only repositories that are a git remote of a project of this hub. For a fork, add the original repository as a second remote if you want its items too. After a repository was renamed on GitHub, correct the address of the remote.
-- **Start review** and **Start task** start a task in that project with a prepared text. The agent must ask before it pushes, merges or writes on GitHub.
+- **Start review** and **Start task** start a task in that project with a prepared text. The agent must ask before it pushes, merges or writes on GitHub. For a review it runs no tests on your Mac and reads the results of the CI.
 - **Hide** removes an item until something changes in it on GitHub. An item that no longer waits disappears by itself.
 - Pull requests that your tasks created are in the tab PRs instead.
 - The hub asks GitHub as for the pull requests, with the account of `github_user`, and reads the last 100 items for each reason.

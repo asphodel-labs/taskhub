@@ -2,7 +2,7 @@
 import { h } from '/dom.js';
 import * as view from '/view.js';
 
-const options = ['brainstorm', 'plan', 'peer_review'];
+const options = ['brainstorm', 'plan', 'peer_chat', 'peer_review'];
 
 /** Makes the form. on has what app.js does: change(id, fields) after a change, submit() and back(). */
 export function taskForm(on) {

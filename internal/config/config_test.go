@@ -434,6 +434,7 @@ func TestSkills(t *testing.T) {
 		"review_skill":      func(h Hub) string { return h.ReviewSkill },
 		"brainstorm_skill":  func(h Hub) string { return h.BrainstormSkill },
 		"plan_skill":        func(h Hub) string { return h.PlanSkill },
+		"peer_chat_skill":   func(h Hub) string { return h.PeerChatSkill },
 		"peer_review_skill": func(h Hub) string { return h.PeerReviewSkill },
 	} {
 		for _, skill := range []string{"", "pr", "review:pr"} {

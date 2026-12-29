@@ -65,9 +65,11 @@ type Hub struct {
 	GitHubUser string
 	// ReviewSkill is the skill that a review from the inbox starts with, without the slash; empty means none.
 	ReviewSkill string
-	// BrainstormSkill, PlanSkill and PeerReviewSkill belong to the options in the form of a new task; empty means none.
+	// BrainstormSkill, PlanSkill, PeerChatSkill and PeerReviewSkill, which is for the final review, belong to the options in the
+	// form of a new task; empty means none.
 	BrainstormSkill string
 	PlanSkill       string
+	PeerChatSkill   string
 	PeerReviewSkill string
 
 	// rootInfo identifies the directory that was at Root when the config was loaded.
@@ -98,6 +100,7 @@ type fileHub struct {
 	Review     string            `toml:"review_skill"`
 	Brainstorm string            `toml:"brainstorm_skill"`
 	Plan       string            `toml:"plan_skill"`
+	PeerChat   string            `toml:"peer_chat_skill"`
 	PeerReview string            `toml:"peer_review_skill"`
 	Projects   []fileProject     `toml:"projects"`
 }
@@ -289,7 +292,7 @@ func newHub(name string, fh fileHub, home string) (Hub, error) {
 	case !githubUser.MatchString(fh.GitHub):
 		return Hub{}, fmt.Errorf("github_user %q is not the name of a GitHub account", fh.GitHub)
 	}
-	for _, skill := range []struct{ key, name string }{{"review_skill", fh.Review}, {"brainstorm_skill", fh.Brainstorm}, {"plan_skill", fh.Plan}, {"peer_review_skill", fh.PeerReview}} {
+	for _, skill := range []struct{ key, name string }{{"review_skill", fh.Review}, {"brainstorm_skill", fh.Brainstorm}, {"plan_skill", fh.Plan}, {"peer_chat_skill", fh.PeerChat}, {"peer_review_skill", fh.PeerReview}} {
 		if skill.name != "" && !skillName.MatchString(skill.name) {
 			return Hub{}, fmt.Errorf("%s %q is not the name of a skill; write it without a slash, such as \"pr\" or \"review:pr\"", skill.key, skill.name)
 		}
@@ -301,6 +304,7 @@ func newHub(name string, fh fileHub, home string) (Hub, error) {
 		ReviewSkill:     fh.Review,
 		BrainstormSkill: fh.Brainstorm,
 		PlanSkill:       fh.Plan,
+		PeerChatSkill:   fh.PeerChat,
 		PeerReviewSkill: fh.PeerReview,
 		Title:           fh.Title,
 		Window:          fh.Window,

@@ -46,8 +46,8 @@ func TestForm(t *testing.T) {
 		t.Errorf("projects = %s", got)
 	}
 
-	h.post(http.StatusNoContent, "/api/forms/1", `{"project":"web","title":"Half","description":"","plan":true}`)
-	if got := h.state().Forms[0]; got.Project != "web" || got.Title != "Half" || got.Description != "" || !got.Plan || got.PeerReview {
+	h.post(http.StatusNoContent, "/api/forms/1", `{"project":"web","title":"Half","description":"","plan":true,"peer_chat":true}`)
+	if got := h.state().Forms[0]; got.Project != "web" || got.Title != "Half" || got.Description != "" || !got.Plan || !got.PeerChat || got.PeerReview {
 		t.Errorf("saved form = %+v", got)
 	}
 

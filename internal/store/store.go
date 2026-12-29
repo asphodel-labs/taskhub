@@ -16,7 +16,7 @@ import (
 )
 
 // schemaVersion is the version of schema.sql with all of laterTables.
-const schemaVersion = 14
+const schemaVersion = 15
 
 // Keys of the meta table. schema.sql adds "revision" and the hub-wide autopilot, "0" or "1".
 const (
@@ -79,11 +79,14 @@ var inboxStatusSchema string
 //go:embed worktrees.sql
 var worktreesSchema string
 
-// laterTables has the table that each version after the first adds or makes again, from version 2 on.
+//go:embed peer_chat.sql
+var peerChatSchema string
+
+// laterTables has the table that each version after the first adds, changes or makes again, from version 2 on.
 var laterTables = []struct{ name, schema string }{{"pulls", pullsSchema}, {"documents", documentsSchema}, {"note_saves", noteSavesSchema},
 	{"dialogs", dialogsSchema}, {"document_questions", documentQuestionsSchema}, {"web_pages", webPagesSchema}, {"inbox", inboxSchema},
 	{"branches", branchesSchema}, {"label_colors", labelColorsSchema}, {"inbox", openPullsSchema},
-	{"forms", formsSchema}, {"inbox", inboxStatusSchema}, {"worktrees", worktreesSchema}}
+	{"forms", formsSchema}, {"inbox", inboxStatusSchema}, {"worktrees", worktreesSchema}, {"forms", peerChatSchema}}
 
 var (
 	// ErrMismatch means that the database belongs to another hub, root or window than the config names.
@@ -372,7 +375,7 @@ func addRevisionTriggers(ctx context.Context, tx *sql.Tx, tables []string) error
 				when = "WHEN NEW.key <> 'revision'"
 			}
 			_, err := tx.ExecContext(ctx, fmt.Sprintf(
-				`CREATE TRIGGER revision_%[1]s_%[2]s AFTER %[2]s ON %[1]s %[3]s
+				`CREATE TRIGGER IF NOT EXISTS revision_%[1]s_%[2]s AFTER %[2]s ON %[1]s %[3]s
 				BEGIN UPDATE meta SET value = value + 1 WHERE key = 'revision'; END`, table, event, when))
 			if err != nil {
 				return fmt.Errorf("create %s trigger on %s: %w", event, table, err)

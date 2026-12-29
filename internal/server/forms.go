@@ -16,7 +16,8 @@ type formFields struct {
 	Description string `json:"description"`
 	Brainstorm  bool   `json:"brainstorm"`
 	Plan        bool   `json:"plan"`
-	PeerReview  bool   `json:"peer_review"`
+	PeerChat    bool   `json:"peer_chat"`
+	PeerReview  bool   `json:"peer_review"` // the final review
 }
 
 type formJSON struct {
@@ -30,7 +31,7 @@ func (s *Server) formsJSON(forms []store.Form) []formJSON {
 	out := []formJSON{}
 	for _, f := range forms {
 		form := formJSON{ID: f.ID, CreatedAt: f.CreatedAt, Images: []imageJSON{}, formFields: formFields{Project: s.project(f.ProjectPath), Title: f.Title,
-			Description: f.Description, Brainstorm: f.Brainstorm, Plan: f.Plan, PeerReview: f.PeerReview}}
+			Description: f.Description, Brainstorm: f.Brainstorm, Plan: f.Plan, PeerChat: f.PeerChat, PeerReview: f.PeerReview}}
 		for _, image := range f.Images {
 			form.Images = append(form.Images, s.imageJSON(image.ID, image.Name))
 		}
@@ -83,7 +84,7 @@ func (s *Server) formInput(r *http.Request) (id int64, in store.FormInput, err e
 		return 0, in, err
 	}
 	return id, store.FormInput{ProjectPath: path, Title: fields.Title, Description: fields.Description,
-		Brainstorm: fields.Brainstorm, Plan: fields.Plan, PeerReview: fields.PeerReview}, nil
+		Brainstorm: fields.Brainstorm, Plan: fields.Plan, PeerChat: fields.PeerChat, PeerReview: fields.PeerReview}, nil
 }
 
 func (s *Server) saveForm(r *http.Request) (any, error) {

@@ -626,7 +626,7 @@ func (d *desk) submit(hub string) int64 {
 	}
 	form := state.Forms[0]
 	fields := object{}
-	for _, name := range []string{"project", "title", "description", "brainstorm", "plan", "peer_review"} {
+	for _, name := range []string{"project", "title", "description", "brainstorm", "plan", "peer_chat", "peer_review"} {
 		fields[name] = form[name]
 	}
 	d.post(hub, fmt.Sprintf("/api/forms/%v/submit", form["id"]), fields)

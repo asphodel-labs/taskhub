@@ -87,7 +87,7 @@ github_user = "octocat"
 | `agent.second` | Command of a second agent in the right pane | none |
 | `github_user` | GitHub account for the hub, its agents and the second agent. `gh` must be logged in to it: `gh auth status` shows the accounts, `gh auth login` adds one. The hub never uses the active account of `gh` instead. Two hubs may name the same account | required |
 | `review_skill` | Skill for **Start review** in the Inbox, such as `pr` or `review:pr`, without a slash. The agents of the hub must have it. It decides how to review, also whether to run tests | none: a prepared text, which takes test results from the CI |
-| `brainstorm_skill`, `plan_skill`, `peer_review_skill` | Skills for the options in the form of a new task, written like `review_skill` | none: a plain instruction |
+| `brainstorm_skill`, `plan_skill`, `peer_chat_skill`, `peer_review_skill` | Skills for the options in the form of a new task, the last one for **Final review**, written like `review_skill` | none: a plain instruction |
 | `env` | Extra environment of the router and the agents. Not `HOME`, `TASKHUB_*` or `AGTERM_*` | none |
 | `projects` | `workspace` (in agterm, default `projects`) and `description` (for the router) of a project | none |
 
@@ -144,7 +144,9 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 **Check and submit it.** The form opens on the right side. No task and no session exist until you submit it.
 
 - You can change the project, the title and the description. The description starts with your words, unchanged. Below them the router says the same in more detail, with open points as questions.
-- **Brainstorm first**, **Write a plan first** and **Peer review** add these steps to the first text of the agent, in this order. They use the skills in `brainstorm_skill`, `plan_skill` and `peer_review_skill`. Without one, the agent gets a plain instruction.
+- **Brainstorm first**, **Write a plan first** and **Final review** add these steps to the first text of the agent, in this order. They use the skills in `brainstorm_skill`, `plan_skill` and `peer_review_skill`. Without one, the agent gets a plain instruction.
+- **Peer chat** tells the agent to talk with another agent while it analyzes, plans and implements, with the skill in `peer_chat_skill`. If no other agent is available, it goes on alone and says so in the result.
+- **Final review** repeats until no real problem is left. If its skill is not available, another agent reviews the changes, and the result says so. A task that changes no files gets no review.
 - The agent gets the title, your description and the steps, exactly as you submit them. Images of your message go along.
 - If you are typing, reading a document or answering a question when the form comes, it waits at the top of the list and counts under "Needs you". Esc closes an open form, and it stays there too.
 - Your changes are saved while you type. If two pages change the same form, the last change counts.

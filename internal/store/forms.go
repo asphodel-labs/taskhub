@@ -21,7 +21,8 @@ type FormInput struct {
 	Description string
 	Brainstorm  bool
 	Plan        bool
-	PeerReview  bool
+	PeerChat    bool
+	PeerReview  bool // the final review
 }
 
 // Form is new work that waits for the user to submit it.
@@ -129,8 +130,8 @@ func formState(ctx context.Context, tx *sql.Tx, id int64, open bool) (messageID,
 }
 
 func saveForm(ctx context.Context, tx *sql.Tx, id int64, in FormInput) error {
-	_, err := change(ctx, tx, "save form", `UPDATE forms SET project_path = ?, title = ?, description = ?, brainstorm = ?, plan = ?, peer_review = ? WHERE id = ?`,
-		in.ProjectPath, in.Title, in.Description, in.Brainstorm, in.Plan, in.PeerReview, id)
+	_, err := change(ctx, tx, "save form", `UPDATE forms SET project_path = ?, title = ?, description = ?, brainstorm = ?, plan = ?, peer_chat = ?, peer_review = ? WHERE id = ?`,
+		in.ProjectPath, in.Title, in.Description, in.Brainstorm, in.Plan, in.PeerChat, in.PeerReview, id)
 	return err
 }
 
@@ -141,8 +142,8 @@ func openForms(ctx context.Context, tx *sql.Tx) (forms []Form, err error) {
 	}
 	for _, id := range ids {
 		f := Form{ID: id}
-		err := tx.QueryRowContext(ctx, `SELECT message_id, project_path, title, description, brainstorm, plan, peer_review, created_at FROM forms WHERE id = ?`, id).
-			Scan(&f.MessageID, &f.ProjectPath, &f.Title, &f.Description, &f.Brainstorm, &f.Plan, &f.PeerReview, &f.CreatedAt)
+		err := tx.QueryRowContext(ctx, `SELECT message_id, project_path, title, description, brainstorm, plan, peer_chat, peer_review, created_at FROM forms WHERE id = ?`, id).
+			Scan(&f.MessageID, &f.ProjectPath, &f.Title, &f.Description, &f.Brainstorm, &f.Plan, &f.PeerChat, &f.PeerReview, &f.CreatedAt)
 		if err != nil {
 			return nil, fmt.Errorf("read form %d: %w", id, err)
 		}

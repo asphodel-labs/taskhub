@@ -100,11 +100,11 @@ func (s *Store) SetWaitReason(ctx context.Context, messageID int64, reason strin
 	})
 }
 
-// OpenPermissions returns the permission questions of a run that wait for an answer.
+// OpenPermissions returns the permission questions of a run that wait for an answer, without those of a second agent.
 func (s *Store) OpenPermissions(ctx context.Context, runID string) (questions []Question, err error) {
 	_, err = s.Read(ctx, func(tx *sql.Tx) error {
 		ids, err := queryInts(ctx, tx,
-			`SELECT id FROM questions WHERE run_id = ? AND source = 'permission' AND state = 'open' ORDER BY id`, runID)
+			`SELECT id FROM questions WHERE run_id = ? AND source = 'permission' AND state = 'open'`+notDialog+` ORDER BY id`, runID)
 		if err != nil {
 			return err
 		}

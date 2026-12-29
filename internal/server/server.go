@@ -67,7 +67,7 @@ type Server struct {
 	refresh   chan struct{} // asks for a check of the pull requests now
 	lastRead  atomic.Int64  // when a page asked last, in Unix milliseconds
 
-	mu    sync.Mutex
+	mu    sync.Mutex         // also while a key is pressed
 	stops map[turn]time.Time // when Esc was pressed, or may have been
 }
 

@@ -85,6 +85,7 @@ type questionJSON struct {
 	OpenedAt    int64        `json:"opened_at"`
 	Document    string       `json:"document"` // the name of the document to review, empty if there is none
 	Notes       int          `json:"notes"`    // the number of saved notes on it
+	Second      bool         `json:"second"`   // the second agent asks it on its screen
 }
 
 type documentJSON struct {
@@ -238,7 +239,7 @@ func (s *Server) taskJSON(c store.TaskCard) (taskJSON, error) {
 func (s *Server) questionJSON(q store.Question, project string) (questionJSON, error) {
 	text, err := toHTML(q.Text, s.folder(project))
 	out := questionJSON{ID: q.ID, Source: q.Source, Text: q.Text, HTML: text, Options: q.Options, Recommended: q.Recommended,
-		AutoAt: q.AutoAt, Held: q.Held, OpenedAt: q.OpenedAt, Document: q.DocumentName, Notes: q.Notes}
+		AutoAt: q.AutoAt, Held: q.Held, OpenedAt: q.OpenedAt, Document: q.DocumentName, Notes: q.Notes, Second: q.Pane != ""}
 	if q.Held {
 		out.AutoAt = 0 // the engine ends the countdown in its next pass
 	}

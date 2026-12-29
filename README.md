@@ -184,7 +184,10 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 
 A right-click on a task in the list shows the same buttons in a menu, without opening the task. A task without buttons, such as a finished one whose session is closed, has no such menu.
 
-**A second agent** does not report to the hub. Open the session to answer its questions.
+**A second agent** does not report to the hub, but the hub reads the questions on its screen, such as a permission for a command, and shows each one after a few seconds. Your click presses the key of that answer, if the question is still on the screen. Autopilot never answers these. Checked with Codex and Claude Code.
+
+- If a part of the question is not on the screen, or if it has no numbered answers or allows several, the hub only shows it. Open the session to answer.
+- A question for which you must type your own words is answered in the session too.
 
 **Good to know:**
 

@@ -58,6 +58,7 @@ type world struct {
 
 	sessions []*session
 	inputs   map[string]string // by pane
+	screens  map[string]string // by pane, instead of one with an input line
 	closed   []string          // sessions
 	returned []string          // what was in the input line at each Return
 	calls    []string          // the commands that change something except the status, a restart as "pane: line"
@@ -205,6 +206,9 @@ func (w *world) do(command string, value func(string) string, stdin string) any 
 			s.SplitShell = ""
 		}
 	case "session text":
+		if screen, ok := w.screens[id]; ok {
+			return map[string]string{"text": screen}
+		}
 		return map[string]string{"text": "────────\n❯\u00a0" + strings.ReplaceAll(w.inputs[id], "\n", "\n  ") +
 			"\n" + strings.Repeat("─", 80) + "\n  auto mode"}
 	case "surface cursor":

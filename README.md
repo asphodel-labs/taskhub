@@ -170,6 +170,8 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 
 **Buttons of a task.** Open session shows its terminal, Stop interrupts the agent, Close session ends it, and Start again continues a task whose session was closed: the new agent gets your waiting text or, if there is none, a note of the hub to read the conversation of the task and go on. A finished task closes its session by itself if you never opened it and it has no second agent.
 
+A right-click on a task in the list shows the same buttons in a menu, without opening the task. A task without buttons, such as a finished one whose session is closed, has no such menu.
+
 **A second agent** does not report to the hub. Open the session to answer its questions.
 
 **Good to know:**

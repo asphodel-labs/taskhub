@@ -88,7 +88,7 @@ func TestEnviron(t *testing.T) {
 
 func TestPull(t *testing.T) {
 	const address = "https://github.com/some-org/api/pull/12"
-	g := &gh{answer: `{"data":{"repository":{"pullRequest":{"title":"Fix it","state":"OPEN","isDraft":true,"mergeable":"CONFLICTING",
+	g := &gh{answer: `{"data":{"repository":{"pullRequest":{"title":"Fix it","state":"OPEN","headRefOid":"abc","isDraft":true,"mergeable":"CONFLICTING",
 		"reviewDecision":"CHANGES_REQUESTED","closedAt":null,"comments":{"totalCount":2},"reviewThreads":{"nodes":[{"isResolved":true},{"isResolved":false}]},
 		"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE"}}}]}}}}}`}
 	c := Client{Runner: g}
@@ -97,6 +97,9 @@ func TestPull(t *testing.T) {
 	want := store.PullStatus{Title: "Fix it", State: "OPEN", Draft: true, Mergeable: "CONFLICTING", Review: "CHANGES_REQUESTED", Checks: "FAILURE", Unresolved: 1, Comments: 2}
 	if err != nil || got != want {
 		t.Errorf("status = %+v, %v", got, err)
+	}
+	if again, commit, err := c.PullCommit(t.Context(), env, address); err != nil || again != want || commit != "abc" {
+		t.Errorf("status = %+v at %q, %v", again, commit, err)
 	}
 	if !strings.Contains(g.calls[0], "-f owner=some-org -f name=api -F number=12") || g.env[0][TokenEnv] != "secret" || strings.Contains(g.calls[0], "secret") {
 		t.Errorf("call = %q in %v", g.calls, g.env)

@@ -944,3 +944,10 @@ test('keys in the list of skills', () => {
   assert.equal(press('Enter', { found: [] }), null);
   assert.equal(press('a'), null);
 });
+
+test('question before an approval', () => {
+  const pull = { url: 'https://github.com/o/shop/pull/7', title: 'Faster', state: 'OPEN', checks: 'FAILURE', commit: 'abcdef1234', user: 'me', unresolved: 0, comments: 0 };
+  assert.deepEqual(logic.approval(pull), { question: 'Approve shop#7?', text: '“Faster” at the commit abcdef1, as me. Now: Checks failed.' });
+  assert.equal(logic.approval({ ...pull, checks: '' }).text, '“Faster” at the commit abcdef1, as me.');
+  assert.deepEqual(logic.approval({ ...pull, state: 'MERGED' }), { note: 'shop#7 is not open any more: Merged.' });
+});

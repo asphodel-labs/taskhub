@@ -136,16 +136,9 @@ func (s *Server) hideInbox(r *http.Request) (any, error) {
 
 // openRevdiff shows a pull request in revdiff over the page. taskhub itself runs there and sends the notes afterwards.
 func (s *Server) openRevdiff(r *http.Request) (any, error) {
-	id, err := pathID(r)
+	item, err := s.pullItem(r)
 	if err != nil {
 		return nil, err
-	}
-	item, err := s.Store.InboxItem(r.Context(), id)
-	if err != nil {
-		return nil, err
-	}
-	if item.Kind != store.InboxPull {
-		return nil, status(http.StatusBadRequest, "this is not a pull request")
 	}
 	session, err := s.hubSession(r.Context())
 	if err != nil {
@@ -155,9 +148,104 @@ func (s *Server) openRevdiff(r *http.Request) (any, error) {
 	defer cancel()
 	// a program in a panel gets the PATH of agterm, which can lack gh and revdiff
 	path := "PATH='" + strings.ReplaceAll(os.Getenv("PATH"), "'", `'\''`) + "'"
-	err = s.Window.OpenProgram(ctx, session, fmt.Sprintf("env %s %s revdiff %d", path, prompts.QuotedCommand(s.Binary, s.Hub.Name), id))
+	err = s.Window.OpenProgram(ctx, session, fmt.Sprintf("env %s %s revdiff %d", path, prompts.QuotedCommand(s.Binary, s.Hub.Name), item.ID))
 	if errors.Is(err, agterm.ErrOverlayOpen) {
 		return nil, status(http.StatusConflict, "another file or program is open over the hub's page in agterm; close it first")
 	}
 	return nil, s.agtermFailed(err)
+}
+
+// pullItem returns the pull request in the inbox that a request names.
+func (s *Server) pullItem(r *http.Request) (store.InboxItem, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return store.InboxItem{}, err
+	}
+	item, err := s.Store.InboxItem(r.Context(), id)
+	if err == nil && item.Kind != store.InboxPull {
+		err = status(http.StatusBadRequest, "this is not a pull request")
+	}
+	return item, err
+}
+
+// openBrowser opens a pull request in the browser of this Mac. For a link agterm would ask the user each time.
+func (s *Server) openBrowser(r *http.Request) (any, error) {
+	item, err := s.pullItem(r)
+	if err != nil {
+		return nil, err
+	}
+	address := github.PullURL(item.URL)
+	if address == "" || s.GitHub.Runner == nil {
+		return nil, status(http.StatusConflict, "this address cannot be opened")
+	}
+	ctx, cancel := agtermContext(r)
+	defer cancel()
+	_, stderr, code, err := s.GitHub.Runner.Run(ctx, "", "open", address)
+	if err == nil && code != 0 {
+		err = fmt.Errorf("open: %s", strings.TrimSpace(stderr))
+	}
+	if err != nil {
+		s.Report(err)
+		return nil, status(http.StatusBadGateway, "the browser could not be opened")
+	}
+	return nil, nil
+}
+
+// inboxPull reads how a pull request is now, for the question before the user approves it.
+func (s *Server) inboxPull(r *http.Request) (any, error) {
+	item, err := s.pullItem(r)
+	if err != nil {
+		return nil, err
+	}
+	env, err := s.gitHubEnv(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	p, commit, err := s.GitHub.PullCommit(r.Context(), env, item.URL)
+	if err != nil {
+		return nil, status(http.StatusBadGateway, err.Error())
+	}
+	return struct {
+		pullJSON
+		Commit string `json:"commit"`
+		User   string `json:"user"` // the account that would approve it
+	}{pullJSON{URL: item.URL, Title: p.Title, State: p.State, Draft: p.Draft, Mergeable: p.Mergeable, Review: p.Review, Checks: p.Checks,
+		Unresolved: p.Unresolved, Comments: p.Comments}, commit, s.GitHub.User}, nil
+}
+
+// approveInbox approves a pull request at the commit that the question named.
+func (s *Server) approveInbox(r *http.Request) (any, error) {
+	var in struct {
+		Commit string `json:"commit"`
+	}
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	if in.Commit == "" { // GitHub would take the newest one
+		return nil, status(http.StatusBadRequest, "no commit is given")
+	}
+	item, err := s.pullItem(r)
+	if err != nil {
+		return nil, err
+	}
+	ctx := context.WithoutCancel(r.Context()) // a page that closes must not leave it open whether this was sent
+	env, err := s.gitHubEnv(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.GitHub.Approve(ctx, env, item.URL, in.Commit); err != nil {
+		return nil, status(http.StatusBadGateway, err.Error())
+	}
+	return s.refreshGitHub(r)
+}
+
+func (s *Server) gitHubEnv(ctx context.Context) (map[string]string, error) {
+	if s.GitHub.Runner == nil {
+		return nil, status(http.StatusConflict, "this hub does not use GitHub")
+	}
+	env, err := s.GitHub.Environ(ctx)
+	if err != nil {
+		return nil, status(http.StatusBadGateway, err.Error())
+	}
+	return env, nil
 }

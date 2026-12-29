@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -113,6 +114,67 @@ func TestOpenRevdiff(t *testing.T) {
 	h.post(http.StatusNotFound, "/api/inbox/9/revdiff", "")
 	h.fails = "overlay already open"
 	h.post(http.StatusConflict, "/api/inbox/1/revdiff", "")
+}
+
+// reviewGH is gh and open. GitHub refuses a review if refuse is set.
+type reviewGH struct {
+	refuse string
+	opened []string
+	sent   []string
+}
+
+func (g *reviewGH) Run(ctx context.Context, stdin, name string, args ...string) (string, string, int, error) {
+	switch {
+	case name == "open":
+		g.opened = append(g.opened, args...)
+		return "", "", 0, nil
+	case args[0] == "auth":
+		return "secret", "", 0, nil
+	case execx.Env(ctx)[github.TokenEnv] != "secret":
+		return "", "no token", 1, nil
+	case stdin == "":
+		return `{"data":{"repository":{"pullRequest":{"title":"Faster","state":"OPEN","headRefOid":"abc"}}}}`, "", 0, nil
+	case g.refuse != "":
+		return "", g.refuse, 1, nil
+	}
+	g.sent = append(g.sent, strings.Join(args, " ")+" "+stdin)
+	return `{"html_url":"u"}`, "", 0, nil
+}
+
+func TestApproveAndBrowser(t *testing.T) {
+	h, _ := newInboxHub(t)
+	gh := &reviewGH{}
+	h.server.GitHub = github.Client{Runner: gh, User: "me"}
+	h.must(h.store.SaveInbox(t.Context(), []store.InboxItem{
+		{URL: "https://github.com/o/r/pull/7", Kind: store.InboxPull, Reason: store.InboxReview, ProjectPath: "/p"},
+		{URL: "https://github.com/o/r/issues/8", Kind: store.InboxIssue, Reason: store.InboxAssigned, ProjectPath: "/p"}}, ""))
+	h.post(http.StatusNoContent, "/api/inbox/1/browser", "")
+	if !slices.Equal(gh.opened, []string{"https://github.com/o/r/pull/7"}) {
+		t.Errorf("opened = %q", gh.opened)
+	}
+	if got := h.do("GET", "/api/inbox/1/pull", ""); got.code != http.StatusOK || !strings.Contains(got.body, `"commit":"abc","user":"me"`) || !strings.Contains(got.body, `"title":"Faster"`) {
+		t.Errorf("pull = %d %s", got.code, got.body)
+	}
+	h.post(http.StatusBadRequest, "/api/inbox/1/approve", `{}`)
+	gh.refuse = "gh: Can not approve your own pull request"
+	if got := h.post(http.StatusBadGateway, "/api/inbox/1/approve", `{"commit":"abc"}`); !strings.Contains(got.body, "your own pull request") {
+		t.Errorf("a refused approval = %s", got.body)
+	}
+	if len(gh.sent) != 0 {
+		t.Errorf("sent = %q", gh.sent)
+	}
+	gh.refuse = ""
+	h.post(http.StatusNoContent, "/api/inbox/1/approve", `{"commit":"abc"}`)
+	if want := `api --hostname github.com --method POST repos/o/r/pulls/7/reviews --input - {"commit_id":"abc","event":"APPROVE"}`; !slices.Equal(gh.sent, []string{want}) {
+		t.Errorf("sent = %q, want %q", gh.sent, want)
+	}
+	for _, path := range []string{"/browser", "/approve"} {
+		h.post(http.StatusBadRequest, "/api/inbox/2"+path, `{"commit":"abc"}`)
+		h.post(http.StatusNotFound, "/api/inbox/9"+path, `{"commit":"abc"}`)
+	}
+	h.server.GitHub.Runner = nil // as in the demo
+	h.post(http.StatusConflict, "/api/inbox/1/approve", `{"commit":"abc"}`)
+	h.post(http.StatusConflict, "/api/inbox/1/browser", "")
 }
 
 func TestReviewSkill(t *testing.T) {

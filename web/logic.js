@@ -811,6 +811,16 @@ export function pullLabels(pull) {
     .filter(Boolean).map(([text, tone]) => ({ text, tone }));
 }
 
+/** Returns the question before the user approves a pull request, or only a note if it is not open any more. */
+export function approval(pull) {
+  const name = pullName(pull.url);
+  const labels = pullLabels(pull).map(({ text }) => text);
+  if (pull.state !== 'OPEN') {
+    return { note: `${name} is not open any more: ${labels.join(', ')}.` };
+  }
+  return { question: `Approve ${name}?`, text: `“${pull.title}” at the commit ${pull.commit.slice(0, 7)}, as ${pull.user}.${labels.length > 0 ? ` Now: ${labels.join(', ')}.` : ''}` };
+}
+
 /** Returns what the agent can do for a pull request. */
 export function pullFixes(pull) {
   if (pull.state !== 'OPEN') {

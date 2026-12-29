@@ -31,7 +31,7 @@ var (
 )
 
 const query = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){` +
-	`title state isDraft mergeable reviewDecision closedAt comments{totalCount} reviewThreads(first:100){nodes{isResolved}} ` +
+	`title state headRefOid isDraft mergeable reviewDecision closedAt comments{totalCount} reviewThreads(first:100){nodes{isResolved}} ` +
 	`commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}}`
 
 // Creates says whether a shell command creates a pull request.
@@ -81,14 +81,20 @@ func (c Client) Environ(ctx context.Context) (map[string]string, error) {
 }
 
 // Pull reads the status of a pull request. env comes from Environ.
-func (c Client) Pull(ctx context.Context, env map[string]string, address string) (p store.PullStatus, err error) {
+func (c Client) Pull(ctx context.Context, env map[string]string, address string) (store.PullStatus, error) {
+	p, _, err := c.PullCommit(ctx, env, address)
+	return p, err
+}
+
+// PullCommit is Pull, and also returns the last commit of the pull request.
+func (c Client) PullCommit(ctx context.Context, env map[string]string, address string) (p store.PullStatus, commit string, err error) {
 	parts := pullURL.FindStringSubmatch(address)
 	if parts == nil {
-		return p, fmt.Errorf("%q is not a pull request", address)
+		return p, "", fmt.Errorf("%q is not a pull request", address)
 	}
 	out, err := c.run(ctx, env, "api", "graphql", "--hostname", host, "-f", "owner="+parts[1], "-f", "name="+parts[2], "-F", "number="+parts[3], "-f", "query="+query)
 	if err != nil {
-		return p, err
+		return p, "", err
 	}
 	var answer struct {
 		Data struct {
@@ -96,6 +102,7 @@ func (c Client) Pull(ctx context.Context, env map[string]string, address string)
 				PullRequest *struct {
 					Title          string
 					State          string
+					HeadRefOid     string
 					IsDraft        bool
 					Mergeable      string
 					ReviewDecision string
@@ -112,11 +119,11 @@ func (c Client) Pull(ctx context.Context, env map[string]string, address string)
 		}
 	}
 	if err := json.Unmarshal([]byte(out), &answer); err != nil {
-		return p, fmt.Errorf("read the answer of gh: %w", err)
+		return p, "", fmt.Errorf("read the answer of gh: %w", err)
 	}
 	pull := answer.Data.Repository.PullRequest
 	if pull == nil {
-		return p, errors.New("GitHub did not return the pull request")
+		return p, "", errors.New("GitHub did not return the pull request")
 	}
 	p = store.PullStatus{Title: pull.Title, State: pull.State, Draft: pull.IsDraft, Mergeable: pull.Mergeable, Review: pull.ReviewDecision,
 		Comments: pull.Comments.TotalCount}
@@ -133,7 +140,7 @@ func (c Client) Pull(ctx context.Context, env map[string]string, address string)
 			p.Checks = node.Commit.StatusCheckRollup.State
 		}
 	}
-	return p, nil
+	return p, pull.HeadRefOid, nil
 }
 
 // run returns what gh prints. An error has the reason that gh gives.

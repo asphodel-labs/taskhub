@@ -405,7 +405,7 @@ function back() {
 }
 
 /** Asks before something that cannot be undone. */
-function confirm(question, text, yes) {
+function confirm(question, text, yes, no) {
   const dialog = $('dialog');
   return new Promise((resolve) => {
     const choice = (label, value, main) => {
@@ -414,7 +414,7 @@ function confirm(question, text, yes) {
       return node;
     };
     dialog.setAttribute('aria-labelledby', 'dialog-title');
-    dialog.replaceChildren(h('h2', { id: 'dialog-title' }, question), h('p', {}, text), h('div', { class: 'line send' }, choice('Keep it open', ''), choice(yes, 'yes', true)));
+    dialog.replaceChildren(h('h2', { id: 'dialog-title' }, question), h('p', {}, text), h('div', { class: 'line send' }, choice(no, ''), choice(yes, 'yes', true)));
     dialog.returnValue = '';
     dialog.onclose = () => resolve(dialog.returnValue === 'yes');
     dialog.showModal();
@@ -452,6 +452,17 @@ const actions = {
     drawTasks();
   },
   'inbox-hide': ({ id }) => post(`/api/inbox/${id}/hide`),
+  'inbox-browser': ({ id }) => post(`/api/inbox/${id}/browser`),
+  'inbox-approve': async ({ id }) => {
+    const pull = await (await call('GET', `/api/inbox/${id}/pull`)).json();
+    const { note, question, text } = logic.approval(pull);
+    if (note) {
+      say(note);
+    } else if (await confirm(question, text, 'Approve', 'Cancel')) {
+      await post(`/api/inbox/${id}/approve`, { commit: pull.commit });
+      say(`${logic.pullName(pull.url)} is approved.`);
+    }
+  },
   'inbox-revdiff': ({ id }) => post(`/api/inbox/${id}/revdiff`),
   open: ({ task }) => post(`/api/tasks/${task}/open`),
   stop: async ({ task, run, turnNo }) => {
@@ -460,7 +471,7 @@ const actions = {
   },
   restart: ({ task, ...data }) => post(`/api/tasks/${task}/restart`, seen(data)),
   close: async ({ task, ask, ...data }) => {
-    if (!ask || await confirm(`Close the session of #${task}?`, ask, 'Close the session')) {
+    if (!ask || await confirm(`Close the session of #${task}?`, ask, 'Close the session', 'Keep it open')) {
       await post(`/api/tasks/${task}/close`, seen(data));
     }
   },

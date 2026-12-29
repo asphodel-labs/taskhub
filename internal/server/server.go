@@ -163,6 +163,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/quiet", s.read(s.quiet))
 	mux.HandleFunc("GET /api/tasks/{id}/skills", s.api(s.skills))
 	mux.HandleFunc("GET /api/documents/{id}", s.api(s.document))
+	mux.HandleFunc("GET /api/inbox/{id}/pull", s.api(s.inboxPull))
 	mux.HandleFunc("POST /api/attachments", s.api(s.upload))
 	for path, do := range map[string]action{
 		"/api/send":                  s.send,
@@ -184,6 +185,8 @@ func (s *Server) handler() http.Handler {
 		"/api/inbox/{id}/start":      s.startInbox,
 		"/api/inbox/{id}/hide":       s.hideInbox,
 		"/api/inbox/{id}/revdiff":    s.openRevdiff,
+		"/api/inbox/{id}/browser":    s.openBrowser,
+		"/api/inbox/{id}/approve":    s.approveInbox,
 		"/api/tasks/{id}/stop":       s.stop,
 		"/api/tasks/{id}/restart":    s.restart,
 		"/api/tasks/{id}/close":      s.close,

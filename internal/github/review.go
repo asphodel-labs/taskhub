@@ -58,11 +58,21 @@ func (c Client) Base(ctx context.Context, env map[string]string, address string)
 // Review sends one review with all comments, or none of them, and returns its address. It neither approves nor asks for
 // changes. commit is the one that the user has seen.
 func (c Client) Review(ctx context.Context, env map[string]string, address, commit, body string, comments []Comment) (string, error) {
+	return c.review(ctx, env, address, map[string]any{"commit_id": commit, "event": "COMMENT", "body": body, "comments": append([]Comment{}, comments...)})
+}
+
+// Approve approves a pull request at a commit.
+func (c Client) Approve(ctx context.Context, env map[string]string, address, commit string) error {
+	_, err := c.review(ctx, env, address, map[string]any{"commit_id": commit, "event": "APPROVE"})
+	return err
+}
+
+func (c Client) review(ctx context.Context, env map[string]string, address string, content map[string]any) (string, error) {
 	repository, number, err := Parts(address)
 	if err != nil {
 		return "", err
 	}
-	review, err := json.Marshal(map[string]any{"commit_id": commit, "event": "COMMENT", "body": body, "comments": append([]Comment{}, comments...)})
+	review, err := json.Marshal(content)
 	if err != nil {
 		return "", fmt.Errorf("write the review: %w", err)
 	}

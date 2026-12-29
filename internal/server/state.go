@@ -63,6 +63,7 @@ type taskJSON struct {
 	Questions   []questionJSON   `json:"questions"`
 	Offers      []offerJSON      `json:"offers"`
 	Pulls       []pullJSON       `json:"pulls"`
+	Branch      *branchJSON      `json:"branch"` // null if nothing is left to merge or push
 }
 
 // runJSON is the last run of a task. A click on Stop, Start again or Close names it.
@@ -233,7 +234,7 @@ func (s *Server) taskJSON(c store.TaskCard) (taskJSON, error) {
 		Autopilot: c.Autopilot, Result: c.Result, ResultKind: c.ResultKind, Unread: c.Unread, Draft: c.Draft, DraftFor: c.DraftQuestion,
 		CreatedAt: c.CreatedAt, FinishedAt: c.FinishedAt, ClosedAt: c.ClosedAt, WaitedMS: c.Waited, LeftWaited: c.LeftWaited, WaitingText: c.Texts,
 		Run:       runJSON{ID: c.Run.ID, State: c.Run.State, Turn: c.Run.Turn, TurnNo: c.Run.TurnNo, Session: c.Session},
-		Questions: []questionJSON{}, Offers: []offerJSON{}, Pulls: s.pullsJSON(c.Pulls)}
+		Questions: []questionJSON{}, Offers: []offerJSON{}, Pulls: s.pullsJSON(c.Pulls), Branch: branchOf(c.Branch)}
 	var err error
 	if t.ResultHTML, err = toHTML(c.Result, s.folder(c.ProjectPath)); err != nil {
 		return t, err

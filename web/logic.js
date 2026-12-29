@@ -40,6 +40,22 @@ export function status(task, now) {
   return { key, mark: key === 'waiting' ? 'wait' : 'work', label: labels[key], text: key === 'waiting' ? task.phrase : step(task) };
 }
 
+/** Returns what is left to do after a task is finished, as the labels of its row. */
+export function leftovers(task) {
+  if (task.state !== 'done') {
+    return [];
+  }
+  const { branch, run } = task;
+  return [branch?.place === 'unmerged' && { text: 'Not merged', tone: 'needs', title: branchText(branch) },
+    branch?.place === 'merged' && { text: 'Merged, not pushed', tone: 'working', title: branchText(branch) },
+    run?.session && { text: 'Session open', tone: 'plain', title: 'The session of the agent is still open' }].filter(Boolean);
+}
+
+function branchText({ name, place, missing }) {
+  return place === 'merged' ? 'The work is in the local main branch, but not on origin.'
+    : `${several(missing, 'commit')} of the branch ${name} ${missing === 1 ? 'is' : 'are'} not in the main branch.`;
+}
+
 function need(task, now) {
   const [question] = task.questions;
   if (question) {
@@ -89,7 +105,7 @@ export function filters(tasks, now, chosen) {
 /** Says whether a task has every word of a search. "#12" finds only task 12. */
 export function matches(task, search, now) {
   const { label, text } = status(task, now);
-  const all = [task.title, task.project, label, text, task.phrase].join('\n').toLowerCase();
+  const all = [task.title, task.project, label, text, task.phrase, ...leftovers(task).map((left) => left.text)].join('\n').toLowerCase();
   return search.toLowerCase().split(/\s+/).filter(Boolean)
     .every((word) => (/^#\d+$/.test(word) ? word === `#${task.id}` : all.includes(word)));
 }
@@ -485,7 +501,7 @@ export function headline(task, queued) {
     case 'moved':
       return 'Another session has taken over this work.';
     case 'done':
-      return `${resultLabel(task.result_kind)}. Write below to continue under the same number.`;
+      return `${resultLabel(task.result_kind)}. ${task.branch ? `${branchText(task.branch)} ` : ''}Write below to continue under the same number.`;
     case 'new': case 'opening':
       return 'A session with an agent opens.';
   }

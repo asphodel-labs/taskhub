@@ -44,6 +44,8 @@ export function row(task, { time, readAt, autopilot, selected, bar }) {
     openButton(task));
 }
 
+const leftChips = (task) => logic.leftovers(task).map(({ text, tone, title }) => h('span', { class: `chip ${tone}`, title }, text));
+
 /** Makes the row of a finished task. */
 export function doneRow(task, { time, readAt, selected }) {
   const { key, mark, label, text } = logic.status(task, time);
@@ -52,7 +54,7 @@ export function doneRow(task, { time, readAt, selected }) {
     h('div', { class: 'what' },
       h('div', { class: 'line' }, h('h3', { title: task.title }, rowButton(task, selected)), number(task.id), projectName('span', task.project),
         h('span', { class: 'time' }, `${logic.duration(time - task.finished_at)} ago`)),
-      h('div', { class: 'line' }, h('span', { class: 'chip' }, label), h('span', { class: 'took' }, `took ${logic.duration(logic.worked(task, time, readAt))}`),
+      h('div', { class: 'line' }, h('span', { class: 'chip' }, label), ...leftChips(task), h('span', { class: 'took' }, `took ${logic.duration(logic.worked(task, time, readAt))}`),
         h('span', { class: 'text', title: text }, text))),
     openButton(task));
 }
@@ -208,7 +210,7 @@ export function taskHead({ task, messages, time, autopilot }) {
       h('h2', { id: 'side-title', tabindex: '-1' }, task.title),
       button(icon('remove'), 'back', {}, { class: 'back', 'aria-label': 'Back to the overview', title: 'Back to the overview (Esc)' })),
     h('div', { class: 'tools' }, ...taskButtons(task, autopilot)),
-    h('div', { class: 'line facts' }, projectName('span', task.project), number(task.id), h('span', { class: `chip ${key}` }, label),
+    h('div', { class: 'line facts' }, projectName('span', task.project), number(task.id), h('span', { class: `chip ${key}` }, label), ...leftChips(task),
       reported ? h('span', { class: 'time' }, `reported ${logic.duration(time - reported)} ago`) : null),
     h('p', { class: 'step' }, logic.headline(task, queued)),
     ...logic.pullOrder(task.pulls).map((pull) => h('div', { class: 'pulls', 'data-key': `pr${pull.id}` }, ...pullLines(pull, time))),

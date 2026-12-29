@@ -44,7 +44,7 @@ func TestReportCommand(t *testing.T) {
 		return code, out.String(), errOut.String()
 	}
 
-	if code, _, stderr := report("finish", "- it's done\n", "--good"); code != 0 {
+	if code, _, stderr := report("finish", "- it's done\n", "--good", "--no-branch"); code != 0 {
 		t.Fatalf("finish: code = %d, stderr = %q", code, stderr)
 	}
 	if task, err := db.Task(ctx, id); err != nil || task.State != store.TaskDone || task.Result != "- it's done\n" {

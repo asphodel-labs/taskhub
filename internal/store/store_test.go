@@ -91,7 +91,7 @@ func TestOpenCreates(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "hub.db")); err != nil {
 		t.Error(err)
 	}
-	for key, want := range map[string]string{metaHub: "work", metaVersion: "8", "autopilot": "0"} {
+	for key, want := range map[string]string{metaHub: "work", metaVersion: "9", "autopilot": "0"} {
 		if got, err := getMeta(t.Context(), s.db, key); err != nil || got != want {
 			t.Errorf("meta %s = %q, %v, want %q", key, got, err, want)
 		}
@@ -146,13 +146,14 @@ func TestOpenAtOnce(t *testing.T) {
 
 func TestUpgrade(t *testing.T) {
 	for version, undo := range map[string][]string{
-		"1": {`DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`, `DROP TABLE note_saves`, `DROP TABLE documents`, `DROP TABLE pulls`},
-		"2": {`DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`, `DROP TABLE note_saves`, `DROP TABLE documents`},
-		"3": {`DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`, `DROP TABLE note_saves`},
-		"4": {`DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`},
-		"5": {`DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`},
-		"6": {`DROP TABLE inbox`, `DROP TABLE web_pages`},
-		"7": {`DROP TABLE inbox`},
+		"1": {`DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`, `DROP TABLE note_saves`, `DROP TABLE documents`, `DROP TABLE pulls`},
+		"2": {`DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`, `DROP TABLE note_saves`, `DROP TABLE documents`},
+		"3": {`DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`, `DROP TABLE note_saves`},
+		"4": {`DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`, `DROP TABLE dialogs`},
+		"5": {`DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`, `DROP TABLE document_questions`},
+		"6": {`DROP TABLE branches`, `DROP TABLE inbox`, `DROP TABLE web_pages`},
+		"7": {`DROP TABLE branches`, `DROP TABLE inbox`},
+		"8": {`DROP TABLE branches`},
 	} {
 		t.Run("from version "+version, func(t *testing.T) {
 			dir := t.TempDir()
@@ -177,7 +178,7 @@ func TestUpgrade(t *testing.T) {
 			}
 			wg.Wait()
 			s = open(t, dir)
-			if got, err := getMeta(t.Context(), s.db, metaVersion); err != nil || got != "8" {
+			if got, err := getMeta(t.Context(), s.db, metaVersion); err != nil || got != "9" {
 				t.Errorf("version = %q, %v", got, err)
 			}
 			if got := task(t, s, 1); got.Title != "t" {
@@ -223,7 +224,7 @@ func TestOpenRefuses(t *testing.T) {
 	if _, err := Open(t.Context(), dir, "personal"); !errors.Is(err, ErrMismatch) {
 		t.Errorf("open as another hub: %v, want ErrMismatch", err)
 	}
-	mustExec(t, s, `UPDATE meta SET value = '9' WHERE key = 'schema_version'`)
+	mustExec(t, s, `UPDATE meta SET value = '10' WHERE key = 'schema_version'`)
 	if _, err := Open(t.Context(), dir, "work"); err == nil || !strings.Contains(err.Error(), "newer") {
 		t.Errorf("open a newer version: %v, want an error", err)
 	}
@@ -400,6 +401,7 @@ func TestEveryChangeRaisesRevision(t *testing.T) {
 	mustExec(t, s, `INSERT INTO document_questions (question_id, number, line_from, line_to, text, options) VALUES (1, 1, 1, 1, 'q', '[]')`)
 	mustExec(t, s, `INSERT INTO dialogs (question_id, pane_id) VALUES (1, 'p')`)
 	mustExec(t, s, `INSERT INTO inbox (url, kind, reason, title, author, project_path, updated_at) VALUES ('u', 'issue', 'assigned', 't', 'a', '/p', 1)`)
+	mustExec(t, s, `INSERT INTO branches (task_id, name, last_commit, place, missing, saved_at) VALUES (1, 'b', 'a', 'unmerged', 1, 1)`)
 
 	var tables []string
 	_, err := s.Read(t.Context(), func(tx *sql.Tx) (err error) {
@@ -409,8 +411,8 @@ func TestEveryChangeRaisesRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tables) != 18 {
-		t.Fatalf("tables = %v, want 18", tables)
+	if len(tables) != 19 {
+		t.Fatalf("tables = %v, want 19", tables)
 	}
 
 	conn, err := s.db.Conn(t.Context()) // the pragma below is per connection

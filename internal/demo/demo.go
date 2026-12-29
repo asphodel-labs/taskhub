@@ -532,6 +532,13 @@ func finish(ago int, task int64, kind store.ResultKind, result string) step {
 	}}
 }
 
+// finishOn ends a task whose work is on a branch. Its session stays open.
+func finishOn(ago int, task int64, branch store.Branch, result string) step {
+	return step{ago, func(f *filler) error {
+		return f.store.FinishOn(f.ctx, f.agents[task], result, store.ResultGood, &branch)
+	}}
+}
+
 func lose(ago int, task int64) step {
 	return step{ago, func(f *filler) error { return f.end(f.agents[task]) }}
 }

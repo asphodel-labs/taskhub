@@ -84,14 +84,24 @@ func (s *Store) SetPlan(ctx context.Context, c Caller, steps []string, done int)
 }
 
 // Finish stores the result of a task and closes it. It returns ErrStepsLeft, with the steps, if
-// some are not done.
+// some are not done. A branch that the agent named with an earlier result stays.
 func (s *Store) Finish(ctx context.Context, c Caller, result string, kind ResultKind) error {
+	return s.FinishOn(ctx, c, result, kind, nil)
+}
+
+// FinishOn is Finish with the branch that has the work. It replaces one from an earlier result, unless it is nil.
+func (s *Store) FinishOn(ctx context.Context, c Caller, result string, kind ResultKind, branch *Branch) error {
 	return s.report(ctx, c, func(tx *sql.Tx, t Task) error {
 		if left := t.Steps[t.StepsDone:]; len(left) > 0 {
 			return fmt.Errorf("%w: %s", ErrStepsLeft, strings.Join(left, "; "))
 		}
 		if err := saveResult(ctx, tx, t.ID, AuthorAgent, result, kind); err != nil {
 			return err
+		}
+		if branch != nil {
+			if err := setBranch(ctx, tx, t.ID, *branch); err != nil {
+				return err
+			}
 		}
 		_, err := change(ctx, tx, "mark result", `UPDATE tasks SET reported = 1 WHERE id = ?`, t.ID)
 		return err

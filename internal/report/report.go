@@ -17,6 +17,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/asphodel-labs/taskhub/internal/config"
+	"github.com/asphodel-labs/taskhub/internal/execx"
+	"github.com/asphodel-labs/taskhub/internal/git"
 	"github.com/asphodel-labs/taskhub/internal/github"
 	"github.com/asphodel-labs/taskhub/internal/images"
 	"github.com/asphodel-labs/taskhub/internal/store"
@@ -31,6 +33,7 @@ type Env struct {
 	PaneID         string
 	ConversationID string
 	Stdout         io.Writer
+	Git            execx.Runner
 }
 
 // Call is one use of a command.
@@ -54,11 +57,12 @@ const maxDocument = store.MaxDocument
 const endTurn = "End your turn now, without a guess: the answer comes as a new prompt or through a hook."
 
 var commands = map[string]Command{
-	"stage":   {"stage STAGE 'phrase' [--left MINUTES]", map[string]bool{"left": true}, Call.stage},
-	"plan":    {"plan DONE 'step' 'step' ...", nil, Call.plan},
-	"need":    {"need 'question' ['answer' ...] [--image FILE]", map[string]bool{"image": true}, Call.need},
-	"review":  {"review FILE 'question' ['answer' ...] [--at 'LINES: question']", map[string]bool{"at": true}, Call.review},
-	"finish":  {"finish 'result' --good|--bad|--answer", map[string]bool{"good": false, "bad": false, "answer": false}, Call.finish},
+	"stage":  {"stage STAGE 'phrase' [--left MINUTES]", map[string]bool{"left": true}, Call.stage},
+	"plan":   {"plan DONE 'step' 'step' ...", nil, Call.plan},
+	"need":   {"need 'question' ['answer' ...] [--image FILE]", map[string]bool{"image": true}, Call.need},
+	"review": {"review FILE 'question' ['answer' ...] [--at 'LINES: question']", map[string]bool{"at": true}, Call.review},
+	"finish": {"finish 'result' --good|--bad|--answer [--branch NAME|--no-branch]",
+		map[string]bool{"good": false, "bad": false, "answer": false, "branch": true, "no-branch": false}, Call.finish},
 	"moved":   {"moved 'who'", nil, Call.moved},
 	"reply":   {"reply NUMBER 'text'", nil, Call.reply},
 	"pr":      {"pr URL", nil, Call.pr},
@@ -295,18 +299,63 @@ func (c Call) finish(ctx context.Context) (string, error) {
 	if err := c.Args.Count(1, 1); err != nil {
 		return "", err
 	}
-	if len(c.Args.Flags) != 1 {
+	var kinds []store.ResultKind
+	for _, kind := range []store.ResultKind{store.ResultGood, store.ResultBad, store.ResultAnswer} {
+		if _, given := c.Args.Flags[string(kind)]; given {
+			kinds = append(kinds, kind)
+		}
+	}
+	if len(kinds) != 1 {
 		return "", BadUsage("give exactly one of --good, --bad and --answer")
 	}
-	var kind store.ResultKind
-	for name := range c.Args.Flags {
-		kind = store.ResultKind(name)
+	branch, err := c.branch(ctx, kinds[0])
+	if err != nil {
+		return "", err
 	}
-	err := c.Store.Finish(ctx, c.Caller, c.Args.Texts[0], kind)
+	err = c.Store.FinishOn(ctx, c.Caller, c.Args.Texts[0], kinds[0], branch)
 	if errors.Is(err, store.ErrStepsLeft) {
 		return "", fmt.Errorf("not finished, %w\nIf they are done, or not needed any more, run `%s plan` with the steps as they are now. Then run finish again", err, c.Command)
 	}
-	return "The task is finished, and the user sees the result.", err
+	text := "The task is finished, and the user sees the result."
+	if branch != nil && branch.Place == git.Unmerged {
+		text += fmt.Sprintf(" It has the label \"Not merged\": the main branch lacks %d commits of %s. If the user has not decided yet what happens with this branch, "+
+			"ask now with `%s need`: merge it, open a pull request, or leave it. Then run finish again", branch.Missing, branch.Name, c.Command)
+	}
+	return text, err
+}
+
+// branch returns where the work is, as the flags of finish say, or nil if they say nothing.
+func (c Call) branch(ctx context.Context, kind store.ResultKind) (*store.Branch, error) {
+	names, named := c.Args.Flags["branch"]
+	_, none := c.Args.Flags["no-branch"]
+	switch {
+	case named && none, len(names) > 1:
+		return nil, BadUsage("give --branch once, or --no-branch")
+	case none:
+		return &store.Branch{}, nil
+	case !named && kind == store.ResultGood:
+		return nil, BadUsage("say where the work is: --branch NAME with the branch that has your commits now, which is the main branch after a merge, " +
+			"or --no-branch if you committed nothing in this project")
+	case !named:
+		return nil, nil
+	}
+	run, err := c.Store.CheckCaller(ctx, c.Caller)
+	if err != nil {
+		return nil, err
+	}
+	if run.TaskID == 0 {
+		return nil, store.ErrNotTask
+	}
+	task, err := c.Store.Task(ctx, run.TaskID)
+	if err != nil {
+		return nil, err
+	}
+	b := store.Branch{Name: names[0]}
+	b.Place, b.Commit, b.Missing, err = git.Locate(ctx, c.Git, task.ProjectPath, b.Name, "")
+	if errors.Is(err, git.ErrNoBranch) {
+		return nil, fmt.Errorf("not finished, %w. Give the name of a local branch, or --no-branch if you committed nothing in this project", err)
+	}
+	return &b, err
 }
 
 func (c Call) moved(ctx context.Context) (string, error) {

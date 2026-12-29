@@ -349,7 +349,7 @@ func TestStartAgainWithoutText(t *testing.T) {
 	}
 	contains(t, "note", u.text, "Note from taskhub (a program, not the user)", "`'"+d.binary+"' --hub work history` first")
 	contains(t, "history", u.run("history"), "Fix the login", "the login form")
-	u.run("finish 'It works.' --good")
+	u.run("finish 'It works.' --good --no-branch")
 	u.end("")
 	d.until("the result", func() bool { got, _ := d.task("work", 1); return got.State == "done" })
 	_, entries := d.task("work", 1)
@@ -437,7 +437,7 @@ func TestAutopilot(t *testing.T) {
 	if line, pastes := d.input(agent, "red"); !u.woken || line != "my draft" || pastes != 0 {
 		t.Errorf("woken = %v, input line %q, pasted %d times", u.woken, line, pastes)
 	}
-	u.run("finish 'It is red.' --good")
+	u.run("finish 'It is red.' --good --no-branch")
 	d.becomes("work", 1, answer.ID, "delivered")
 }
 

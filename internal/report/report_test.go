@@ -2,6 +2,7 @@ package report
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -174,7 +175,7 @@ func TestPlanAndFinish(t *testing.T) {
 	s.ok("plan", "0", "test", hardText, "test")
 	s.ok("plan", "1", "test", hardText, "test")
 	before := s.revision()
-	s.refused("steps are left: "+hardText+"; test", "finish", "all good", "--good")
+	s.refused("steps are left: "+hardText+"; test", "finish", "all good", "--good", "--no-branch")
 	s.refused("run `"+program+" plan`", "finish", "all good", "--bad")
 	if s.revision() != before {
 		t.Error("a refused finish changed the database")
@@ -184,7 +185,7 @@ func TestPlanAndFinish(t *testing.T) {
 	if got := s.task(); !reflect.DeepEqual(got.Steps, []string{"test", "new", "test"}) || got.StepsDone != 3 {
 		t.Errorf("task = %+v", got)
 	}
-	s.ok("finish", "--good", hardText)
+	s.ok("finish", "--good", "--no-branch", hardText)
 	if got := s.task(); got.State != store.TaskDone || got.Result != hardText || got.ResultKind != store.ResultGood || got.Unread || got.FinishedAt == 0 {
 		t.Errorf("task = %+v, want done", got)
 	}
@@ -194,10 +195,56 @@ func TestPlanAndFinish(t *testing.T) {
 func TestFinishKinds(t *testing.T) {
 	for kind, unread := range map[store.ResultKind]bool{store.ResultGood: false, store.ResultBad: false, store.ResultAnswer: true} {
 		s := newSession(t, false)
-		s.ok("finish", "text", "--"+string(kind))
+		s.ok("finish", "text", "--no-branch", "--"+string(kind))
 		if got := s.task(); got.ResultKind != kind || got.Unread != unread {
 			t.Errorf("%s: task = %+v, want unread = %v", kind, got, unread)
 		}
+	}
+}
+
+// branchGit has the branches main and topic, and main lacks 2 commits of topic.
+type branchGit struct{}
+
+func (branchGit) Run(_ context.Context, _, _ string, args ...string) (string, string, int, error) {
+	line := strings.Join(args, " ")
+	switch {
+	case !strings.HasPrefix(line, "-C /root/api "):
+		return "", "wrong folder", 128, nil
+	case strings.Contains(line, "for-each-ref"):
+		return "refs/heads/main \nrefs/heads/topic \n", "", 0, nil
+	case strings.Contains(line, "refs/heads/topic^"):
+		return "t\n", "", 0, nil
+	case strings.Contains(line, "refs/heads/main^"):
+		return "m\n", "", 0, nil
+	case strings.Contains(line, "rev-parse"):
+		return "", "", 1, nil
+	case strings.Contains(line, "--count t"):
+		return "2\n", "", 0, nil
+	}
+	return "0\n", "", 0, nil
+}
+
+func TestFinishBranch(t *testing.T) {
+	s := newSession(t, false)
+	s.env.Git = branchGit{}
+	s.refused("say where the work is", "finish", "r", "--good")
+	s.refused("--branch once", "finish", "r", "--good", "--branch", "main", "--no-branch")
+	s.refused("--branch once", "finish", "r", "--good", "--branch", "main", "--branch", "topic")
+	s.refused("no such branch", "finish", "r", "--good", "--branch", "typo")
+	if got := s.task(); got.State != store.TaskRunning {
+		t.Errorf("state = %s after refusals", got.State)
+	}
+	if out := s.ok("finish", "r", "--good", "--branch", "topic"); !strings.Contains(out, "lacks 2 commits of topic") || !strings.Contains(out, program+" need") {
+		t.Errorf("unmerged: %q", out)
+	}
+	if left, err := s.store.LeftBranches(t.Context()); err != nil || len(left) != 1 || left[0].Name != "topic" || left[0].Missing != 2 {
+		t.Errorf("left = %+v, %v", left, err)
+	}
+	if out := s.ok("finish", "r", "--good", "--branch", "main"); strings.Contains(out, "Not merged") {
+		t.Errorf("merged: %q", out)
+	}
+	if left, err := s.store.LeftBranches(t.Context()); err != nil || len(left) != 0 {
+		t.Errorf("left after the merge = %+v, %v", left, err)
 	}
 }
 
@@ -219,7 +266,7 @@ func TestReportReopensTask(t *testing.T) {
 	}
 	s := newSession(t, false)
 	s.ok("finish", "first", "--bad")
-	s.ok("finish", "second", "--good")
+	s.ok("finish", "second", "--good", "--no-branch")
 	if got := s.task(); got.State != store.TaskDone || got.Result != "second" || got.ResultKind != store.ResultGood {
 		t.Errorf("task = %+v, want the second result", got)
 	}
@@ -236,7 +283,7 @@ func TestMoved(t *testing.T) {
 	s.refused("already closed", "moved", "again")
 
 	s = newSession(t, false)
-	s.ok("finish", "result", "--good")
+	s.ok("finish", "result", "--good", "--no-branch")
 	s.refused("already closed", "moved", "x")
 	if got := s.task(); got.Result != "result" {
 		t.Errorf("task = %+v, want the result kept", got)
@@ -425,7 +472,7 @@ func TestDocumentBehindSymlink(t *testing.T) {
 }
 
 func TestEndClosesNeed(t *testing.T) {
-	for _, end := range [][]string{{"finish", "r", "--good"}, {"moved", "x"}} {
+	for _, end := range [][]string{{"finish", "r", "--good", "--no-branch"}, {"moved", "x"}} {
 		s := newSession(t, false)
 		s.ok("need", "q", "a")
 		s.ok(end...)
@@ -541,7 +588,7 @@ func TestHistoryHidesUnprovenTexts(t *testing.T) {
 		t.Errorf("history without the text that arrived:\n%s", got)
 	}
 
-	for _, end := range [][]string{{"need", "Which branch?"}, {"finish", "r", "--good"}} {
+	for _, end := range [][]string{{"need", "Which branch?"}, {"finish", "r", "--good", "--no-branch"}} {
 		s := newSession(t, false)
 		s.ok("need", "May I?", "Yes, push it")
 		if err := s.store.Answer(ctx, 1, store.AuthorUser, "Yes, push it"); err != nil {
@@ -575,7 +622,7 @@ func TestRouterSession(t *testing.T) {
 	s.refused("something is missing", "history")
 	s.refused("not found", "history", "7")
 	s.refused("not the number of a task", "history", "x")
-	for _, args := range [][]string{{"stage", "planning", "x"}, {"plan", "0", "x"}, {"need", "q"}, {"review", "x", "q"}, {"finish", "r", "--good"}, {"moved", "x"}} {
+	for _, args := range [][]string{{"stage", "planning", "x"}, {"plan", "0", "x"}, {"need", "q"}, {"review", "x", "q"}, {"finish", "r", "--good", "--no-branch"}, {"moved", "x"}} {
 		s.refused("Only the agent of a task", args...)
 	}
 }
@@ -710,7 +757,7 @@ func TestForeignSession(t *testing.T) {
 			before := s.revision()
 			tt.change(&s.env)
 			for _, args := range [][]string{{"stage", "planning", "x"}, {"plan", "0", "x"}, {"need", "q", "--image", image}, {"review", image, "q"},
-				{"finish", "r", "--good"}, {"moved", "x"}, {"reply", "1", "x"}, {"history"}} {
+				{"finish", "r", "--good", "--no-branch"}, {"moved", "x"}, {"reply", "1", "x"}, {"history"}} {
 				s.refused(tt.want, args...)
 			}
 			if s.revision() != before || s.copies() != 0 {

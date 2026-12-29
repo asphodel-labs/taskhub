@@ -118,6 +118,7 @@ h3, .text, .title { overflow: hidden; text-overflow: ellipsis; white-space: nowr
 .time { flex: none; margin-left: auto; color: var(--dim); }
 .row .autopilot { color: var(--blue); }
 .chip { flex: none; padding: 0 7px; border-radius: 5px; font-size: 13px; background: color-mix(in srgb, var(--tone, var(--dim)) 20%, transparent); color: var(--tone, var(--fg)); }
+.chip.plain { --tone: var(--dim); }
 .text { color: var(--dim); font-size: 13.5px; }
 .row.needs { background: var(--need-card); }
 .needs h3 { font-weight: 700; }

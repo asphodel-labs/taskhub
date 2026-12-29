@@ -674,7 +674,7 @@ func TestWholePath(t *testing.T) {
 	if u.woken {
 		t.Error("the user's answer did not come as a prompt")
 	}
-	u.run("finish 'The login works.' --good")
+	u.run("finish 'The login works.' --good --no-branch")
 	u.end("Done.")
 	if got, _ := d.task("work", 1); got.State != "done" || got.Result != "The login works." || got.NeedsYou {
 		t.Errorf("task = %+v, want it in Done", got)
@@ -707,7 +707,7 @@ func TestReview(t *testing.T) {
 	if u.woken {
 		t.Error("the user's answer did not come as a prompt")
 	}
-	u.run("finish 'The plan is ready.' --good")
+	u.run("finish 'The plan is ready.' --good --no-branch")
 	u.end("")
 	got, entries := d.task("work", 1)
 	if got.State != "done" || got.Result != "The plan is ready." || got.NeedsYou {
@@ -748,7 +748,7 @@ func TestWebrev(t *testing.T) {
 		t.Errorf("webrev got %q, want %q", submitted, want)
 	}
 	d.passes("work")
-	u.run("finish 'The plan is ready.' --good")
+	u.run("finish 'The plan is ready.' --good --no-branch")
 	u.end("")
 	if got, _ := d.task("work", 1); got.State != "done" || got.NeedsYou {
 		t.Errorf("task = %+v, want it in Done", got)
@@ -923,7 +923,7 @@ func TestSeparation(t *testing.T) {
 	_, _, before := d.request("personal", "GET", "/api/state", "")
 	d.send("work", 0, "Try it")
 	u := d.next(routers["work"], "Try it")
-	const agentCommands = "stage planning x,plan 0 x,need x,review x x,finish x --good,moved x,reply 1 x,history"
+	const agentCommands = "stage planning x,plan 0 x,need x,review x x,finish x --good --no-branch,moved x,reply 1 x,history"
 	const routerCommands = "tasks,projects,show 1,history 1,start 1 api x,forward 1 1,offer 1 1,answer 1 x,say x,ask 1 1 x,done 1,settle 1 ABCDEF-1 result"
 	for by, commands := range map[*turn]string{last["work"]: agentCommands, u: routerCommands} {
 		for command := range strings.SplitSeq(commands, ",") {
@@ -953,7 +953,7 @@ func TestSeparation(t *testing.T) {
 	last["personal"].end("")
 	got, _ := d.task("personal", 1)
 	d.post("personal", fmt.Sprintf("/api/questions/%d/answer", got.Questions[0].ID), object{"text": "blue"})
-	d.next(agents["personal"], "blue").run("finish 'Ready.' --good")
+	d.next(agents["personal"], "blue").run("finish 'Ready.' --good --no-branch")
 	if got, _ := d.task("personal", 1); got.State != "done" || d.server("personal") != server {
 		t.Errorf("task of personal = %+v, server %+v, want it done by %+v", got, d.server("personal"), server)
 	}

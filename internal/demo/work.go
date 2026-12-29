@@ -1,6 +1,7 @@
 package demo
 
 import (
+	"github.com/asphodel-labs/taskhub/internal/git"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
@@ -23,7 +24,7 @@ const longResult = `| Size of the file | Before | Now |
 
 > Archives written from now on cannot be read by version 1.
 
-Merged as [#59](https://example.com/backup/pull/59), see also https://example.com/backup/commit/4be1c09d2f77.`
+The pull request is [#59](https://example.com/backup/pull/59), see also https://example.com/backup/commit/4be1c09d2f77.`
 
 // planDocument has every kind of block that a note can belong to.
 const planDocument = `---
@@ -88,7 +89,7 @@ var steps = []step{
 	stage(228, 1, "analyzing", "Measuring which request is slow", 50),
 	start(222, "web/docs", "Broken links in the setup guide", "check all links in the setup guide"),
 	stage(221, 2, "implementing", "Following each link in the guide", 15),
-	finish(208, 2, store.ResultGood, "Four links were broken, all in the section about Linux. They point to the new pages now, and a check in the build finds broken links from now on."),
+	finishOn(208, 2, store.Branch{Name: "main", Commit: "2", Place: git.Merged}, "Four links were broken, all in the section about Linux. They point to the new pages now, and a check in the build finds broken links from now on."),
 	stage(205, 1, "implementing", "The list asks for each picture separately; joining the requests", 25),
 	finish(182, 1, store.ResultGood, "The list loads in **0.6 seconds** instead of 4. It asked for the pictures one by one, now they come with the list. Merged as [#214](https://example.com/shop/214)."),
 	start(178, "tools/backup", "Nightly backup fails on large files", "the nightly backup stops at files over 2 GB"),
@@ -100,7 +101,7 @@ var steps = []step{
 	ask(155, "which projects have open work right now?", "Two:\n\n- **tools/backup**: #3, the nightly backup fails on large files\n- nothing in **web/shop** and **web/docs**, their tasks are finished"),
 	stage(150, 3, "implementing", "The file size is kept in 32 bits; changing it to 64", 25),
 	pull(132, 3, store.PullStatus{Title: "Keep the file size in 64 bits", State: store.PullOpen, Checks: "FAILURE", Mergeable: "CONFLICTING", Review: "REVIEW_REQUIRED"}, "https://github.com/example/backup/pull/59"),
-	finish(131, 3, store.ResultGood, "Files of any size are backed up. The size was kept in 32 bits. The backup of last night ran again and is complete.\n\n"+longResult),
+	finishOn(131, 3, store.Branch{Name: "large-files", Commit: "3", Place: git.Unmerged, Missing: 3}, "Files of any size are backed up. The size was kept in 32 bits. The backup of last night ran again and is complete.\n\n"+longResult),
 
 	start(131, "web/shop", "Move the shop to the new payment service", "move payments to the new service, keep the old one as a fallback until next week"),
 	stage(129, 5, "planning", "Reading how both services report a failed payment", 150),

@@ -141,6 +141,14 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 
 **Follow a task.** The list shows the stage, the steps and the estimated time. Click a task for its conversation. A text that you write there goes to its agent, also while it works or after the task is finished.
 
+**Done, but not in use yet.** A finished task shows what is left:
+
+- **Not merged**: the main branch lacks commits of its branch. The task stays in the list, also after a day, until they are merged.
+- **Merged, not pushed**: the work is only in your local main branch. A repository without a main branch on `origin` never shows this.
+- **Session open**: the session of the agent is still there.
+
+The agent names its branch with the result, and is told to ask you before that what happens with an unmerged one. The hub checks the branch with git every 15 seconds while the page is open, and reads `origin` as you fetched it last. A pull request of the task that was merged on GitHub counts as merged and pushed. The hub cannot see whether something is installed or deployed: the agent is told to write that in the result, after "To use it:". Tasks that were finished before this version have no label for their branch.
+
 **Use a skill.** Type `/` in the box of a task. The list shows the skills that its agent has: yours, those of your plugins and those of the project. Keep typing to search, ↑ and ↓ move, Enter or Tab takes the name, and Esc closes the list. Add what the skill needs, and send it.
 
 - The hub asks Claude Code for the list each time you type `/`, without a prompt to a model. If that fails, the box says so, and a name that you type yourself still works.

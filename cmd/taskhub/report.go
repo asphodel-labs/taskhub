@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/asphodel-labs/taskhub/internal/config"
+	"github.com/asphodel-labs/taskhub/internal/execx"
 	"github.com/asphodel-labs/taskhub/internal/prompts"
 	"github.com/asphodel-labs/taskhub/internal/report"
 	"github.com/asphodel-labs/taskhub/internal/route"
@@ -53,6 +54,6 @@ func sessionEnv(inv invocation) (report.Env, error) {
 	return report.Env{
 		Hub: inv.hub, DataDir: dir, Command: prompts.QuotedCommand(binary, inv.hub),
 		RunID: os.Getenv("TASKHUB_RUN"), PaneID: os.Getenv("AGTERM_PANE_ID"),
-		ConversationID: os.Getenv("CLAUDE_CODE_SESSION_ID"), Stdout: inv.stdout,
+		ConversationID: os.Getenv("CLAUDE_CODE_SESSION_ID"), Stdout: inv.stdout, Git: execx.Exec{},
 	}, nil
 }

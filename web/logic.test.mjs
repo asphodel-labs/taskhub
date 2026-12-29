@@ -17,6 +17,22 @@ function task(change = {}) {
 const question = (change = {}) => ({ id: 1, source: 'need', text: 'Which **one**?', auto_at: 0, ...change });
 const state = (tasks, journal = []) => ({ tasks, journal });
 
+test('what is left after a task is finished', () => {
+  const done = (change) => task({ state: 'done', result_kind: 'good', result: 'ok', run: { session: false }, branch: null, ...change });
+  const branch = (place, missing = 0) => ({ name: 'topic', place, missing });
+  for (const [change, labels, line] of [
+    [{}, [], 'Completed. Write'],
+    [{ branch: branch('unmerged', 1) }, ['Not merged'], 'Completed. 1 commit of the branch topic is not in the main branch. Write'],
+    [{ branch: branch('unmerged', 3), run: { session: true } }, ['Not merged', 'Session open'], 'Completed. 3 commits of the branch topic are not'],
+    [{ branch: branch('merged') }, ['Merged, not pushed'], 'Completed. The work is in the local main branch, but not on origin. Write'],
+    [{ state: 'running', run: { session: true } }, [], ''],
+  ]) {
+    assert.deepEqual(logic.leftovers(done(change)).map(({ text }) => text), labels);
+    assert.ok(logic.headline(done(change), 0).startsWith(line), logic.headline(done(change), 0));
+  }
+  assert.ok(logic.matches(done({ branch: branch('unmerged', 3) }), 'not merged', now));
+});
+
 test('status of each state', () => {
   const steps = ['read', 'write'];
   for (const [change, key, label, text] of [

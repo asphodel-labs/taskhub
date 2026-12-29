@@ -71,3 +71,59 @@ func TestOnMainFails(t *testing.T) {
 		t.Errorf("without a main branch = %+v, %v, %d calls", c, err, len(g.calls))
 	}
 }
+
+// history is a repository: commits has what each ref lacks of a commit, as "commit ref", and tips the last commit of a branch.
+type history struct {
+	refs   string
+	tips   map[string]string
+	lacked map[string]string
+}
+
+func (h history) Run(_ context.Context, _, _ string, args ...string) (string, string, int, error) {
+	switch args = args[2:]; args[0] {
+	case "for-each-ref":
+		return h.refs, "", 0, nil
+	case "rev-parse":
+		name := strings.TrimSuffix(strings.TrimPrefix(args[len(args)-1], "refs/heads/"), "^{commit}")
+		if tip := h.tips[name]; tip != "" {
+			return tip + "\n", "", 0, nil
+		}
+		return "", "", 1, nil
+	}
+	if n := h.lacked[args[2]+" "+strings.Join(args[4:], " ")]; n != "" { // rev-list --count COMMIT --not REF...
+		return n + "\n", "", 0, nil
+	}
+	return "0\n", "", 0, nil
+}
+
+func TestLocate(t *testing.T) {
+	const both = "refs/heads/main refs/remotes/origin/main"
+	refs := "refs/heads/main \nrefs/remotes/origin/main \n"
+	for _, tt := range []struct {
+		name, refs, commit string
+		tips, lacked       map[string]string
+		place              Place
+		last               string
+		missing            int
+	}{
+		{"not merged", refs, "", map[string]string{"topic": "a"}, map[string]string{"a " + both: "3"}, Unmerged, "a", 3},
+		{"not pushed", refs, "", map[string]string{"topic": "a"}, map[string]string{"a refs/remotes/origin/main": "2"}, Merged, "a", 0},
+		{"pushed", refs, "", map[string]string{"topic": "a"}, nil, Done, "a", 0},
+		{"without origin", "refs/heads/main \n", "", map[string]string{"topic": "a"}, nil, Done, "a", 0},
+		{"without a main branch", "refs/heads/topic \n", "", map[string]string{"topic": "a"}, map[string]string{"a ": "4"}, Unmerged, "a", 4},
+		{"merged and deleted", refs, "a", nil, nil, Done, "a", 0},
+		{"deleted without a merge", refs, "a", nil, map[string]string{"a " + both: "1"}, Unmerged, "a", 1},
+		{"rebased and merged", refs, "a", map[string]string{"topic": "b"}, map[string]string{"a " + both: "1"}, Done, "b", 0},
+		{"new work after the merge", refs, "a", map[string]string{"topic": "b"}, map[string]string{"b " + both: "1"}, Done, "a", 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			place, last, missing, err := Locate(t.Context(), history{tt.refs, tt.tips, tt.lacked}, "/p", "topic", tt.commit)
+			if err != nil || place != tt.place || last != tt.last || missing != tt.missing {
+				t.Errorf("got %s at %s, %d missing, %v", place, last, missing, err)
+			}
+		})
+	}
+	if _, _, _, err := Locate(t.Context(), history{refs: refs}, "/p", "topic", ""); !errors.Is(err, ErrNoBranch) {
+		t.Errorf("unknown branch: %v", err)
+	}
+}

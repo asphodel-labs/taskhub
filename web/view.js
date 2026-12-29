@@ -151,26 +151,48 @@ export function lastDay({ day, numbers, hours, projects, stages, code }) {
 
 // --- one task ---
 
-/** Makes the head of an open task. */
-export function taskHead({ task, messages, time, autopilot }) {
-  const { key, label } = logic.status(task, time);
-  const queued = messages.filter((entry) => entry.recipient === 'task' && entry.author === 'user' && entry.state === 'queued').length;
-  const reported = logic.reportedAt(messages);
+/** Makes the buttons of a task, for its head and for the menu of its row. */
+function taskButtons(task, autopilot) {
   const can = logic.buttons(task);
   const { id: run, turn, turn_no: turnNo } = task.run;
   const seen = { task: task.id, run, turn, 'turn-no': turnNo, state: task.state };
   const own = autopilot ? 'on for all' : task.autopilot ? 'on' : 'off';
   return [
+    can.open ? button([icon('session'), 'Open session'], 'open', { task: task.id }) : null,
+    logic.isDone(task) ? null : button([icon('autopilot'), 'Autopilot ', h('b', {}, own)], 'autopilot-task', { task: task.id, on: String(!task.autopilot) },
+      { class: 'switch', 'aria-pressed': String(task.autopilot || autopilot), title: autopilot ? 'Autopilot is on for all tasks' : 'Gives the recommended answer after a countdown' }),
+    can.stop ? button([icon('stop'), 'Stop'], 'stop', { task: task.id, run, 'turn-no': turnNo }, { title: 'Interrupts the main agent. A second agent keeps running.' }) : null,
+    can.restart ? button([icon('restart'), 'Start again'], 'restart', seen, { class: 'main' }) : null,
+    can.close ? button('Close session', 'close', { ...seen, ask: can.ask }) : null,
+  ].filter(Boolean);
+}
+
+/** Makes the entries of the menu of a row. */
+export function menuItems(task, autopilot) {
+  const items = taskButtons(task, autopilot);
+  for (const item of items) {
+    const checked = item.getAttribute('aria-pressed');
+    item.removeAttribute('class');
+    item.removeAttribute('aria-pressed');
+    item.setAttribute('role', checked === null ? 'menuitem' : 'menuitemcheckbox');
+    item.tabIndex = -1;
+    if (checked !== null) {
+      item.setAttribute('aria-checked', checked);
+    }
+  }
+  return items;
+}
+
+/** Makes the head of an open task. */
+export function taskHead({ task, messages, time, autopilot }) {
+  const { key, label } = logic.status(task, time);
+  const queued = messages.filter((entry) => entry.recipient === 'task' && entry.author === 'user' && entry.state === 'queued').length;
+  const reported = logic.reportedAt(messages);
+  return [
     h('div', { class: 'line head' },
       h('h2', { id: 'side-title', tabindex: '-1' }, task.title),
       button(icon('remove'), 'back', {}, { class: 'back', 'aria-label': 'Back to the overview', title: 'Back to the overview (Esc)' })),
-    h('div', { class: 'tools' },
-      can.open ? button([icon('session'), 'Open session'], 'open', { task: task.id }) : null,
-      logic.isDone(task) ? null : button([icon('autopilot'), 'Autopilot ', h('b', {}, own)], 'autopilot-task', { task: task.id, on: String(!task.autopilot) },
-        { class: 'switch', 'aria-pressed': String(task.autopilot || autopilot), title: autopilot ? 'Autopilot is on for all tasks' : 'Gives the recommended answer after a countdown' }),
-      can.stop ? button([icon('stop'), 'Stop'], 'stop', { task: task.id, run, 'turn-no': turnNo }, { title: 'Interrupts the main agent. A second agent keeps running.' }) : null,
-      can.restart ? button([icon('restart'), 'Start again'], 'restart', seen, { class: 'main' }) : null,
-      can.close ? button('Close session', 'close', { ...seen, ask: can.ask }) : null),
+    h('div', { class: 'tools' }, ...taskButtons(task, autopilot)),
     h('div', { class: 'line facts' }, projectName('span', task.project), number(task.id), h('span', { class: `chip ${key}` }, label),
       reported ? h('span', { class: 'time' }, `reported ${logic.duration(time - reported)} ago`) : null),
     h('p', { class: 'step' }, logic.headline(task, queued)),
@@ -185,7 +207,7 @@ export function conversation({ task, messages, time, autopilot, state, notes }) 
   const held = logic.heldUp(messages, task.state === 'lost');
   const lines = logic.foldNotes(logic.conversation(messages, task)).map((entry) => ({ at: entry.at, line: entry.notes ? notesLine(entry) : entryLine(entry, task, held.get(entry.id), notes) }));
   const words = logic.openQuestion(task); // last, because the box below answers it
-  const card = (question) => questionCard(question, asked.get(question.id), time, autopilot || task.autopilot, state(question));
+  const card = (question) => questionCard(question, task.id, asked.get(question.id), time, autopilot || task.autopilot, state(question));
   const cards = [...task.questions.filter((question) => question !== words).map(card), ...task.offers.map(offerCard), words ? card(words) : null];
   return [h('ol', { class: 'chat', 'data-key': `task${task.id}` }, ...withDays(lines, time)), h('div', { class: task.questions.length > 1 ? 'cards several' : 'cards', 'data-key': `cards${task.id}` }, ...cards)];
 }
@@ -281,16 +303,18 @@ const actionList = (actions, whole) => (actions.length === 0 ? null : h('ul', { 
 const documentLine = (question, name, notes) => h('div', { class: 'line document', 'data-key': 'document' }, button('Open document', 'document', { question }),
   h('span', { class: 'name' }, name), notes ? h('span', { class: 'chip' }, notes) : null);
 
-function questionCard(question, entry, time, autopilot, { at, picked, sending, notes }) {
+function questionCard(question, task, entry, time, autopilot, { at, picked, sending, notes }) {
   const { id, options, source } = question;
   const title = `question${id}`;
   const left = question.auto_at ? Math.max(0, question.auto_at - time) : null;
   return h('section', { class: `card from-${source}`, 'data-key': `q${id}`, 'data-question': id, 'aria-labelledby': title },
-    left === null ? h('h3', { class: 'asks', id: title }, logic.cardTitle(source, entry?.author, question.document))
+    left === null ? h('h3', { class: 'asks', id: title }, logic.cardTitle(question.second ? 'need' : source, entry?.author, question.document))
       : h('div', { class: 'countdown', role: 'timer', 'data-share': Math.min(100, left / countdownTime * 100).toFixed(1) },
         h('h3', { class: 'asks', id: title }, icon('autopilot'), logic.countdown(question, time)), button('Take over', 'hold', { question: id })),
     // with keys the options stay the same elements, and keep the focus, when the countdown comes or goes
     h('div', { 'data-key': 'asked' }, requestBody(question.text, question.html), pictures(entry?.images ?? [])),
+    question.second ? h('div', { class: 'line', 'data-key': 'second' }, button('Open session', 'open', { task }),
+      h('span', { class: 'help' }, options.length === 0 ? 'This can be answered only there.' : 'Shows the whole screen of the second agent.')) : null,
     question.document ? documentLine(id, question.document, notes > 0 ? logic.several(notes, 'note') : '') : null,
     options.length === 0 ? null : h('div', { class: 'options', 'data-key': 'options', role: 'radiogroup', 'aria-labelledby': title }, ...options.map((_, index) => {
       const { text, recommended, scope } = logic.option(question, index);

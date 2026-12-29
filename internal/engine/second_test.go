@@ -1,11 +1,15 @@
 package engine
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
 // TestSecondLineWithGitHubAccount runs the line in a shell with a fake gh.
@@ -28,5 +32,64 @@ func TestSecondLineWithGitHubAccount(t *testing.T) {
 		if got := strings.TrimSpace(string(out)); err != nil || got != "/a b auth token --hostname github.com --user me" {
 			t.Errorf("%s: %q, %v", shell, got, err)
 		}
+	}
+}
+
+const askScreen = "────────\n Run %s?\n ❯ 1. Yes\n   2. No\n\n esc to cancel"
+
+func TestSecondDialog(t *testing.T) {
+	w := newWorld(t, "agent.second = ['codex']")
+	w.newTask("a")
+	run := w.active(1)
+	s := w.session(run.SessionID)
+	s.Surfaces, s.HasSplit = append(s.Surfaces, pane{ID: "right-1", Kind: "right"}), true
+	w.screens = map[string]string{"right-1": "› Ask Codex to do anything"}
+	open := func() []store.Question {
+		t.Helper()
+		card, _, _, _, err := w.store.Conversation(t.Context(), 1)
+		w.must(err)
+		return card.Questions
+	}
+	look := func() { w.clock += lookSecond; w.pass() }
+	look()
+	look()
+
+	w.screens["right-1"] = fmt.Sprintf(askScreen, "ls")
+	look()
+	if got := open(); len(got) != 0 {
+		t.Errorf("after one look: %+v", got)
+	}
+	w.pass() // too early to confirm
+	if got := open(); len(got) != 0 {
+		t.Errorf("at once: %+v", got)
+	}
+	w.clock += interval
+	w.pass()
+	got := open()
+	if len(got) != 1 || got[0].Text != store.SecondAsks+"Run ls?" || !slices.Equal(got[0].Options, []string{"Yes", "No"}) || got[0].Pane != "right-1" {
+		t.Fatalf("questions = %+v", got)
+	}
+	w.send(1, "go on") // the main agent still gets texts
+	w.pass()
+	if len(w.returned) != 1 {
+		t.Errorf("returned = %q", w.returned)
+	}
+
+	w.restartServer()
+	w.screens["right-1"] = "› Ask Codex to do anything"
+	look()
+	if got := open(); len(got) != 1 {
+		t.Errorf("after one look without it: %+v", got)
+	}
+	look()
+	if got := open(); len(got) != 0 {
+		t.Errorf("after the dialog: %+v", got)
+	}
+
+	w.screens["right-1"], s.SplitShell = fmt.Sprintf(askScreen, "rm"), "fish"
+	look()
+	look()
+	if got := open(); len(got) != 0 {
+		t.Errorf("without an agent in the pane: %+v", got)
 	}
 }

@@ -34,6 +34,7 @@ test('status of each state', () => {
     [{ needs_you: true, questions: [question()] }, 'needs', 'Needs your answer', 'Which one?'],
     [{ needs_you: true, questions: [question({ document: 'plan.md' })] }, 'needs', 'Needs your review', 'Which one?'],
     [{ needs_you: true, questions: [question({ source: 'permission' })] }, 'needs', 'Needs your permission', 'Which one?'],
+    [{ needs_you: true, questions: [question({ source: 'permission', second: true })] }, 'needs', 'Needs your answer', 'Which one?'],
     [{ needs_you: true, offers: [{ text: 'push it' }] }, 'needs', 'Needs your approval', 'push it'],
     [{ needs_you: true, state: 'done', result_kind: 'answer', result: '42' }, 'needs', 'Answer ready', '42'],
   ]) {
@@ -226,6 +227,7 @@ test('options', () => {
 test('a permission request keeps each character of the command', () => {
   assert.deepEqual(logic.request('Claude wants to run:\nrm *_old*\n# done'), { head: 'Claude wants to run:', detail: 'rm *_old*\n# done' });
   assert.deepEqual(logic.request('Claude wants to fetch a page'), { head: 'Claude wants to fetch a page', detail: '' });
+  assert.deepEqual(logic.request('The second agent asks:\nRun *a*?'), { head: 'The second agent asks:', detail: 'Run *a*?' });
   assert.equal(logic.request('Which **one**?'), null);
 });
 
@@ -362,6 +364,15 @@ test('buttons of a task', () => {
   assert.deepEqual(names(of({ state: 'lost' }, { state: 'ended', session: false })), ['restart']);
   assert.equal(of({ state: 'done' }, { turn: 'idle' }).ask, '');
   assert.match(of({ state: 'done' }).ask, /at work again/);
+});
+
+test('keys and place of a menu', () => {
+  assert.deepEqual(['ArrowDown', 'ArrowUp', 'Home', 'End', 'a'].map((key) => logic.menuMove(key, 1, 3)), [2, 0, 0, 2, -1]);
+  assert.deepEqual([logic.menuMove('ArrowDown', 2, 3), logic.menuMove('ArrowUp', 0, 3)], [0, 2]);
+  assert.deepEqual([logic.menuMove('ArrowDown', -1, 3), logic.menuMove('ArrowUp', -1, 3)], [0, 2]);
+  assert.equal(logic.menuStart(50, 100, 400), 50);
+  assert.equal(logic.menuStart(350, 100, 400), 300);
+  assert.equal(logic.menuStart(50, 100, 80), 0);
 });
 
 test('links of a result', () => {

@@ -66,7 +66,7 @@ type Server struct {
 	refresh   chan struct{} // asks for a check of the pull requests now
 	lastRead  atomic.Int64  // when a page asked last, in Unix milliseconds
 
-	mu    sync.Mutex
+	mu    sync.Mutex         // also while a key is pressed
 	stops map[turn]time.Time // when Esc was pressed, or may have been
 
 	codeMu   sync.Mutex // held while git works
@@ -170,6 +170,7 @@ func (s *Server) handler() http.Handler {
 		"/api/messages/{id}/arrived": s.arrived,
 		"/api/messages/{id}/discard": s.discard,
 		"/api/messages/{id}/dismiss": s.dismiss,
+		"/api/files/open":            s.openFile,
 		"/api/pulls/refresh":         s.refreshPulls,
 		"/api/pulls/{id}/fix":        s.fixPull,
 		"/api/tasks/{id}/stop":       s.stop,

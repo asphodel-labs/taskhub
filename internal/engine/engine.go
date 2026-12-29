@@ -53,6 +53,7 @@ type Engine struct {
 	starts map[string]*start // by run, only of runs that have not started yet
 	// occupied are the runs whose input line was not empty at the last look.
 	occupied map[string]occupied
+	seconds  map[string]*second // by run, what the screen of its second agent showed
 
 	// projects are the sessions of projects that this pass has opened, by the project's path: the tree of the pass does
 	// not have them.
@@ -78,7 +79,7 @@ type start struct {
 func New(o Options) *Engine {
 	o.Runner = deadline{o.Runner}
 	return &Engine{Options: o, window: agterm.NewWindow(o.Runner, o.WindowID), wake: make(chan struct{}, 1),
-		now: time.Now, sleep: sleep, starts: map[string]*start{}, occupied: map[string]occupied{}}
+		now: time.Now, sleep: sleep, starts: map[string]*start{}, occupied: map[string]occupied{}, seconds: map[string]*second{}}
 }
 
 // Wake starts a pass at once, for example after a new message.
@@ -214,6 +215,7 @@ func (e *Engine) forget(runs []store.Run) {
 	}
 	maps.DeleteFunc(e.starts, func(id string, _ *start) bool { return states[id] != store.RunStarting })
 	maps.DeleteFunc(e.occupied, func(id string, _ occupied) bool { return states[id] == "" })
+	maps.DeleteFunc(e.seconds, func(id string, _ *second) bool { return states[id] == "" })
 }
 
 // deadline gives each command its own time limit.

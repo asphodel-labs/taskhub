@@ -42,7 +42,7 @@ func (e *Engine) follow(ctx context.Context, run store.Run, sessions []agterm.Se
 		err = errors.Join(err, e.sendText(ctx, run.ID, session))
 	}
 	if run.TaskID != 0 {
-		err = errors.Join(err, e.silence(ctx, run))
+		err = errors.Join(err, e.second(ctx, run, session), e.silence(ctx, run))
 	}
 	return err
 }

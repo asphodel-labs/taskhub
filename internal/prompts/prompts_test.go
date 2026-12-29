@@ -41,6 +41,15 @@ func TestAgentUsesReview(t *testing.T) {
 	}
 }
 
+// A click opens a relative name in the project's folder, or for the router in the root.
+func TestFileNames(t *testing.T) {
+	for want, got := range map[string]string{"make a link with the full path": Agent(command), "has its path from this folder": Router(command)} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the text does not say %q", want)
+		}
+	}
+}
+
 // Only the note that wakes an idle agent tells it to go on by itself, see HookText.
 func TestAgentDoesNotGoOnByItself(t *testing.T) {
 	if got := Agent(command); !strings.Contains(got, "Go on with the earlier work only if the user's words or a note from taskhub tell you to go on.") {

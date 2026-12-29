@@ -12,6 +12,7 @@ import (
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/renderer"
 	"github.com/yuin/goldmark/renderer/html"
+	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 )
 
@@ -37,10 +38,15 @@ func without(parsers []util.PrioritizedValue, unwanted any) []util.PrioritizedVa
 	return slices.DeleteFunc(parsers, func(p util.PrioritizedValue) bool { return p.Value == unwanted })
 }
 
-// toHTML returns safe HTML for a text that the user did not write.
-func toHTML(text string) (string, error) {
+// toHTML returns safe HTML for a text that the user did not write. The names of files that exist become buttons;
+// relative ones start in the given folder.
+func toHTML(source string, in folder) (string, error) {
 	var b bytes.Buffer
-	if err := markdown.Convert([]byte(text), &b); err != nil {
+	doc := markdown.Parser().Parse(text.NewReader([]byte(source)))
+	if err := markFiles(doc, []byte(source), in); err != nil {
+		return "", fmt.Errorf("find files: %w", err)
+	}
+	if err := markdown.Renderer().Render(&b, []byte(source), doc); err != nil {
 		return "", fmt.Errorf("render markdown: %w", err)
 	}
 	return b.String(), nil
@@ -52,6 +58,7 @@ func toHTML(text string) (string, error) {
 type links struct{}
 
 func (l links) RegisterFuncs(r renderer.NodeRendererFuncRegisterer) {
+	r.Register(kindFile, renderFile)
 	r.Register(ast.KindLink, func(w util.BufWriter, _ []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
 		link(w, util.URLEscape(n.(*ast.Link).Destination, true), entering)
 		return ast.WalkContinue, nil

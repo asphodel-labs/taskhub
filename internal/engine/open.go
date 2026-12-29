@@ -213,6 +213,9 @@ func (e *Engine) launchIn(ctx context.Context, run *store.Run, sessionID, pane s
 
 // projectSession returns the id of the session under which the project's tasks are shown.
 func (e *Engine) projectSession(ctx context.Context, path string, sessions []agterm.Session) (string, error) {
+	if id := e.projects[path]; id != "" {
+		return id, nil
+	}
 	for _, s := range sessions {
 		if s.Parent != "" {
 			continue
@@ -231,7 +234,11 @@ func (e *Engine) projectSession(ctx context.Context, path string, sessions []agt
 	}
 	for _, p := range projects {
 		if p.Path == path {
-			return e.window.OpenSession(ctx, p.Workspace, p.Path, p.Name)
+			id, err := e.window.OpenSession(ctx, p.Workspace, p.Path, p.Name)
+			if err == nil {
+				e.projects[path] = id
+			}
+			return id, err
 		}
 	}
 	return "", fmt.Errorf("%s is no longer a project of this hub", path)

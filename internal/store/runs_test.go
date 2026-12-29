@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -212,6 +213,309 @@ func TestRenewRun(t *testing.T) {
 	}
 	if got := run(t, s, id); got.Claude.PID != 2 || got.SessionID != "s" || got.PaneID != "p" || got.TaskID != r.TaskID {
 		t.Errorf("run = %+v, want the second launch in the first session", got)
+	}
+}
+
+// The router can ask the agent of a task whose session is still starting.
+func TestRenewRunWithQuestion(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	router := activeRun(t, s, 0)
+	msg := routed(t, s, router, "how far is it?")
+	r, err := s.StartRun(ctx, newTask(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetRunSession(ctx, r.ID, "s", "p"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Ask(ctx, router, msg, r.TaskID, "How far is it?"); err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.RenewRun(ctx, r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LaunchRun(ctx, id, "p", "/root", Process{PID: 1}); err != nil {
+		t.Fatal(err)
+	}
+	agent := Caller{RunID: id, PaneID: "p", ConversationID: "c"}
+	bind(t, s, agent)
+	if _, err := s.ClaimWake(ctx, agent, withReceipt); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Reply(ctx, agent, 1, "half"); err != nil {
+		t.Errorf("reply of the renewed run: %v", err)
+	}
+}
+
+// startedAgain is a second run of a task whose first run got its text and ended.
+func startedAgain(t *testing.T, s *Store) Caller {
+	t.Helper()
+	id := newTask(t, s)
+	c, _ := launched(t, s, id, "fix it")
+	endTurn(t, s, c)
+	endRunNow(t, s, c.RunID)
+	if err := s.SetTaskState(t.Context(), id, TaskNew); err != nil {
+		t.Fatal(err)
+	}
+	return startingRun(t, s, id)
+}
+
+func continueNotes(t *testing.T, s *Store) (states []string) {
+	t.Helper()
+	_, err := s.Read(t.Context(), func(tx *sql.Tx) (err error) {
+		states, err = queryTexts(t.Context(), tx, `SELECT state FROM messages WHERE `+isContinueNote+` ORDER BY id`)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return states
+}
+
+func TestNoteAboutContinuedTask(t *testing.T) {
+	s := newStore(t)
+	c := startedAgain(t, s)
+	other, err := s.CreateTask(t.Context(), "Other", "/root/web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	activeRun(t, s, other)
+	if got := continueNotes(t, s); len(got) > 0 {
+		t.Errorf("notes before SessionStart and for a first run = %q, want none", got)
+	}
+	bind(t, s, c)
+	bind(t, s, c) // after a compaction
+	third := newTask(t, s)
+	activeRun(t, s, third) // its note is about another task, and goes later
+	d, err := s.ClaimWake(t.Context(), c, withReceipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := message(t, s, d.MessageID)
+	const want = `The user clicked Start again. This session continues task #1 "Title" from an earlier session. ` +
+		"Other tasks that are running now:\n- #2 \"Other\" in /root/web"
+	if m.Author != AuthorSystem || m.TaskID != 1 || !m.IdleOnly || m.Body != want {
+		t.Errorf("note = %+v, want %q", m, want)
+	}
+	if got := continueNotes(t, s); !slices.Equal(got, []string{"sending"}) {
+		t.Errorf("notes = %q, want one", got)
+	}
+}
+
+// A text of the user tells the agent what to do, so it needs no note.
+func TestNoNoteWithTextOfUser(t *testing.T) {
+	ctx := t.Context()
+	for name, test := range map[string]func(*testing.T, *Store){
+		"text is the first prompt": func(t *testing.T, s *Store) {
+			c := startedAgain(t, s)
+			queue(t, s, 1, "go on")
+			if _, err := s.ClaimLaunch(ctx, c.RunID); err != nil {
+				t.Fatal(err)
+			}
+			bind(t, s, c)
+		},
+		"text came after the launch": func(t *testing.T, s *Store) {
+			c := startedAgain(t, s)
+			queue(t, s, 1, "go on")
+			bind(t, s, c)
+		},
+		"text is pasted before the note goes": func(t *testing.T, s *Store) {
+			c := startedAgain(t, s)
+			bind(t, s, c)
+			msg := queue(t, s, 1, "go on")
+			if d := pasted(t, s, c.RunID); d.MessageID != msg {
+				t.Errorf("pasted message %d, want the user's %d", d.MessageID, msg)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStore(t)
+			test(t, s)
+			if got := continueNotes(t, s); len(got) > 0 {
+				t.Errorf("notes = %q, want none", got)
+			}
+		})
+	}
+}
+
+// The user must first decide about a text that the last session may not have read.
+func TestNoteWaitsForDecision(t *testing.T) {
+	for _, again := range []bool{false, true} {
+		t.Run(fmt.Sprintf("resend: %v", again), func(t *testing.T) {
+			s := newStore(t)
+			ctx := t.Context()
+			id := newTask(t, s)
+			msg := queue(t, s, id, "fix it")
+			first := startingRun(t, s, id)
+			if _, err := s.ClaimLaunch(ctx, first.RunID); err != nil {
+				t.Fatal(err)
+			}
+			endRunNow(t, s, first.RunID)
+			wantState(t, s, msg, MessageUncertain)
+			if err := s.SetTaskState(ctx, id, TaskNew); err != nil {
+				t.Fatal(err)
+			}
+			c := activeRun(t, s, id)
+			if d, err := s.ClaimWake(ctx, c, withReceipt); !errors.Is(err, ErrNoMessage) {
+				t.Fatalf("claim = %+v, %v, want nothing yet", d, err)
+			}
+			d := delivery(t, s, 1)
+			if again {
+				resend(t, s, d)
+				pasted(t, s, c.RunID)
+				if got := continueNotes(t, s); len(got) > 0 {
+					t.Errorf("notes = %q, want none", got)
+				}
+				return
+			}
+			if err := s.Arrived(ctx, msg, d.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.ClaimWake(ctx, c, withReceipt); err != nil {
+				t.Errorf("claim after the decision: %v", err)
+			}
+		})
+	}
+}
+
+// The user's words come first, so the agent must not go on by itself after them.
+func TestNoteAndWordsOfUser(t *testing.T) {
+	ctx := t.Context()
+	waits := func(t *testing.T, s *Store, c Caller, want error) {
+		t.Helper()
+		if d, err := s.ClaimWake(ctx, c, withReceipt); !errors.Is(err, want) {
+			t.Errorf("claim = %+v, %v, want %v", d, err, want)
+		}
+	}
+	setup := func(t *testing.T) (*Store, Caller) {
+		s := newStore(t)
+		c := startedAgain(t, s)
+		bind(t, s, c)
+		return s, c
+	}
+	for _, byUser := range []bool{true, false} {
+		t.Run(fmt.Sprintf("prompt in the terminal, by the user: %v", byUser), func(t *testing.T) {
+			s, c := setup(t)
+			startTurn(t, s, c, "wait for me")
+			endTurn(t, s, c)
+			waits(t, s, c, ErrNoMessage)
+			if got := continueNotes(t, s); !slices.Equal(got, []string{"queued"}) {
+				t.Errorf("notes = %q, want one that waits for the log", got)
+			}
+			settle(t, s, c, "wait for me", byUser)
+			if !byUser {
+				waits(t, s, c, nil)
+				return
+			}
+			waits(t, s, c, ErrNoMessage)
+			if got := continueNotes(t, s); len(got) > 0 {
+				t.Errorf("notes = %q, want none", got)
+			}
+		})
+	}
+	t.Run("text while the agent answers the router", func(t *testing.T) {
+		s, c := setup(t)
+		startTurn(t, s, c, "wake of an ask")
+		queue(t, s, 1, "wait for me")
+		if _, err := s.ClaimTool(ctx, c, func(Message, string) (string, bool) { return "", false }); !errors.Is(err, ErrNoMessage) {
+			t.Errorf("a text that is too long: %v, want ErrNoMessage", err)
+		}
+		if got := continueNotes(t, s); !slices.Equal(got, []string{"queued"}) {
+			t.Errorf("notes = %q, want one until the text goes", got)
+		}
+		d, err := s.ClaimTool(ctx, c, withReceipt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RecordLog(ctx, c.RunID, LogRead{HookTexts: []string{d.Text}}); err != nil {
+			t.Fatal(err)
+		}
+		endTurn(t, s, c)
+		waits(t, s, c, ErrNoMessage)
+		if got := continueNotes(t, s); len(got) > 0 {
+			t.Errorf("notes = %q, want none", got)
+		}
+	})
+}
+
+// A note without proof is never sent again. While its session runs, the user can discard it. After that there is
+// nothing to decide: Start again gives the next session its own.
+func TestNoteWithoutProof(t *testing.T) {
+	ctx := t.Context()
+	for _, given := range []bool{true, false} { // the delivery was given up before the end of the run
+		t.Run(fmt.Sprintf("given up before the end: %v", given), func(t *testing.T) {
+			s := newStore(t)
+			c := startedAgain(t, s)
+			bind(t, s, c)
+			d, err := s.ClaimWake(ctx, c, withReceipt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if given {
+				markUncertain(t, s, d.ID)
+				if err := s.Resend(ctx, d.MessageID, d.ID); !errors.Is(err, ErrStale) {
+					t.Errorf("Resend in its session: %v, want ErrStale", err)
+				}
+			}
+			endRunNow(t, s, c.RunID)
+			wantState(t, s, d.MessageID, MessageUnsent)
+			if !discarded(t, s, d.MessageID) {
+				t.Error("the page says that the note was not read")
+			}
+			if err := s.SetTaskState(ctx, 1, TaskNew); err != nil {
+				t.Fatal(err)
+			}
+			next := activeRun(t, s, 1)
+			again, err := s.ClaimWake(ctx, next, withReceipt)
+			if err != nil || again.MessageID == d.MessageID {
+				t.Fatalf("claim = %+v, %v, want a new note", again, err)
+			}
+			if err := s.RecordLog(ctx, next.RunID, LogRead{HookTexts: []string{again.Text}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Resend(ctx, d.MessageID, d.ID); !errors.Is(err, ErrNotUncertain) {
+				t.Errorf("Resend in the next session: %v, want ErrNotUncertain", err)
+			}
+			waits, err := s.ClaimWake(ctx, next, withReceipt)
+			if !errors.Is(err, ErrNoMessage) {
+				t.Errorf("claim = %+v, %v, want no second note", waits, err)
+			}
+			if err := s.Finish(ctx, next, "Works.", ResultGood); err != nil {
+				t.Fatal(err)
+			}
+			endTurn(t, s, next)
+			if may, err := s.MayClose(ctx, next.RunID, time.Now().Add(time.Hour)); err != nil || !may {
+				t.Errorf("may close = %v, %v, want true: the old note waits for nobody", may, err)
+			}
+		})
+	}
+	t.Run("discarded", func(t *testing.T) {
+		s := newStore(t)
+		c := startedAgain(t, s)
+		bind(t, s, c)
+		d, err := s.ClaimWake(ctx, c, withReceipt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		markUncertain(t, s, d.ID)
+		wantDiscard(t, s, c, d)
+	})
+}
+
+// The note belongs to one session: the next one gets its own.
+func TestNoteEndsWithRun(t *testing.T) {
+	s := newStore(t)
+	c := startedAgain(t, s)
+	bind(t, s, c)
+	endRunNow(t, s, c.RunID)
+	if err := s.SetTaskState(t.Context(), 1, TaskNew); err != nil {
+		t.Fatal(err)
+	}
+	activeRun(t, s, 1)
+	if got := continueNotes(t, s); !slices.Equal(got, []string{"unsent", "queued"}) {
+		t.Errorf("notes = %q, want only the last to wait", got)
 	}
 }
 
@@ -644,9 +948,10 @@ func TestAskWithoutReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	next := activeRun(t, s, 1)
-	if d, err := s.ClaimWake(t.Context(), next, withReceipt); !errors.Is(err, ErrNoMessage) {
-		t.Errorf("claim of the next run = %+v, %v, want ErrNoMessage", d, err)
+	if d, err := s.ClaimWake(t.Context(), next, withReceipt); err != nil || d.MessageID == 2 {
+		t.Errorf("claim of the next run = %+v, %v, want only the note that it continues the task", d, err)
 	}
+	wantState(t, s, 2, MessageUnsent)
 }
 
 func TestReplyInNextRouterRun(t *testing.T) {

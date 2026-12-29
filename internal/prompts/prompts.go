@@ -51,7 +51,7 @@ func Router(command string) string {
 	return strings.ReplaceAll(router, "{{taskhub}}", command)
 }
 
-// Facts returns the text that "hook prompt" adds to a user's text, or "" if there is nothing to
+// Facts returns the text that "hook prompt" adds to a prompt, or "" if there is nothing to
 // say. It always fits into the limit of Claude Code: a list that is too long is cut. The rest is
 // short: the router's note has at most 2,000 characters. command is the result of Command.
 func Facts(f store.PromptFacts, command string) string {
@@ -91,8 +91,11 @@ func routerFacts(f store.PromptFacts) string {
 func taskFacts(f store.PromptFacts, command string) string {
 	var parts []string
 	if f.Continued {
-		parts = append(parts, fmt.Sprintf("taskhub: an earlier session has worked on this task (#%d). "+
-			"Run `%s history` first to read its conversation.", f.Run.TaskID, command))
+		hint := "Run `%s history` first to read its conversation."
+		if f.Message.ID == 0 { // a program can have written the prompt, so this must not ask for anything
+			hint = "`%s history` shows its conversation."
+		}
+		parts = append(parts, fmt.Sprintf("taskhub: an earlier session has worked on this task (#%d). "+hint, f.Run.TaskID, command))
 	}
 	if f.Note != "" {
 		parts = append(parts, "Note from the taskhub router (an agent, not the user): "+f.Note)

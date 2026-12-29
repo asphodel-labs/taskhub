@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -181,7 +182,8 @@ func (s *Store) SetRunSession(ctx context.Context, runID, sessionID, paneID stri
 }
 
 // RenewRun gives a run a new id and returns it. The launch line of an earlier restart holds the old id,
-// so it can no longer launch the run. Nothing refers to a run before its launch.
+// so it can no longer launch the run. Before the launch only an Ask of the router can refer to a run, and its
+// question follows the new id: texts are sent, and offers made, only after the launch.
 func (s *Store) RenewRun(ctx context.Context, runID string) (string, error) {
 	id := rand.Text()
 	err := s.write(ctx, func(tx *sql.Tx) error {
@@ -227,7 +229,8 @@ func (s *Store) LaunchRun(ctx context.Context, runID, paneID, root string, claud
 }
 
 // BindRun handles SessionStart: the run becomes active with the caller's conversation, and its
-// task running. For a run that is active in the same conversation it changes nothing.
+// task running. An agent that got no text learns from the hub which task it continues. For a run that is
+// active in the same conversation it changes nothing.
 func (s *Store) BindRun(ctx context.Context, c Caller, logPath string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		run, err := runIn(ctx, tx, c.RunID, RunStarting, RunActive)
@@ -253,8 +256,52 @@ func (s *Store) BindRun(ctx context.Context, c Caller, logPath string) error {
 		if err := setTaskState(ctx, tx, run.TaskID, TaskRunning); err != nil {
 			return err
 		}
-		return noteStart(ctx, tx, run.TaskID)
+		if err := noteStart(ctx, tx, run.TaskID); err != nil {
+			return err
+		}
+		return noteContinue(ctx, tx, run)
 	})
+}
+
+// isContinueNote selects the text of noteContinue. No other text of the hub is idle_only.
+const isContinueNote = `(recipient = 'task' AND author = 'system' AND idle_only = 1)`
+
+func (m Message) isContinueNote() bool {
+	return m.Recipient == ToTask && m.Author == AuthorSystem && m.IdleOnly
+}
+
+// noteContinue gives the agent work after Start again, if no text of the user does: it would wait at an empty input
+// line and not know its task. Such a text goes first, see nextMessage and takeOver.
+func noteContinue(ctx context.Context, tx *sql.Tx, run Run) error {
+	var needed bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM runs WHERE task_id = ?1 AND id <> ?2)
+		AND NOT EXISTS (SELECT 1 FROM deliveries WHERE run_id = ?2)
+		AND NOT EXISTS (SELECT 1 FROM messages WHERE (author = 'user' OR `+isContinueNote+`) AND `+waitsForTask+`)`,
+		run.TaskID, run.ID).Scan(&needed)
+	if err != nil {
+		return fmt.Errorf("find work for run %s: %w", run.ID, err)
+	}
+	if !needed {
+		return nil
+	}
+	task, err := getTask(ctx, tx, run.TaskID)
+	if err != nil {
+		return err
+	}
+	others, err := otherOpenTasks(ctx, tx, run.TaskID)
+	if err != nil {
+		return err
+	}
+	body := fmt.Sprintf("The user clicked Start again. This session continues task #%d %q from an earlier session.", task.ID, task.Title)
+	for i, other := range others {
+		if i == 0 {
+			body += " Other tasks that are running now:"
+		}
+		body += fmt.Sprintf("\n- #%d %q in %s", other.ID, other.Title, other.ProjectPath)
+	}
+	_, err = addMessage(ctx, tx, Message{TaskID: task.ID, Recipient: ToTask, Author: AuthorSystem, Kind: KindText,
+		Body: body, IdleOnly: true, State: MessageQueued})
+	return err
 }
 
 // noteStart tells the agents of the other running tasks that this task has a session now.
@@ -318,6 +365,10 @@ func (s *Store) StartTurn(ctx context.Context, c Caller, prompt, promptID string
 				return err
 			}
 			if _, err := change(ctx, tx, "save prompt id", `UPDATE deliveries SET prompt_id = ? WHERE id = ?`, promptID, d.ID); err != nil {
+				return err
+			}
+			// again after claim: a question can have come while the text was in the input line without Return
+			if err := takeOver(ctx, tx, run.TaskID, math.MaxInt64); err != nil {
 				return err
 			}
 		}
@@ -478,6 +529,17 @@ func endRun(ctx context.Context, tx *sql.Tx, runID, reason string, log LogRead) 
 			return err
 		}
 	}
+	if d.ID != 0 {
+		m, err := getMessage(ctx, tx, d.MessageID)
+		if err != nil {
+			return err
+		}
+		if m.isContinueNote() && m.State == MessageUncertain { // was for this run only, so there is nothing to decide
+			if err := giveUp(ctx, tx, d, reasonNoteOver); err != nil {
+				return err
+			}
+		}
+	}
 	for _, q := range []struct {
 		what, query string
 		args        []any
@@ -631,8 +693,11 @@ func settlePrompt(ctx context.Context, tx *sql.Tx, runID string, p LogPrompt) er
 			continue
 		}
 		if p.ByUser {
-			_, err = change(ctx, tx, "show prompt",
-				`UPDATE messages SET state = 'shown', body = iif(body = ?, ?, body) WHERE id = ?`, p.Text, p.Shown, id)
+			if _, err := change(ctx, tx, "show prompt",
+				`UPDATE messages SET state = 'shown', body = iif(body = ?, ?, body) WHERE id = ?`, p.Text, p.Shown, id); err != nil {
+				return err
+			}
+			err = takeOver(ctx, tx, m.TaskID, id)
 		} else {
 			_, err = change(ctx, tx, "forget prompt", `DELETE FROM messages WHERE id = ?`, id)
 		}

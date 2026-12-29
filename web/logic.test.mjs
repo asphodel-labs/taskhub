@@ -186,6 +186,13 @@ test('⌥1 to ⌥9 pick only in the card that the user looks at', () => {
   assert.equal(logic.keyPick({ code: 'KeyA', altKey: true }, [two], 0), null);
 });
 
+test('answer of autopilot that was not sent', () => {
+  const answer = { id: 1, task: 1, at: now, kind: 'answer', author: 'autopilot', text: 'Blue' };
+  const labels = (change) => logic.journal(state([task()], [{ ...answer, ...change }]), now).filter(({ key }) => key === 'm1').map(({ label }) => label);
+  assert.deepEqual(labels({ not_sent: false }), ['Autopilot answered']);
+  assert.deepEqual(labels({ not_sent: true }), ['Autopilot’s answer, not sent']);
+});
+
 test('what the user takes over from autopilot', () => {
   const need = question({ recommended: 0, held: false, auto_at: 0 });
   assert.equal(logic.mustHold(need), true); // the countdown can start later
@@ -231,6 +238,15 @@ test('an answer to an outdated question', () => {
   assert.equal(logic.openQuestion(task({ questions: [question({ source: 'permission' })] })), null);
 });
 
+test('titles of cards', () => {
+  assert.equal(logic.cardTitle('need', 'agent'), 'Needs your answer');
+  assert.equal(logic.cardTitle('permission', 'agent'), 'Needs your permission');
+  assert.match(logic.cardTitle('silence', 'agent'), /Its last words:$/);
+  for (const author of ['router', 'system', undefined]) {
+    assert.equal(logic.cardTitle('silence', author), 'The agent stopped without a result');
+  }
+});
+
 test('refused requests', () => {
   for (const status of [400, 409, 500]) {
     assert.match(logic.refusal({ status, message: 'it is over' }, true), /Your text is still here/, String(status));
@@ -248,7 +264,8 @@ test('marks of a text to an agent', () => {
   assert.equal(logic.mark(text()), null);
   assert.equal(logic.mark(text({ state: 'queued', reason: 'A dialog is open.' })).text, 'A dialog is open.');
   assert.equal(logic.mark(text({ state: 'queued' }), 'Later.').text, 'Later.');
-  assert.equal(logic.mark(text({ state: 'queued', author: 'system' })), null);
+  assert.equal(logic.mark(text({ state: 'queued', author: 'system', kind: 'note' })), null); // about another task
+  assert.equal(logic.mark(text({ state: 'queued', author: 'system', reason: 'The agent is not listening.' })).text, 'The agent is not listening.');
   assert.deepEqual(actions(text({ state: 'sending' })), []);
   assert.deepEqual(actions(text({ state: 'unsent', reason: 'Over.' })), ['restore']);
   assert.deepEqual(actions(text({ state: 'unsent', author: 'router' })), []); // not the user's words
@@ -256,9 +273,13 @@ test('marks of a text to an agent', () => {
   const discarded = logic.mark(text({ state: 'unsent', discarded: true }));
   assert.equal(discarded.title, 'Discarded · delivery unknown');
   assert.match(discarded.buttons[0].help, /gets it twice/);
+  assert.equal(logic.mark(text({ state: 'unsent', discarded: true, author: 'system' })).title, 'Delivery unknown'); // the hub gave it up
   const uncertain = { state: 'uncertain', may_arrive: true };
   assert.deepEqual(actions(text({ ...uncertain, may_resend: true })), ['resend', 'arrived']);
   assert.deepEqual(actions(text({ ...uncertain, may_discard: true })), ['arrived', 'discard']);
+  const help = (change) => logic.mark(text({ ...uncertain, may_discard: true, ...change })).buttons[1].help;
+  assert.match(help({}), /is over/);
+  assert.match(help({ author: 'system' }), /write to the agent/); // the note after Start again
   assert.deepEqual(actions(text({ state: 'uncertain' })), []);
   assert.equal(logic.mark(text({ ...uncertain, may_resend: true })).title, 'May not have been read');
   assert.equal(logic.mark(text({ ...uncertain, resending: true })).title, 'Waits to be sent again');

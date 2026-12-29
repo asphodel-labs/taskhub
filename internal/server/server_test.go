@@ -605,6 +605,31 @@ func TestDiscard(t *testing.T) {
 	}
 }
 
+// The journal must not say that autopilot has answered, if the user's words came first.
+func TestWithdrawnAnswerInJournal(t *testing.T) {
+	h := newHub(t, "work")
+	c := h.active(h.newTask())
+	h.must(h.store.Answer(t.Context(), h.need(c, "yes (Recommended)", "no"), store.AuthorAutopilot, "yes (Recommended)"))
+	last := func() journalJSON {
+		t.Helper()
+		list := h.state().Journal
+		return list[len(list)-1]
+	}
+	if got := last(); got.Kind != store.KindAnswer || got.NotSent {
+		t.Errorf("waiting answer = %+v", got)
+	}
+	h.post(200, "/api/send", `{"key":"k","task":1,"text":"wait"}`)
+	if _, err := h.store.ClaimPaste(t.Context(), c.RunID); err != nil {
+		t.Fatal(err)
+	}
+	if got := last(); got.Kind != store.KindAnswer || !got.NotSent {
+		t.Errorf("answer = %+v, want it marked as not sent", got)
+	}
+	if got := h.state().Tasks[0]; len(got.Questions) != 1 || !got.NeedsYou {
+		t.Errorf("task = %+v, want the open question", got)
+	}
+}
+
 func TestSendAgainAndDismiss(t *testing.T) {
 	h := newHub(t, "work")
 	router := h.active(0)

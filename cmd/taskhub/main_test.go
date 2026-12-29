@@ -36,6 +36,7 @@ func TestDispatchRuns(t *testing.T) {
 		{"up --all without a hub", []string{"up", "--all"}, "", "", nil, "all"},
 		{"status without a hub", []string{"status"}, "", "", nil, ""},
 		{"serve --demo without a hub", []string{"serve", "--demo"}, "", "", nil, "demo"},
+		{"help as a text of an agent", []string{"stage", "--help"}, "work", "work", []string{"--help"}, ""},
 		{"last flag value wins", []string{"serve", "--demo=false", "--demo"}, "", "", nil, "demo"},
 		{"up --rebind with a hub", []string{"--hub", "work", "up", "--rebind"}, "", "work", nil, "rebind"},
 		{"argument after the terminator", []string{"up", "--", "--all"}, "work", "work", []string{"--all"}, ""},
@@ -84,6 +85,7 @@ func TestDispatchRefuses(t *testing.T) {
 		{"up with --all as an argument", []string{"up", "x", "--all"}, "", "up needs a hub"},
 		{"serve with --demo turned off", []string{"serve", "--demo", "--demo=false"}, "", "serve needs a hub"},
 		{"unknown command flag", []string{"up", "--nope"}, "work", "nope"},
+		{"unknown flag of a command without flags", []string{"down", "--nope"}, "work", "nope"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -101,9 +103,26 @@ func TestDispatchRefuses(t *testing.T) {
 }
 
 func TestDispatchHelp(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	if code := dispatch(commands, []string{"--help"}, "", &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), "usage:") {
-		t.Errorf("code = %d, stdout = %q", code, stdout.String())
+	for args, want := range map[string][]string{
+		"--help":              {usage, "\n  up  ", "\n  up --all  ", "\n  up --rebind  ", "\n  down  ", "\n  status  ", "\n  serve --demo  "},
+		"-h":                  {usage, "\n  up  "},
+		"up --help":           {"usage: taskhub --hub NAME up [--rebind], or taskhub up --all", "\n  up --all  "},
+		"up --all --help":     {"usage: taskhub --hub NAME up"},
+		"down --help":         {"usage: taskhub --hub NAME down", "\n  down  "},
+		"--hub work down -h":  {"usage: taskhub --hub NAME down"},
+		"status --help":       {"usage: taskhub status", "\n  status  "},
+		"serve --demo --help": {"usage: taskhub serve --demo", "\n  serve --demo  "},
+	} {
+		var got invocation
+		var stdout, stderr bytes.Buffer
+		if code := dispatch(fakeCommands(&got), strings.Fields(args), "", &stdout, &stderr); code != 0 || got.stdout != nil || stderr.Len() > 0 {
+			t.Errorf("%s: code = %d, stderr = %q, invocation = %+v, want only the help", args, code, stderr.String(), got)
+		}
+		for _, text := range want {
+			if !strings.Contains(stdout.String(), text) {
+				t.Errorf("%s: stdout = %q, want %q in it", args, stdout.String(), text)
+			}
+		}
 	}
 }
 

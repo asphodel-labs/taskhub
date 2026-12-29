@@ -36,4 +36,8 @@ func TestSilentRun(t *testing.T) {
 	want(later, false)
 	endTurn(t, s, c) // nothing in the background
 	want(nowMS(), true)
+	addMessageOf(t, s, Message{TaskID: 1, Recipient: ToTask, Author: AuthorSystem, Kind: KindNote, Body: "another task has started", State: MessageQueued})
+	want(nowMS(), true)
+	addMessageOf(t, s, Message{TaskID: 1, Recipient: ToTask, Author: AuthorSystem, Kind: KindText, Body: "go on", IdleOnly: true, State: MessageQueued})
+	want(nowMS(), false)
 }

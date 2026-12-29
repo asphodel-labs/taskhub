@@ -105,7 +105,7 @@ func TestTreeRemoteSession(t *testing.T) {
 
 func TestTreeLocal(t *testing.T) {
 	r := fake(t, ok(`{"tree":{"workspaces":[{"sessions":[{"id":"A","remoteHost":"other"}]},{"sessions":[
-		{"id":"B","paneOverlays":["left"],"htmlOverlays":[{"pane":"left","url":"http://127.0.0.1:7801/"}]}]}]}}`))
+		{"id":"B","htmlOverlays":[{"pane":"left","url":"http://127.0.0.1:7801/"}]}]}]}}`))
 	tree, err := NewWindow(r, "W").Tree(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +116,7 @@ func TestTreeLocal(t *testing.T) {
 		}
 	}
 	s, found := tree.Local("B")
-	if !found || !slices.Equal(s.PaneOverlays, []string{"left"}) || !slices.Equal(s.Pages, []Page{{"left", "http://127.0.0.1:7801/"}}) {
+	if !found || !slices.Equal(s.Pages, []Page{{"left", "http://127.0.0.1:7801/"}}) {
 		t.Errorf("Local(B) = %+v, %v", s, found)
 	}
 }

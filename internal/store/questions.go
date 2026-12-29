@@ -17,7 +17,7 @@ type Source string
 const (
 	SourceNeed       Source = "need"       // "taskhub need"
 	SourcePermission Source = "permission" // a permission request of Claude Code
-	SourceSilence    Source = "silence"    // the last words of an agent that stopped without a report
+	SourceSilence    Source = "silence"    // an agent stopped without a report: its last words, or a text of the router or the hub about it
 	SourceRouter     Source = "router"     // an "ask" of the router to the agent; all others are for the user
 )
 
@@ -46,6 +46,9 @@ const (
 	reasonExpired     = "What this was meant for is over."
 	reasonStopOver    = "The stop of the agent no longer waits for a decision."
 	reasonDiscarded   = "You discarded this. The agent may have read it."
+	reasonWithdrawn   = "Withdrawn: you wrote to the agent after its question."
+	reasonNoteOnce    = "This note is sent only once."
+	reasonNoteOver    = "The session ended. The agent may have read this."
 	noteAlreadyRun    = "It was already allowed in the terminal."
 )
 
@@ -263,6 +266,38 @@ func (s *Store) Hold(ctx context.Context, questionID int64) error {
 	})
 }
 
+// isInstruction selects the texts that tell an agent what to do and are not the user's: an answer of autopilot, and the
+// note of noteContinue. The others only give facts or ask something. An instruction may not reach the agent after newer
+// words of the user: while such words are on their way it waits, see nextMessage, and then takeOver withdraws it.
+const isInstruction = `(recipient = 'task' AND author <> 'user' AND idle_only = 1)`
+
+// takeOver handles words of the user that reach the agent of a task: he took over. Instructions that wait are
+// withdrawn: the note of noteContinue is deleted, and the question that autopilot has answered opens again, if the
+// agent has asked no other. One that may have been read cannot be sent again. Autopilot does not answer the task's
+// open need any more. Only what is older than the message with the number before counts.
+func takeOver(ctx context.Context, tx *sql.Tx, taskID, before int64) error {
+	if _, err := change(ctx, tx, "drop note", `DELETE FROM messages WHERE task_id = ? AND state = 'queued' AND id < ? AND `+isContinueNote, taskID, before); err != nil {
+		return err
+	}
+	newest, err := newestQuestion(ctx, tx, taskID)
+	if err != nil {
+		return err
+	}
+	if _, err := change(ctx, tx, "take back answers", `UPDATE questions SET answer = '', answered_by = '', held = 1, auto_at = NULL,
+		state = iif(id = ?1, 'open', 'closed'), resolved_at = iif(id = ?1, NULL, resolved_at)
+		WHERE id IN (SELECT question_id FROM messages WHERE task_id = ?2 AND state = 'queued' AND id < ?3 AND `+isInstruction+`)`,
+		newest, taskID, before); err != nil {
+		return err
+	}
+	if _, err := change(ctx, tx, "withdraw instructions", expireTexts+` AND task_id = ?2 AND id < ?3 AND `+isInstruction,
+		reasonWithdrawn, taskID, before); err != nil {
+		return err
+	}
+	_, err = change(ctx, tx, "hold question", `UPDATE questions SET held = 1 WHERE task_id = ? AND source = 'need' AND state = 'open' AND held = 0
+		AND EXISTS (SELECT 1 FROM messages WHERE question_id = questions.id AND kind = 'question' AND messages.id < ?)`, taskID, before)
+	return err
+}
+
 // CloseQuestion closes a question that no longer needs an answer. It changes nothing if the
 // question is not open.
 func (s *Store) CloseQuestion(ctx context.Context, questionID int64) error {
@@ -444,13 +479,26 @@ func newestQuestion(ctx context.Context, tx *sql.Tx, taskID int64) (id int64, er
 // stale says why an answer, a text from an offer, a request of the router or a notice about a stop may
 // no longer be sent. A notice was meant for a stop that nobody has judged yet. For the others:
 // it was meant for one run and one question, and an answer or approval only for the work before a
-// result. It returns "" for every other text.
+// result. The note of noteContinue is never sent a second time, and an answer of autopilot not while a text of the
+// user waits: the agent would get the answer first and act on it. It returns "" for every other text.
 func stale(ctx context.Context, tx *sql.Tx, m Message) (string, error) {
 	if m.Expired {
 		return reasonExpired, nil
 	}
 	if m.Recipient == ToRouter && m.Author == AuthorSystem {
 		return staleNotice(ctx, tx, m.ID)
+	}
+	if m.isContinueNote() && m.State == MessageUncertain { // the user has Start again for that
+		return reasonNoteOnce, nil
+	}
+	if m.State == MessageUncertain {
+		var overtaken bool
+		if err := tx.QueryRowContext(ctx, `SELECT `+isInstruction+` AND `+userWaits+` FROM messages WHERE id = ?`, m.ID).Scan(&overtaken); err != nil {
+			return "", fmt.Errorf("check message %d: %w", m.ID, err)
+		}
+		if overtaken {
+			return reasonWithdrawn, nil
+		}
 	}
 	if m.Recipient != ToTask || m.QuestionID == 0 && m.OfferID == 0 {
 		return "", nil

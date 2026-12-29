@@ -121,6 +121,7 @@ Test: the first prompt told Claude to ask for a colour, and to write a file only
 | Its own timeout, set to 5 s | Ended with SIGTERM | Waited; the next prompt's hook started a new waiter, which delivered |
 | Claude exits | Ended with SIGTERM | - |
 
+- A wake before the first prompt of a conversation works too, see "Start again without a waiting text".
 - **Conclusion:** the plan's rule that `/clear` ends the run, and that `hook wait` exits when its run ended, is needed.
 - Esc runs `Interrupt` (`source: user`, `reason: stop`), not `Stop`. A failed turn runs `StopFailure`.
 
@@ -366,9 +367,10 @@ Agents started in **auto mode** on this machine, where the classifier decides mo
 
 ### Routing cases: 24 of 24
 
-- Ran on 2026-12-29 with Claude Code 2.1.358 and the default router command (`--model opus --effort low`, reported as `claude-opus-5-6`): `TASKHUB_EVAL=1 go test -v -count=1 -parallel 6 -timeout 9m -run TestRouting ./internal/route/eval`. No case failed. A case took 8 to 14 s, the run 49 s and 2.13 USD by Claude's own count.
+- Ran on 2026-12-29 with Claude Code 2.1.358 and the default router command (`--model opus --effort low`, reported as `claude-opus-5-6`): `TASKHUB_EVAL=1 go test -v -count=1 -parallel 6 -timeout 9m -run TestRouting ./internal/route/eval`. No case failed. A case took 6 to 14 s, the run 41 s and 2.09 USD by Claude's own count.
+- The check is stricter since this run: if all of a message goes to one place, the agent must get exactly its text, and for two requests of which one has a heading the answer must ask for separate messages. Before, a part of the text was enough, and any answer passed.
 - The 4 cases added last have a line that starts with `#`: new work, a follow-up (also with a backslash before a space) and an approval arrived whole, with the limit below the heading. For two requests in one message the router started nothing and asked for two messages.
-- An earlier run on the same day, with an earlier `router.md`: 20 of 20 (41 s, 1.71 USD).
+- Earlier runs on the same day, with the older check: 24 of 24 (49 s, 2.13 USD), and with an earlier `router.md` 20 of 20 (41 s, 1.71 USD).
 - Two runs before that on the same day, each with an earlier `router.md`: 15 of 15 (30 s, 1.19 USD) and 19 of 19 (35 s, 1.61 USD). The case added last: a question for an agent, followed by new work. The router ran `start` before `ask`. The 4 cases added before: work with an approval for a new task, work with a limit ("don't change the API"), and a correction and an approval that arrive through `hook tool` while the router works.
 - Each case had a temporary hub with three sample projects and three tasks, and the arguments, settings and hooks of `launch router`. Differences from the real router:
   - `--print --no-session-persistence`, and the message as first prompt instead of a paste.
@@ -445,6 +447,18 @@ Run on 2026-12-29 with the versions above. Two hubs in two new windows, each wit
 - Stages, steps, questions and results came as `agent.md` describes, with Sonnet and with the default model.
 - An untrusted folder: the task was lost after a minute. After Yes in the terminal, Start again and Resend were needed.
 
+### Start again without a waiting text: pass
+
+Run on 2026-12-29 with Claude Code 2.1.358, agterm 0.49.1 and plain `claude` (Opus 5.6, auto mode), in a hub and a minimized window of its own. The test build differed from the product in the folder for config and data, and in that `up` left the window minimized. Clicks were requests to the hub's API.
+
+| Case | Observed |
+|---|---|
+| Task lost by Esc and `/exit` after step 1 of 4, no text waits | The note woke a Claude without any earlier prompt, about 1 s after the click. In the log it is the first `type: user` line, with `origin.kind: task-notification`. The first command was `history`; the agent went on at the unfinished step and finished |
+| The same click four more times, twice from `lost` and twice from `done` | Woke Claude each time, and the first command was `history`. In the one run from `done` that was read to its end, the agent said that nothing was left to do |
+| A text of the user waited since before the `/exit` | It was the first prompt (`way: launch`, `origin.kind: human`), exactly as sent. No note was created. The agent ran `history` and followed the text |
+
+- **Not checked:** another model, manual mode, a text that is pasted between `SessionStart` and the note, and whether the model gets `additionalContext` of `UserPromptSubmit` when the prompt is a wake.
+
 ### The page after a new start of the router: pass
 
 One more hub in a new window, with a test build that also let a script in the page type and press Send, and let the hub withhold the answer to a send.
@@ -470,7 +484,7 @@ One more hub in a new window, with a test build that also let a script in the pa
 | 1 One hub per command | `TestDispatchRefuses`, `TestHookWithoutHub`, `TestUpDownArguments` |
 | 2 Path from the name | `TestDir`, `TestOpenRefuses` |
 | 3 Bound database, rebind | `TestBind`, `TestOpenRefuses`, `TestUpNewRoot`, `TestRebind`, `TestRebindEndsLiveRuns`, `TestRebindRefusedWhileTextWaits`, `TestReplaceWindow`, `TestLaunchRefusesWrongPaneAndRoot` |
-| 4 No shared window, port or root | `TestLoadRefusesSharedHubs`, `TestBindings`, `TestWindowStaysUsed`, `TestRootStaysUsed`, `TestRootRenamed`, `TestBothRootsRenamed`, `TestOwnRootReplaced`, `TestSwap`, `TestDeletedWindowFreesAll`, `TestWindowIsTakenByOne`, `TestUpPortTaken` |
+| 4 No shared window, port or root | `TestLoadRefusesSharedHubs`, `TestLoadRefusesDataFolder`, `TestBindings`, `TestWindowStaysUsed`, `TestRootStaysUsed`, `TestRootRenamed`, `TestBothRootsRenamed`, `TestOwnRootReplaced`, `TestSwap`, `TestDeletedWindowFreesAll`, `TestWindowIsTakenByOne`, `TestUpPortTaken` |
 | 5 Projects inside the root | `TestProjectsScanStaysInsideRoot`, `TestCheckRoot`, `TestOpenMovedProject`, `TestTaskRefuses` |
 | 6 Active run and pane | `TestForeignSession`, `TestForeignSessionDoesNothing`, `TestUpDownArguments`, `TestSeparation` |
 | 7 Hub name in each request | `TestRoutesNeedHub`, `TestSwappedPorts`, `TestDemoAndHubOnOnePort` |

@@ -234,6 +234,65 @@ func TestLoadRefusesOneHub(t *testing.T) {
 	}
 }
 
+// Deleting a hub deletes its data folder, and an agent works in the root.
+func TestLoadRefusesDataFolder(t *testing.T) {
+	const data = ".local/share/taskhub"
+	for name, tt := range map[string]struct {
+		dirs   []string
+		files  []string
+		links  map[string]string // by path, relative to the home folder
+		root   string
+		refuse bool
+	}{
+		"home, no data yet":           {root: "~", refuse: true},
+		"home, with data":             {dirs: []string{data + "/work"}, root: "~", refuse: true},
+		"above, no data yet":          {dirs: []string{".local/share"}, root: "~/.local", refuse: true},
+		"next to it, no data yet":     {dirs: []string{".local/share/other"}, root: "~/.local/share/other"},
+		"next to it":                  {dirs: []string{data, ".local/share/taskhub-old"}, root: "~/.local/share/taskhub-old"},
+		"the data folder":             {dirs: []string{data}, root: "~/" + data, refuse: true},
+		"a hub's folder":              {dirs: []string{data + "/work"}, root: "~/" + data + "/work", refuse: true},
+		"another hub's folder":        {dirs: []string{data + "/old/images"}, root: "~/" + data + "/old/images", refuse: true},
+		"root is a link":              {dirs: []string{data}, links: map[string]string{"link": data}, root: "~/link", refuse: true},
+		"data folder is a link":       {dirs: []string{"disk/data", ".local/share"}, links: map[string]string{data: "disk/data"}, root: "~/disk", refuse: true},
+		"a hub's folder is a link":    {dirs: []string{"disk/data", data}, links: map[string]string{data + "/work": "disk/data"}, root: "~/disk", refuse: true},
+		"below a hub's linked folder": {dirs: []string{"disk/data/x", data}, links: map[string]string{data + "/work": "disk/data"}, root: "~/disk/data/x", refuse: true},
+		"removed hub's linked folder": {dirs: []string{"disk/data", data}, links: map[string]string{data + "/old": "disk/data"}, root: "~/disk", refuse: true},
+		"below that folder":           {dirs: []string{"disk/data/x", data}, links: map[string]string{data + "/old": "disk/data"}, root: "~/disk/data/x", refuse: true},
+		"link that leads nowhere":     {dirs: []string{"disk", data}, links: map[string]string{data + "/old": "disk/gone"}, root: "~/disk"},
+		"link to a file":              {dirs: []string{"disk", data}, files: []string{"disk/notes.txt"}, links: map[string]string{data + "/notes.txt": "disk/notes.txt"}, root: "~/disk"},
+		"next to a linked folder":     {dirs: []string{"disk/data", "disk/projects", data}, links: map[string]string{data + "/work": "disk/data"}, root: "~/disk/projects"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := testHome(t, append(tt.dirs, "separate")...)
+			for _, file := range tt.files {
+				if err := os.WriteFile(filepath.Join(home, file), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for link, target := range tt.links {
+				symlink(t, filepath.Join(home, target), filepath.Join(home, link))
+			}
+			for position, body := range map[string]string{
+				"only hub":   hub("work", tt.root, "work", 1, ""),
+				"second hub": hub("a", "~/separate", "a", 1, "") + hub("work", tt.root, "work", 2, ""),
+				"first hub":  hub("work", "~/separate", "work", 1, "") + hub("a", tt.root, "a", 2, ""),
+			} {
+				if tt.root == "~" && position != "only hub" {
+					continue // refused before: it contains the other root
+				}
+				_, err := load(t, body)
+				if tt.refuse {
+					if err == nil || !strings.Contains(err.Error(), "data folder of taskhub") || !strings.Contains(err.Error(), "choose a folder that has only projects") {
+						t.Errorf("%s: error = %v, want the refusal of the root", position, err)
+					}
+				} else if err != nil {
+					t.Errorf("%s: %v", position, err)
+				}
+			}
+		})
+	}
+}
+
 func TestRouterOptions(t *testing.T) {
 	testHome(t, "work")
 	for command, want := range map[string]string{ // an empty text means that the config loads

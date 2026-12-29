@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/asphodel-labs/taskhub/internal/claudelog"
+	"github.com/asphodel-labs/taskhub/internal/prompts"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
@@ -138,6 +139,99 @@ func TestPromptOfWakeStartsTurn(t *testing.T) {
 			t.Errorf("%s: turn = %s, want busy", fixture, got)
 		}
 		s.checking(0)
+	}
+}
+
+// again is a session that continues the task after Start again, without a text of the user.
+func again(t *testing.T) session {
+	t.Helper()
+	s := newSession(t).next()
+	s.start("startup")
+	return s
+}
+
+// next ends the run and launches the next one of the task, up to SessionStart.
+func (s session) next() session {
+	s.t.Helper()
+	ctx := s.t.Context()
+	s.must(s.store.EndRun(ctx, s.caller.RunID, "", store.LogRead{Path: s.run().LogPath}))
+	s.must(s.store.SetTaskState(ctx, s.taskID, store.TaskNew))
+	run, err := s.store.StartRun(ctx, s.taskID)
+	s.must(err)
+	s.caller.RunID = run.ID
+	this, err := store.ThisProcess()
+	s.must(err)
+	s.must(s.store.SetRunSession(ctx, run.ID, "session-1", s.caller.PaneID))
+	s.must(s.store.LaunchRun(ctx, run.ID, s.caller.PaneID, "/root", this))
+	return s
+}
+
+const earlierSession = "taskhub: an earlier session has worked on this task (#1). `'/opt/taskhub' --hub work history` shows its conversation."
+
+// The first prompt of a later session names the earlier one, and asks for nothing: a program can have sent it.
+func TestFirstPromptOfContinuedTask(t *testing.T) {
+	t.Run("terminal", func(t *testing.T) {
+		s := again(t)
+		if got := s.prompt("Wait for me."); got != earlierSession {
+			t.Errorf("facts = %q, want %q", got, earlierSession)
+		}
+		if got := s.prompt("Next."); got != "" {
+			t.Errorf("facts of the second prompt = %q, want none", got)
+		}
+	})
+	t.Run("wake with the note to continue", func(t *testing.T) {
+		s := again(t)
+		text := s.wake()
+		if !strings.Contains(text, "This session continues task #1") || !strings.Contains(text, " history` first") || !strings.Contains(text, "then go on with the task") {
+			t.Errorf("text = %q, want the order to go on", text)
+		}
+		if got := s.prompt(text); got != "" {
+			t.Errorf("facts = %q, want none: the note says it", got)
+		}
+	})
+	t.Run("the user must decide about a text", func(t *testing.T) {
+		s := newSession(t)
+		lost := s.userText("Use red.")
+		s.returned()
+		s = s.next()
+		s.start("startup")
+		s.wantState(lost, store.MessageUncertain)
+		s.note("Task #5 has started.")
+		text := s.wake()
+		if !strings.Contains(text, "Task #5") {
+			t.Fatalf("text = %q, want the note about another task", text)
+		}
+		if got := s.prompt(text); got != earlierSession {
+			t.Errorf("facts = %q, want %q", got, earlierSession)
+		}
+	})
+	t.Run("a text waits since the start, and another one goes first", func(t *testing.T) {
+		s := newSession(t).next()
+		s.note("How far is it?")
+		s.userText("Wait for me.")
+		s.start("startup")
+		text := s.wake()
+		if got := s.prompt(text); got != earlierSession {
+			t.Errorf("facts = %q, want %q", got, earlierSession)
+		}
+		s.prove(text)
+		if text := s.tool(); !strings.HasPrefix(text, `The user wrote in taskhub: "Wait for me."`) {
+			t.Errorf("text = %q, want the user's words", text)
+		}
+	})
+}
+
+// Nothing goes along with a text of the user that a hook gives to a working agent, so only its own length counts.
+func TestLongTextInContinuedTask(t *testing.T) {
+	s := again(t)
+	s.prompt("wake")
+	frame := prompts.HookText(store.Message{ID: 9, Author: store.AuthorUser}, "", strings.Repeat("R", 26))
+	id := s.userText(strings.Repeat("é", 10_000-len(frame)))
+	if id > 9 {
+		t.Fatalf("message %d has a longer number than the test expects", id)
+	}
+	if text := s.tool(); prompts.FitsContext(text+"a") || !prompts.FitsContext(text) || !strings.HasPrefix(text, "The user wrote in taskhub: ") {
+		t.Errorf("got %d bytes, want the text of the user at once", len(text))
 	}
 }
 

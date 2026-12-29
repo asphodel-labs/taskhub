@@ -471,7 +471,8 @@ func TestUniqueIndexes(t *testing.T) {
 			name:  "answer per question",
 			first: message + `('answer', 1, NULL` + rest,
 			again: message + `('answer', 1, NULL` + rest,
-			other: []string{message + `('answer', 2, NULL` + rest, message + `('question', 1, NULL` + rest},
+			other: []string{message + `('answer', 2, NULL` + rest, message + `('question', 1, NULL` + rest,
+				message + `('answer', 1, NULL, 'task', 'autopilot', 'a', 'unsent', 1)`},
 		},
 		{
 			name:  "message per offer",

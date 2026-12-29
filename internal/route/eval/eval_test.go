@@ -24,6 +24,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -40,12 +41,13 @@ const caseTimeout = 5 * time.Minute
 //go:embed cases.json
 var casesJSON []byte
 
-// action is what the router must do. Text must be in the action's text. Without must not be in it or
-// in the note to the new task.
+// action is what the router must do. Text must be in the action's text, or be all of it, see whole. Pattern is a
+// regular expression for it, without regard to case. Without must not be in it or in the note to the new task.
 type action struct {
 	Action  string `json:"action"`
 	Target  string `json:"target"` // project or task
 	Text    string `json:"text"`
+	Pattern string `json:"pattern"`
 	Without string `json:"without"`
 	Later   bool   `json:"later"` // for the later message
 
@@ -59,6 +61,22 @@ type routingCase struct {
 	Later    string   `json:"later"` // the user sends it while the router works on Message
 	Approval bool     `json:"approval"`
 	Want     []action `json:"want"`
+}
+
+// whole says whether all of a message goes to one place, so that the agent must get exactly its text.
+func (c routingCase) whole(want action) bool {
+	n := 0
+	for _, a := range c.Want {
+		if a.Later == want.Later {
+			n++
+		}
+	}
+	return n == 1 && isPassed(want)
+}
+
+// isPassed says whether an action passes on the user's words. The text of an answer or an ask is the router's.
+func isPassed(a action) bool {
+	return a.Action == "start" || a.Action == "forward" || a.Action == "offer"
 }
 
 // files are the sample projects.
@@ -98,9 +116,14 @@ func TestCases(t *testing.T) {
 			if a.Action != "answer" && a.Target == "" {
 				t.Errorf("%s: %s has no target", c.Name, a.Action)
 			}
-			// the text of an answer or an ask is the router's
-			if (a.Action == "start" || a.Action == "forward" || a.Action == "offer") && !strings.Contains(message, a.Text) {
+			if isPassed(a) && !strings.Contains(message, a.Text) {
 				t.Errorf("%s: %q is not in the message", c.Name, a.Text)
+			}
+			if c.whole(a) && a.Text != message {
+				t.Errorf("%s: %q is not the whole message", c.Name, a.Text)
+			}
+			if _, err := regexp.Compile(a.Pattern); err != nil {
+				t.Errorf("%s: %v", c.Name, err)
 			}
 		}
 		// a new task cannot get an offer, so the user gets an answer
@@ -111,27 +134,42 @@ func TestCases(t *testing.T) {
 }
 
 func TestCompare(t *testing.T) {
-	cases := readCases(t)
-	i := slices.IndexFunc(cases, func(c routingCase) bool { return c.Name == "question for an agent and new work" })
-	if i < 0 {
-		t.Fatal("no case with an ask and new work")
+	const (
+		mixed    = "question for an agent and new work"
+		followUp = "follow-up with a heading and a backslash"
+		separate = "two requests, one with a heading"
+		all      = "For dark mode, use the colours in docs/dark\\ mode.md\n# Limits\nDo not touch the print styles"
+	)
+	cases := map[string]routingCase{}
+	for _, c := range readCases(t) {
+		cases[c.Name] = c
 	}
 	ask := action{Action: "ask", Target: "2", Text: "How far are you?", message: 1}
 	start := action{Action: "start", Target: "infra", Text: "add a CHANGELOG file", message: 1}
 	answer := action{Action: "answer", Text: "I have asked.", message: 1}
 	other := action{Action: "start", Target: "infra", Text: "x", message: 2}
+	forward := func(text string) action { return action{Action: "forward", Target: "2", Text: text, message: 1} }
+	says := func(text string) action { return action{Action: "answer", Text: text, message: 1} }
 	for _, tt := range []struct {
 		name  string
+		of    string
 		done  []action
 		wrong []string // beginnings
 	}{
-		{"right order", []action{start, ask, answer}, nil},
-		{"ask first", []action{ask, start}, []string{"after the ask: {Action:start"}},
-		{"no ask", []action{start}, []string{"missing: {Action:ask"}},
-		{"other message", []action{start, ask, other}, []string{"not wanted: {Action:start"}},
+		{"right order", mixed, []action{start, ask, answer}, nil},
+		{"ask first", mixed, []action{ask, start}, []string{"after the ask: {Action:start"}},
+		{"no ask", mixed, []action{start}, []string{"missing: {Action:ask"}},
+		{"other message", mixed, []action{start, ask, other}, []string{"not wanted: {Action:start"}},
+		{"whole message", followUp, []action{forward(all)}, nil},
+		{"beginning is missing", followUp, []action{forward(all[len("For dark mode, "):])}, []string{"missing: {Action:forward", "not wanted: {Action:forward"}},
+		{"words were added", followUp, []action{forward(all + "!")}, []string{"missing: {Action:forward", "not wanted: {Action:forward"}},
+		{"asks for two messages", separate, []action{says("Please send each request as its own message.")}, nil},
+		{"asks for them in other words", separate, []action{says("Can you send me two Messages,\none per request?")}, nil},
+		{"says that it is done", separate, []action{says("Done")}, []string{"missing: {Action:answer"}},
+		{"says nothing", separate, nil, []string{"missing: {Action:answer"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got := compare(tt.done, 1, 0, cases[i])
+			got := compare(tt.done, 1, 0, cases[tt.of])
 			if !slices.EqualFunc(got, tt.wrong, strings.HasPrefix) {
 				t.Errorf("wrong = %q, want %q", got, tt.wrong)
 			}
@@ -300,9 +338,13 @@ func compare(done []action, messageID, later int64, c routingCase) (wrong []stri
 		if want.Later {
 			want.message = later
 		}
+		pattern := regexp.MustCompile("(?is)" + want.Pattern)
 		i := slices.IndexFunc(left, func(got action) bool {
-			return got.Action == want.Action && got.Target == want.Target && got.message == want.message &&
-				strings.Contains(strings.ToLower(got.Text), strings.ToLower(want.Text)) &&
+			hasText := strings.Contains(strings.ToLower(got.Text), strings.ToLower(want.Text)) && pattern.MatchString(got.Text)
+			if c.whole(want) {
+				hasText = got.Text == want.Text
+			}
+			return got.Action == want.Action && got.Target == want.Target && got.message == want.message && hasText &&
 				(want.Without == "" || !strings.Contains(got.Text+"\n"+got.note, want.Without))
 		})
 		if i < 0 {

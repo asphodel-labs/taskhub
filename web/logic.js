@@ -187,10 +187,13 @@ function describe(entry, task) {
     case 'note':
       return { kind: 'note', label: 'Note' };
     case 'answer':
-      return entry.author === 'autopilot' ? { kind: 'note', label: 'Autopilot answered' } : null;
+      return entry.author === 'autopilot' ? { kind: 'note', label: autopilotLabel(entry.not_sent) } : null;
   }
   return null;
 }
+
+/** The label of an answer of autopilot. */
+export const autopilotLabel = (notSent) => (notSent ? 'Autopilot’s answer, not sent' : 'Autopilot answered');
 
 /** Counts the tasks for the line above the journal. */
 export function summary(state, now) {
@@ -393,6 +396,14 @@ export const reportedAt = (messages) => messages.findLast(({ author, recipient }
 
 // --- marks of a text ---
 
+/** The title of a question's card. author wrote its text: after a silence also the router or the hub can. */
+export function cardTitle(source, author) {
+  if (source === 'silence') {
+    return author === 'agent' ? 'The agent stopped without a result. Its last words:' : 'The agent stopped without a result';
+  }
+  return source === 'permission' ? 'Needs your permission' : 'Needs your answer';
+}
+
 /** Returns what the page says about the way of a text, or null. held is from heldUp. do of a button is the action in
  * app.js, help says in plain words what it does. */
 export function mark(entry, held) {
@@ -401,8 +412,8 @@ export function mark(entry, held) {
   const buttons = [];
   switch (entry.state) {
     case 'queued':
-      if (entry.author === 'system') {
-        return null; // a note about another task, which holds up nothing
+      if (entry.author === 'system' && entry.kind === 'note') {
+        return null; // about another task, and holds up nothing
       }
       return { tone: 'wait', title: 'Waits', text: held || entry.reason || `It goes to ${reader} as soon as possible.`, buttons, session: true };
     case 'sending':
@@ -412,7 +423,7 @@ export function mark(entry, held) {
         buttons.push({ do: 'restore', label: 'Put it into the box',
           help: entry.discarded ? `If ${reader} did read it and you send it again, ${reader} gets it twice.` : 'You can change it there and send it as a new text.' });
       }
-      return { tone: 'bad', title: entry.discarded ? 'Discarded · delivery unknown' : 'Not sent', text: entry.reason, buttons, session: false };
+      return { tone: 'bad', title: !entry.discarded ? 'Not sent' : entry.author === 'user' ? 'Discarded · delivery unknown' : 'Delivery unknown', text: entry.reason, buttons, session: false };
     case 'uncertain':
       if (entry.may_resend) {
         buttons.push({ do: 'resend', label: 'Resend', help: `Sends the same text once more. If it did arrive, ${reader} gets it twice.` });
@@ -421,7 +432,7 @@ export function mark(entry, held) {
         buttons.push({ do: 'arrived', label: 'It arrived', help: 'Marks it as read. Nothing is sent.' });
       }
       if (entry.may_discard) {
-        buttons.push({ do: 'discard', label: 'Discard', help: `Gives it up, so that later texts can go. It may no longer be sent, because what it was meant for is over.` });
+        buttons.push({ do: 'discard', label: 'Discard', help: `Gives it up, so that later texts can go. It may no longer be sent${entry.author === 'system' && !router ? ': write to the agent what to do.' : ', because what it was meant for is over.'}` });
       }
       if (entry.resending) {
         return { tone: 'wait', title: 'Waits to be sent again', text: entry.reason || 'It goes as soon as possible.', buttons, session: true };

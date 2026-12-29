@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/asphodel-labs/taskhub/internal/config"
 )
@@ -14,6 +15,23 @@ import (
 const (
 	hubEnv = "TASKHUB_HUB"
 	usage  = "usage: taskhub [--hub NAME] COMMAND [ARGUMENT ...]"
+	help   = usage + `
+
+--hub NAME or ` + hubEnv + `=NAME chooses the hub. The commands for you:
+
+` + upHelp + downHelp + statusHelp + serveHelp + `
+The agents get their own commands from taskhub.`
+
+	upHelp = `  up            start a hub, or what is missing of it, and open its page
+  up --all      start all hubs of the config
+  up --rebind   start a hub that has another root or window than before
+`
+	downHelp = `  down          stop the server of a hub; its agents keep running
+`
+	statusHelp = `  status        show all hubs: running or not, and which one needs you
+`
+	serveHelp = `  serve --demo  show the page with sample data, without config, agterm or Claude
+`
 
 	exitError = 1
 	exitUsage = 2
@@ -29,7 +47,9 @@ type invocation struct {
 
 // command is one subcommand.
 type command struct {
-	// flags are the boolean flags that dispatch parses; with none, all arguments go to run.
+	// help is what --help shows for a command that a user calls. For the others all arguments go to run.
+	help string
+	// flags are the boolean flags that dispatch parses.
 	flags []string
 	// noHub reports whether the command runs without a hub with these flag values; nil means never.
 	noHub func(flags map[string]bool) bool
@@ -39,9 +59,9 @@ type command struct {
 
 var commands = map[string]command{
 	// user
-	"up":     {flags: []string{"all", "rebind"}, noHub: func(f map[string]bool) bool { return f["all"] }, run: runUp},
-	"down":   {run: runDown},
-	"status": {noHub: func(map[string]bool) bool { return true }, run: runStatus},
+	"up":     {help: "usage: taskhub --hub NAME up [--rebind], or taskhub up --all\n\n" + upHelp, flags: []string{"all", "rebind"}, noHub: func(f map[string]bool) bool { return f["all"] }, run: runUp},
+	"down":   {help: "usage: taskhub --hub NAME down\n\n" + downHelp, run: runDown},
+	"status": {help: "usage: taskhub status\n\n" + statusHelp, noHub: func(map[string]bool) bool { return true }, run: runStatus},
 
 	// task agent
 	"stage":   {run: runReport("stage")},
@@ -67,7 +87,7 @@ var commands = map[string]command{
 
 	// internal
 	"hook":   {run: runHook},
-	"serve":  {flags: []string{"demo"}, noHub: func(f map[string]bool) bool { return f["demo"] }, run: runServe},
+	"serve":  {help: "usage: taskhub serve --demo\n\n" + serveHelp, flags: []string{"demo"}, noHub: func(f map[string]bool) bool { return f["demo"] }, run: runServe},
 	"launch": {run: runLaunch},
 }
 
@@ -82,11 +102,11 @@ func dispatch(cmds map[string]command, args []string, envHub string, stdout, std
 		_, _ = fmt.Fprintf(stderr, "taskhub: "+format+"\n", a...)
 		return code
 	}
-	parseFailed := func(err error) int {
+	parseFailed := func(err error, help string) int {
 		if !errors.Is(err, flag.ErrHelp) {
 			return fail(exitUsage, "%v\n%s", err, usage)
 		}
-		if _, err := fmt.Fprintln(stdout, usage); err != nil {
+		if _, err := fmt.Fprintln(stdout, strings.TrimSuffix(help, "\n")); err != nil {
 			return fail(exitError, "write help: %v", err)
 		}
 		return 0
@@ -105,10 +125,10 @@ func dispatch(cmds map[string]command, args []string, envHub string, stdout, std
 		return nil
 	})
 	if err := flags.Parse(args); err != nil {
-		return parseFailed(err)
+		return parseFailed(err, help)
 	}
 	if flags.NArg() == 0 {
-		return fail(exitUsage, "no command given\n%s", usage)
+		return fail(exitUsage, "no command given\n%s", help)
 	}
 
 	name, rest := flags.Arg(0), flags.Args()[1:]
@@ -132,14 +152,14 @@ func dispatch(cmds map[string]command, args []string, envHub string, stdout, std
 		}
 	}
 	values := map[string]bool{}
-	if len(cmd.flags) > 0 {
+	if cmd.help != "" {
 		cmdFlags := newFlagSet(name)
 		parsed := map[string]*bool{}
 		for _, f := range cmd.flags {
 			parsed[f] = cmdFlags.Bool(f, false, "")
 		}
 		if err := cmdFlags.Parse(rest); err != nil {
-			return parseFailed(err)
+			return parseFailed(err, cmd.help)
 		}
 		for f, v := range parsed {
 			values[f] = *v

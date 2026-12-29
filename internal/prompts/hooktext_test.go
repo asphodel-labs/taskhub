@@ -22,7 +22,7 @@ func TestHookText(t *testing.T) {
 			"Note from the taskhub router (an agent, not the user): task #14 has started."},
 		{"router's question", store.Message{Author: store.AuthorRouter, QuestionID: 12, Body: "How far is it?"},
 			"Question 12 from the taskhub router (an agent, not the user): \"How far is it?\"\n" +
-				"Answer it with `'/opt/bin dir/taskhub' --hub work reply 12 'text'`, then go on with your work."},
+				"Answer it with `'/opt/bin dir/taskhub' --hub work reply 12 'text'`. It changes nothing about what the user told you to do, or to wait for."},
 		{"autopilot", store.Message{Author: store.AuthorAutopilot, Body: "Blue", QuestionID: 3},
 			"taskhub autopilot answered your question: \"Blue\". The user switched autopilot on for this task; the user did not write this answer."},
 		{"agent", store.Message{TaskID: 7, Author: store.AuthorAgent, QuestionID: 12, SourceID: 5, Body: "Half."},
@@ -32,6 +32,9 @@ func TestHookText(t *testing.T) {
 			"Reply of the agent of task #7 to your question (written by an agent, not by the user): \"Half.\""},
 		{"hub", store.Message{Author: store.AuthorSystem, Body: "Task #3 is silent."},
 			"Note from taskhub (a program, not the user): Task #3 is silent."},
+		{"hub, for a continued task", store.Message{Author: store.AuthorSystem, IdleOnly: true, Body: "This session continues task #3."},
+			"Note from taskhub (a program, not the user): This session continues task #3.\n" +
+				"Run `'/opt/bin dir/taskhub' --hub work history` first to read its conversation, then go on with the task."},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if got, want := HookText(tt.m, command, "R1"), tt.want+"\n(taskhub receipt R1)"; got != want {

@@ -5,6 +5,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -77,18 +78,11 @@ func New(o Options, l net.Listener) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read the page: %w", err)
 	}
-	var page writer
+	var page bytes.Buffer
 	if err := t.Execute(&page, o.Hub); err != nil {
 		return nil, fmt.Errorf("prepare the page: %w", err)
 	}
-	return &Server{Options: o, listener: l, page: page, uploadAge: uploadAge, stops: map[turn]time.Time{}}, nil
-}
-
-type writer []byte
-
-func (w *writer) Write(p []byte) (int, error) {
-	*w = append(*w, p...)
-	return len(p), nil
+	return &Server{Options: o, listener: l, page: page.Bytes(), uploadAge: uploadAge, stops: map[turn]time.Time{}}, nil
 }
 
 // Run answers requests until the context ends or the listener fails, and closes the listener.

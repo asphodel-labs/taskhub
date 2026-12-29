@@ -264,7 +264,8 @@ func (s *starter) window(ctx context.Context, rebind bool) (window *agterm.Windo
 		return nil, err
 	}
 	if rebind || gone {
-		release, err := engine.Lock(s.dir)
+		var release func() error
+		release, err = engine.Lock(s.dir) // no new err: the defer below must change the result of window
 		if errors.Is(err, engine.ErrLocked) {
 			return nil, errServerRuns(name)
 		}

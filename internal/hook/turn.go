@@ -11,25 +11,35 @@ import (
 )
 
 // prompt handles UserPromptSubmit: a turn starts. If the prompt is a text of the user that the hub
-// has sent, it adds the facts that belong to it.
+// has sent, it adds the facts that belong to it. For another one see store.FirstPrompt.
 func (c call) prompt(ctx context.Context) (int, error) {
-	m, err := c.store.StartTurn(ctx, c.caller, claudelog.PromptText(c.in.Prompt), c.in.PromptID)
-	if notMine(err) || err == nil && m == nil {
+	facts, err := c.store.FirstPrompt(ctx, c.RunID)
+	if notMine(err) {
 		return 0, nil
 	}
 	if err != nil {
 		return 0, err
 	}
-	facts, err := c.store.PromptFacts(ctx, c.RunID, m.ID)
+	m, err := c.store.StartTurn(ctx, c.caller, claudelog.PromptText(c.in.Prompt), c.in.PromptID)
+	if notMine(err) {
+		return 0, nil
+	}
 	if err != nil {
 		return 0, err
+	}
+	if m != nil {
+		if facts, err = c.store.PromptFacts(ctx, c.RunID, m.ID); err != nil {
+			return 0, err
+		}
+	} else if !facts.Continued {
+		return 0, nil
 	}
 	text := prompts.Facts(facts, prompts.Command(c.Binary, c.Hub))
 	if text == "" {
 		return 0, nil
 	}
 	if err := json.NewEncoder(c.Stdout).Encode(output{specificOutput{Event: c.in.Event, Context: text}}); err != nil {
-		return 0, fmt.Errorf("print the facts of message %d: %w", m.ID, err)
+		return 0, fmt.Errorf("print the facts of a prompt: %w", err)
 	}
 	return 0, nil
 }

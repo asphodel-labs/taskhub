@@ -100,7 +100,9 @@ func (s *Store) SetAutopilot(ctx context.Context, taskID int64, on bool) error {
 
 // RunAutopilot starts, stops or ends the countdown of a task's open question. At its end it gives the
 // recommended answer. Only a need with a recommended answer that nobody holds counts down, and only
-// while no offer waits for the user's click: that offer has the user's own answer to the question.
+// while no offer waits for the user's click: that offer has the user's own answer to the question. It does not count
+// down either while a text of the user waits for the agent, or while a prompt after the question may be the user's:
+// takeOver follows as soon as the text is sent, or the log names the author.
 func (s *Store) RunAutopilot(ctx context.Context, taskID int64, now time.Time, countdown time.Duration) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		var id, autoAt int64
@@ -110,6 +112,8 @@ func (s *Store) RunAutopilot(ctx context.Context, taskID int64, now time.Time, c
 		err := tx.QueryRowContext(ctx, `SELECT q.id, coalesce(q.auto_at, 0), q.recommended, q.options,
 				q.held = 0 AND (tasks.autopilot = 1 OR (SELECT value FROM meta WHERE key = ?) = '1')
 				AND NOT EXISTS (SELECT 1 FROM offers WHERE question_id = q.id AND state = 'open')
+				AND NOT EXISTS (SELECT 1 FROM messages WHERE recipient = 'task' AND task_id = q.task_id AND author = 'user' AND (`+isWaiting+`
+					OR state = 'checking' AND id > (SELECT min(id) FROM messages WHERE question_id = q.id AND kind = 'question')))
 			FROM questions AS q JOIN tasks ON tasks.id = q.task_id
 			WHERE q.task_id = ? AND q.source = 'need' AND q.state = 'open' AND q.recommended IS NOT NULL`,
 			metaAutopilot, taskID).Scan(&id, &autoAt, &recommended, &data, &on)

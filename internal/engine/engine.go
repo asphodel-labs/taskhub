@@ -54,6 +54,10 @@ type Engine struct {
 	// occupied are the runs whose input line was not empty at the last look.
 	occupied map[string]occupied
 
+	// projects are the sessions of projects that this pass has opened, by the project's path: the tree of the pass does
+	// not have them.
+	projects map[string]string
+
 	// pageLost is the last start of the router, until the hub's page is back: agterm closes the page over a pane that
 	// is restarted.
 	pageLost *start
@@ -141,6 +145,7 @@ func (e *Engine) Pass(ctx context.Context) error {
 		return err
 	}
 	e.forget(work.Runs)
+	e.projects = map[string]string{}
 	hubSession, err := e.Store.LastSession(ctx, 0)
 	if err != nil {
 		return err

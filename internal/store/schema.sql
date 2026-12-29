@@ -84,7 +84,8 @@ CREATE TABLE messages (
     created_at  INTEGER NOT NULL
 ) STRICT;
 
-CREATE UNIQUE INDEX one_answer_per_question ON messages (question_id) WHERE kind = 'answer';
+-- not counting one of autopilot that was withdrawn, see takeOver
+CREATE UNIQUE INDEX one_answer_per_question ON messages (question_id) WHERE kind = 'answer' AND state <> 'unsent';
 CREATE UNIQUE INDEX one_message_per_offer ON messages (offer_id);
 
 CREATE TABLE deliveries (
@@ -107,7 +108,7 @@ CREATE UNIQUE INDEX one_unresolved_delivery_per_message ON deliveries (message_i
 CREATE TABLE questions (
     id          INTEGER PRIMARY KEY,
     task_id     INTEGER NOT NULL REFERENCES tasks (id),
-    run_id      TEXT    NOT NULL REFERENCES runs (id),
+    run_id      TEXT    NOT NULL REFERENCES runs (id) ON UPDATE CASCADE, -- the router can ask before the launch, see RenewRun
     turn_no     INTEGER NOT NULL DEFAULT 0,             -- of the run, when it was asked
     source      TEXT    NOT NULL CHECK (source IN ('need', 'permission', 'silence', 'router')),
     text        TEXT    NOT NULL,

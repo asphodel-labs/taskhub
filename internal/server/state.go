@@ -96,6 +96,8 @@ type journalJSON struct {
 	Kind   store.Kind   `json:"kind"`
 	Text   string       `json:"text"`
 	At     int64        `json:"at"`
+	// NotSent says that the agent never got this answer.
+	NotSent bool `json:"not_sent"`
 }
 
 // entryJSON is a message in a conversation or in Chat. The page must show Text as text; HTML is safe, and
@@ -122,7 +124,7 @@ type entryJSON struct {
 	MayResend  bool         `json:"may_resend"`  // Resend
 	MayArrive  bool         `json:"may_arrive"`  // "It arrived"
 	MayDiscard bool         `json:"may_discard"` // Discard
-	Discarded  bool         `json:"discarded"`   // unsent after Discard: it may have been read
+	Discarded  bool         `json:"discarded"`   // unsent, but it may have been read
 	Unfinished bool         `json:"unfinished"`  // Send again and Dismiss
 	Handled    string       `json:"handled"`     // empty while the router has not finished with it
 	WaitsFor   []int64      `json:"waits_for"`   // tasks whose reply is missing; Dismiss
@@ -165,7 +167,8 @@ func (s *Server) state(r *http.Request) (any, string, error) {
 		out.Tasks = append(out.Tasks, task)
 	}
 	for _, m := range p.Journal {
-		out.Journal = append(out.Journal, journalJSON{ID: m.ID, Task: m.TaskID, Author: m.Author, Kind: m.Kind, Text: m.Body, At: m.CreatedAt})
+		out.Journal = append(out.Journal, journalJSON{ID: m.ID, Task: m.TaskID, Author: m.Author, Kind: m.Kind, Text: m.Body, At: m.CreatedAt,
+			NotSent: m.State == store.MessageUnsent && !m.Discarded()})
 	}
 	out.Chat, err = s.entriesJSON(p.Chat)
 	return out, etag(revision, p.Until), err
@@ -231,7 +234,7 @@ func (s *Server) entriesJSON(entries []store.Entry) ([]entryJSON, error) {
 	for _, e := range entries {
 		out := entryJSON{ID: e.ID, Task: e.TaskID, Recipient: e.Recipient, Author: e.Author, Kind: e.Kind, Text: e.Body, At: e.CreatedAt,
 			State: e.State, Reason: e.Reason, Images: []imageJSON{}, Question: e.QuestionID, Offer: e.OfferID, Source: e.SourceID, Whole: e.Source,
-			Delivery: e.Delivery, Resending: e.Resend, MayResend: e.MayResend, MayArrive: e.MayArrive, MayDiscard: e.MayDiscard, Discarded: e.Discarded, Unfinished: e.Unfinished(), Handled: e.Handled,
+			Delivery: e.Delivery, Resending: e.Resend, MayResend: e.MayResend, MayArrive: e.MayArrive, MayDiscard: e.MayDiscard, Discarded: e.Discarded(), Unfinished: e.Unfinished(), Handled: e.Handled,
 			WaitsFor: append([]int64{}, e.WaitsFor...), Actions: []actionJSON{}}
 		if e.Author == store.AuthorAgent || e.Author == store.AuthorRouter {
 			var err error

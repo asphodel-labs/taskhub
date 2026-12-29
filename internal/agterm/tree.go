@@ -35,9 +35,7 @@ type Session struct {
 	// LastSelectedAt is in Unix milliseconds; 0 means that the session was never selected.
 	LastSelectedAt int64  `json:"-"`
 	Panes          []Pane `json:"surfaces"`
-	// PaneOverlays are the panes, left or right, that a page or a program covers.
-	PaneOverlays []string `json:"paneOverlays"`
-	Pages        []Page   `json:"htmlOverlays"`
+	Pages          []Page `json:"htmlOverlays"`
 }
 
 // Pane is a terminal of a session, or an overlay on it.

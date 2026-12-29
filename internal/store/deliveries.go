@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 )
 
 // Way says how a message is given to Claude.
@@ -300,6 +301,9 @@ func (s *Store) claim(ctx context.Context, way Way, compose Compose, check func(
 			if _, err := reopenClosed(ctx, tx, m.TaskID); err != nil {
 				return err
 			}
+			if err := takeOver(ctx, tx, m.TaskID, math.MaxInt64); err != nil {
+				return err
+			}
 		}
 		phase := Phase("")
 		if way == WayPaste {
@@ -360,11 +364,31 @@ func firstMessage(ctx context.Context, tx *sql.Tx, run Run) (Message, error) {
 	}
 }
 
-// waitsForRun selects the messages that wait for a run, by the recipient and the run's task.
-const waitsForRun = `recipient = ?1 AND (?1 = 'router' OR task_id = ?2) AND (state = 'queued' OR state = 'uncertain' AND resend = 1)`
+const (
+	isWaiting = `(state = 'queued' OR state = 'uncertain' AND resend = 1)`
+	// waitsForRun selects the messages that wait for a run, by the recipient and the run's task.
+	waitsForRun = `recipient = ?1 AND (?1 = 'router' OR task_id = ?2) AND ` + isWaiting
+	// waitsForTask selects the messages that wait for the agent of the task ?1.
+	waitsForTask = `recipient = 'task' AND task_id = ?1 AND ` + isWaiting
+)
 
-// nextMessage returns the run's uncertain message after Resend, otherwise the oldest that waits. A note of
-// the hub to a task goes last: without a live waiter it would hold up the user's texts.
+const (
+	// ofUser selects the user's texts for the agent that gets the message of the outer query.
+	ofUser = `FROM messages AS words WHERE words.recipient = 'task' AND words.task_id = messages.task_id AND words.author = 'user'`
+	// afterPrompt says that a newer prompt in the terminal may be the user's.
+	afterPrompt = `EXISTS (SELECT 1 ` + ofUser + ` AND words.state = 'checking' AND words.id > messages.id)`
+	// userWaits says that a text of the user waits.
+	userWaits = `EXISTS (SELECT 1 ` + ofUser + ` AND ` + isWaiting + `)`
+	// mustWait selects the instructions that may not go yet, because words of the user come first: a prompt or a text that
+	// waits. The note of noteContinue also waits while the user must decide about a text that an earlier session may not
+	// have read: the history does not show it, and the agent would work without it.
+	mustWait = `(` + isInstruction + ` AND (` + afterPrompt + ` OR ` + userWaits + `)
+		OR ` + isContinueNote + ` AND EXISTS (SELECT 1 ` + ofUser + ` AND words.state = 'uncertain'))`
+)
+
+// nextMessage returns the run's uncertain message after Resend, otherwise the oldest that waits and need not wait
+// for words of the user, see isInstruction. A note of the hub to a task goes last: without a live waiter it would hold
+// up the user's texts. The one of noteContinue is the first of them.
 func nextMessage(ctx context.Context, tx *sql.Tx, run Run) (Message, error) {
 	d, err := unresolvedOf(ctx, tx, run.ID)
 	if err != nil {
@@ -372,8 +396,18 @@ func nextMessage(ctx context.Context, tx *sql.Tx, run Run) (Message, error) {
 	}
 	if d.ID != 0 {
 		m, err := getMessage(ctx, tx, d.MessageID)
-		if err != nil || m.Resend {
-			return m, err
+		if err != nil {
+			return Message{}, err
+		}
+		if m.Resend {
+			var waits bool // a waiting text of the user would wait for this one, so stale refuses it then
+			if err := tx.QueryRowContext(ctx, `SELECT `+isInstruction+` AND `+afterPrompt+` FROM messages WHERE id = ?`, m.ID).Scan(&waits); err != nil {
+				return Message{}, fmt.Errorf("check message %d: %w", m.ID, err)
+			}
+			if waits {
+				return Message{}, ErrNoMessage
+			}
+			return m, nil
 		}
 		retired, err := retireNotice(ctx, tx, d, m)
 		if err != nil {
@@ -388,7 +422,9 @@ func nextMessage(ctx context.Context, tx *sql.Tx, run Run) (Message, error) {
 		recipient = ToRouter
 	}
 	var id int64
-	err = tx.QueryRowContext(ctx, `SELECT id FROM messages WHERE `+waitsForRun+` ORDER BY recipient = 'task' AND author = 'system', id LIMIT 1`, recipient, run.TaskID).Scan(&id)
+	err = tx.QueryRowContext(ctx, `SELECT id FROM messages WHERE `+waitsForRun+`
+		AND NOT `+mustWait+`
+		ORDER BY recipient = 'task' AND author = 'system', `+isContinueNote+` DESC, id LIMIT 1`, recipient, run.TaskID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Message{}, ErrNoMessage
 	}

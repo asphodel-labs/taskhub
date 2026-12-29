@@ -97,6 +97,11 @@ type Message struct {
 	Images []Attachment
 }
 
+// Discarded says that nobody will send the message again, although it may have been read.
+func (m Message) Discarded() bool {
+	return m.State == MessageUnsent && (m.Reason == reasonDiscarded || m.Reason == reasonNoteOver)
+}
+
 // Attachment is an uploaded image.
 type Attachment struct {
 	ID   int64

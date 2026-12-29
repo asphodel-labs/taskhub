@@ -14,6 +14,8 @@ import (
 	"syscall"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
 const (
@@ -150,7 +152,81 @@ func parse(data []byte, home string) (*Config, error) {
 		hub.Color = i
 		cfg.Hubs[name] = hub
 	}
+	dirs, err := dataFolders()
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range names {
+		if err := checkData(cfg.Hubs[name], dirs); err != nil {
+			return nil, fmt.Errorf("hub %q: %w", name, err)
+		}
+	}
 	return cfg, nil
+}
+
+// dataFolders returns the data folder of taskhub, which can be missing, and every folder in it, also of a hub that is no
+// longer in the config: each can be a link to another place.
+func dataFolders() ([]string, error) {
+	all, err := store.Dir("")
+	if err != nil {
+		return nil, err
+	}
+	dirs := []string{all}
+	entries, err := os.ReadDir(all)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("read the data folder: %w", err)
+	}
+	for _, entry := range entries {
+		dir := filepath.Join(all, entry.Name())
+		info, err := os.Stat(dir)
+		if errors.Is(err, os.ErrNotExist) { // a link that leads nowhere
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read the data folder: %w", err)
+		}
+		if info.IsDir() {
+			dirs = append(dirs, dir)
+		}
+	}
+	return dirs, nil
+}
+
+// checkData returns an error if the hub's root and one of the data folders are the same or one contains the other:
+// agents would find the databases among their projects, and deleting a hub's data would delete projects.
+func checkData(hub Hub, dirs []string) error {
+	for _, dir := range dirs {
+		path, err := nearest(dir)
+		if err != nil {
+			return err
+		}
+		overlaps, err := Contains(hub.rootInfo, path)
+		if err != nil {
+			return err
+		}
+		if info, err := os.Stat(dir); err == nil && !overlaps {
+			overlaps, err = Contains(info, hub.Root)
+			if err != nil {
+				return err
+			}
+		}
+		if overlaps {
+			return fmt.Errorf("root %s and the data folder of taskhub, %s, must not contain each other: "+
+				"choose a folder that has only projects, such as ~/sources/work", hub.Root, dir)
+		}
+	}
+	return nil
+}
+
+// nearest returns path with symlinks resolved, or the nearest folder above it that exists.
+func nearest(path string) (string, error) {
+	for {
+		resolved, err := filepath.EvalSymlinks(path)
+		if !errors.Is(err, os.ErrNotExist) || filepath.Dir(path) == path {
+			return resolved, err
+		}
+		path = filepath.Dir(path)
+	}
 }
 
 // decodeError adds the position, and for unknown keys the names, to an error of the TOML decoder.

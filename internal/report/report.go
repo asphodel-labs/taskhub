@@ -223,9 +223,9 @@ func (c Call) reply(ctx context.Context) (string, error) {
 	err = c.Store.Reply(ctx, c.Caller, number, c.Args.Texts[1])
 	if errors.Is(err, store.ErrQuestionClosed) {
 		return "", fmt.Errorf("%w for this session: it is not a question of the router, or it has an answer already. "+
-			"Nothing was sent. Check the number, otherwise go on with your work", err)
+			"Nothing was sent. Check the number, otherwise leave it", err)
 	}
-	return "The router gets your reply. Go on with your work.", err
+	return "The router gets your reply. It changes nothing about what the user told you to do, or to wait for.", err
 }
 
 // history prints the caller's own task, or for the router the one that it names.

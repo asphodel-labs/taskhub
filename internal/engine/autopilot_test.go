@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -204,5 +205,210 @@ func TestAutopilotAndOffer(t *testing.T) {
 		if withQuestion {
 			w.wantOpen(question)
 		}
+	}
+}
+
+// userTurn is a way by which words of the user reach the agent of a task without an answer to its question.
+type userTurn func(w *world, router, agent store.Run, task int64)
+
+var userTurns = map[string]userTurn{
+	"terminal": func(w *world, _, agent store.Run, _ int64) {
+		w.typed(agent, "Take red.", true)
+	},
+	"page, pasted": func(w *world, _, agent store.Run, task int64) {
+		w.send(task, "Take red.")
+		w.pass()
+		w.prompt(agent, "Take red.")
+	},
+	"page, pasted without a turn yet": func(w *world, _, _ store.Run, task int64) {
+		w.send(task, "Take red.")
+		w.pass()
+	},
+	"page, through a hook": func(w *world, _, agent store.Run, task int64) {
+		w.typed(agent, "wake", false)
+		w.send(task, "Take red.")
+		_, err := w.store.ClaimTool(w.t.Context(), callerOf(agent), func(m store.Message, _ string) (string, bool) { return m.Body, true })
+		w.must(err)
+	},
+	"forward": func(w *world, router, _ store.Run, task int64) {
+		text := w.routed(router, "Take red.")
+		_, err := w.store.Forward(w.t.Context(), callerOf(router), text, task, nil)
+		w.must(err)
+		w.pass()
+	},
+}
+
+// typed is a prompt that starts a turn and is in the log, typed by the user or sent by a program.
+func (w *world) typed(run store.Run, text string, byUser bool) {
+	w.t.Helper()
+	kind := "task-notification"
+	if byUser {
+		kind = "human"
+	}
+	w.prompt(run, text)
+	w.say(run, prompted(kind, text))
+	w.pass()
+}
+
+// routed is a text of the user that the router works on.
+func (w *world) routed(router store.Run, text string) int64 {
+	w.t.Helper()
+	id := w.send(0, text)
+	w.pass()
+	w.prompt(router, text)
+	return id
+}
+
+// The user wrote to the agent after its question, so he took over: autopilot does not answer, also when it is switched
+// on later. The question stays open.
+func TestAutopilotAfterWordsOfUser(t *testing.T) {
+	for name, turn := range userTurns {
+		for _, later := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, switched on later: %v", name, later), func(t *testing.T) {
+				w := newWorld(t, "")
+				router := w.active(0)
+				task := w.newTask("Fix it")
+				agent := w.active(task)
+				id := w.need(agent)
+				if !later {
+					w.must(w.store.SetAutopilot(t.Context(), task, true))
+				}
+				w.pass()
+				turn(w, router, agent, task)
+				w.must(w.store.SetAutopilot(t.Context(), task, true))
+				for range 3 {
+					w.pass()
+					w.clock += countdown
+				}
+				if q := w.question(id); q.State != store.QuestionOpen || !q.Held || q.AutoAt != 0 {
+					t.Errorf("question = %+v, want it open and held", q)
+				}
+			})
+		}
+	}
+}
+
+// Autopilot has answered, and its answer still waits, when the user writes to the agent: his words are the last.
+func TestWordsOfUserAfterAutopilot(t *testing.T) {
+	for name, turn := range userTurns {
+		for _, busy := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, agent busy: %v", name, busy), func(t *testing.T) {
+				w := newWorld(t, "")
+				router := w.active(0)
+				task := w.newTask("Fix it")
+				agent := w.active(task)
+				w.must(w.store.SetAutopilot(t.Context(), task, true))
+				if busy {
+					w.typed(agent, "work", false)
+				}
+				id := w.need(agent)
+				w.pass()
+				w.clock += countdown
+				w.pass()
+				answer, _, err := w.store.NextText(t.Context(), agent.ID)
+				w.must(err)
+				if answer.Author != store.AuthorAutopilot {
+					t.Fatalf("next text = %+v, want the answer of autopilot", answer)
+				}
+				if busy && name != "terminal" && name != "page, through a hook" {
+					w.must(w.store.EndTurn(t.Context(), callerOf(agent), "", 0))
+				}
+				turn(w, router, agent, task)
+				for range 3 {
+					w.pass()
+					w.clock += countdown
+				}
+				if m := w.message(answer.ID); m.State != store.MessageUnsent || m.Reason == "" {
+					t.Errorf("answer = %+v, want it withdrawn with the reason", m)
+				}
+				if q := w.question(id); q.State != store.QuestionOpen || !q.Held || q.Answer != "" || q.AnsweredBy != "" || q.ResolvedAt != 0 {
+					t.Errorf("question = %+v, want it open and held", q)
+				}
+				w.must(w.store.Answer(t.Context(), id, store.AuthorUser, "Red"))
+			})
+		}
+	}
+}
+
+// These turns are not the user's, or began before the question.
+func TestAutopilotAfterOtherTurns(t *testing.T) {
+	for name, turn := range map[string]func(w *world, agent store.Run, task int64) int64{
+		"wake by a program": func(w *world, agent store.Run, _ int64) int64 {
+			id := w.need(agent)
+			w.typed(agent, "wake", false)
+			return id
+		},
+		"note of the router": func(w *world, agent store.Run, task int64) int64 {
+			id := w.need(agent)
+			w.note(task, "look at #2")
+			w.typed(agent, w.wake(agent), false)
+			return id
+		},
+		"text of the user before the question, read later": func(w *world, agent store.Run, _ int64) int64 {
+			w.prompt(agent, "Fix it")
+			w.say(agent, prompted("human", "Fix it"))
+			return w.need(agent)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, "")
+			task := w.newTask("Fix it")
+			w.must(w.store.SetAutopilot(t.Context(), task, true))
+			id := turn(w, w.active(task), task)
+			for range 3 {
+				w.pass()
+				w.clock += countdown
+			}
+			if q := w.question(id); q.AnsweredBy != store.AuthorAutopilot {
+				t.Errorf("question = %+v, want an answer of autopilot", q)
+			}
+		})
+	}
+}
+
+// Until the text is sent, or the log names the author of a prompt, autopilot waits.
+func TestAutopilotWaitsForWordsOfUser(t *testing.T) {
+	for name, tt := range map[string]struct {
+		begin func(w *world, agent store.Run, task int64)
+		end   func(w *world, agent store.Run)
+	}{
+		"text behind a draft": {
+			func(w *world, agent store.Run, task int64) {
+				w.inputs[agent.PaneID] = "my draft"
+				w.send(task, "Take red.")
+			},
+			nil,
+		},
+		"prompt that is not in the log": {
+			func(w *world, agent store.Run, _ int64) { w.prompt(agent, "wake") },
+			func(w *world, agent store.Run) { w.say(agent, prompted("task-notification", "wake")) },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, "")
+			task := w.newTask("Fix it")
+			agent := w.active(task)
+			id := w.need(agent)
+			w.must(w.store.SetAutopilot(t.Context(), task, true))
+			w.pass()
+			tt.begin(w, agent, task)
+			w.clock += countdown
+			w.pass()
+			w.wantOpen(id)
+			if q := w.question(id); q.Held || q.AutoAt != 0 {
+				t.Errorf("question = %+v, want no countdown and not held", q)
+			}
+			if tt.end == nil {
+				return
+			}
+			tt.end(w, agent)
+			for range 3 {
+				w.pass()
+				w.clock += countdown
+			}
+			if q := w.question(id); q.AnsweredBy != store.AuthorAutopilot {
+				t.Errorf("question = %+v, want an answer of autopilot", q)
+			}
+		})
 	}
 }

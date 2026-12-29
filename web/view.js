@@ -142,6 +142,7 @@ export function conversation({ task, messages, time, autopilot, state }) {
 function entryLine(entry, task, held) {
   const { text, html, kind, author, recipient } = entry;
   const own = author === 'user' && kind !== 'stage';
+  const notSent = entry.state === 'unsent' && !entry.discarded;
   const parts = [];
   const tag = (label, tone = '') => h('span', { class: `label ${tone}` }, label);
   switch (kind) {
@@ -163,7 +164,7 @@ function entryLine(entry, task, held) {
       parts.push(tag(recipient === 'user' ? 'Asked' : 'The router asks the agent', recipient === 'user' ? 'asks' : ''), requestBody(text, html));
       break;
     case 'answer':
-      parts.push(author === 'autopilot' ? h('span', { class: 'label auto' }, icon('autopilot'), 'Autopilot answered, not you') : null, body(text, html));
+      parts.push(author === 'autopilot' ? h('span', { class: 'label auto' }, icon('autopilot'), notSent ? logic.autopilotLabel(true) : 'Autopilot answered, not you') : null, body(text, html));
       break;
     case 'note':
       parts.push(tag(noteLabel(entry)), body(text, html));
@@ -189,7 +190,7 @@ function noteLabel({ author, recipient }) {
   return 'Note';
 }
 
-const speaker = ({ author, recipient }) => (recipient === 'router' ? 'Reply to the router' : author === 'agent' ? '' : 'Note');
+const speaker = (entry) => (entry.recipient === 'router' ? 'Reply to the router' : entry.author === 'agent' ? '' : noteLabel(entry));
 
 /** Makes the text of a question. A command is shown as it is, never as markdown. */
 function requestBody(text, html) {
@@ -224,14 +225,12 @@ const actionList = (actions, whole) => (actions.length === 0 ? null : h('ul', { 
   return h('li', {}, text, ' ', task ? show(task, `#${task}`) : null, action.text && action.text !== whole ? h('span', { class: 'quote' }, action.text) : null);
 })));
 
-const cardTitles = { need: 'Needs your answer', permission: 'Needs your permission', silence: 'The agent stopped without a result. Its last words:' };
-
 function questionCard(question, entry, time, autopilot, { at, picked, sending }) {
   const { id, options, source } = question;
   const title = `question${id}`;
   const left = question.auto_at ? Math.max(0, question.auto_at - time) : null;
   return h('section', { class: `card from-${source}`, 'data-key': `q${id}`, 'data-question': id, 'aria-labelledby': title },
-    left === null ? h('h3', { class: 'asks', id: title }, cardTitles[source])
+    left === null ? h('h3', { class: 'asks', id: title }, logic.cardTitle(source, entry?.author))
       : h('div', { class: 'countdown', role: 'timer', 'data-share': Math.min(100, left / countdownTime * 100).toFixed(1) },
         h('h3', { class: 'asks', id: title }, icon('autopilot'), logic.countdown(question, time)), button('Take over', 'hold', { question: id })),
     // with keys the options stay the same elements, and keep the focus, when the countdown comes or goes

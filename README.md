@@ -71,7 +71,7 @@ port = 7802
 | Key | Meaning | Default |
 |---|---|---|
 | `title` | Name on the page | required |
-| `root` | Folder with the projects. It must exist, and must not contain the root of another hub or be inside it | required |
+| `root` | Folder with the projects. It must exist. It and the root of another hub, or taskhub's data folder `~/.local/share/taskhub`, must not contain each other. So your home folder cannot be a root | required |
 | `window` | Name of the agterm window, created if missing. Each hub has its own | required |
 | `port` | Local port of the page. Each hub has its own | required |
 | `scan_depth` | How many folders deep to look for projects | `1` |
@@ -84,7 +84,8 @@ port = 7802
 
 - A project is a folder with a `.git` folder in it. Linked worktrees and submodules are not projects, and links to other folders are not followed.
 - An unknown key is an error. [config.example.toml](config.example.toml) shows how to write the optional keys.
-- After a change, run `down` and `up` for the hub.
+- After a change, run `down` and `up` for the hub. A router or agent that runs already keeps its old command and environment, see [Change, move or delete a hub](#change-move-or-delete-a-hub).
+- `taskhub --help` shows the commands, and `taskhub up --help` those of `up`.
 
 ## First start
 
@@ -142,16 +143,16 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 
 **Chat** has what you wrote to the hub, and the router's answers. Ask there about your tasks.
 
-**Autopilot**, for one task or for all, gives the recommended answer after 10 seconds, unless you take over. It does not answer permission requests or questions without a recommended answer. The agents are told to ask for push, merge and publishing without one.
+**Autopilot**, for one task or for all, gives the recommended answer after 10 seconds, unless you take over or write to the agent, on the page or in its terminal. If you write before the agent has the answer of autopilot, that answer is withdrawn and the question is open again. It does not answer permission requests or questions without a recommended answer. The agents are told to ask for push, merge and publishing without one.
 
-**Buttons of a task.** Open session shows its terminal, Stop interrupts the agent, Close session ends it, and Start again continues a task whose session was closed. A finished task closes its session by itself if you never opened it and it has no second agent.
+**Buttons of a task.** Open session shows its terminal, Stop interrupts the agent, Close session ends it, and Start again continues a task whose session was closed: the new agent gets your waiting text or, if there is none, a note of the hub to read the conversation of the task and go on. A finished task closes its session by itself if you never opened it and it has no second agent.
 
 **A second agent** does not report to the hub. Open the session to answer its questions.
 
 **Good to know:**
 
 - taskhub pastes your text into Claude's input line when the agent is idle. It waits while there is a draft or a dialog. A key that you press in that terminal at the same moment can still mix with the text. The hub then shows "May not have been read" instead of sending it again.
-- Commands that are built into Claude Code, such as `/compact` and `/clear`, always end with "May not have been read", because Claude Code does not confirm them. Click "It arrived". Your own skills, such as `/my-skill`, are confirmed.
+- Commands that are built into Claude Code, such as `/compact` and `/clear`, end with "May not have been read" when the hub pastes them into the idle agent, because Claude Code does not confirm them. Open session and look whether the command had its effect. One that you send while the agent works can reach it as text: then it is not run, although the hub shows it as read. Your own skills, such as `/my-skill`, are confirmed.
 - After `/clear` the hub no longer follows that session. Use Start again.
 - A text that starts with `!` is refused: Claude Code would run it as a shell command.
 
@@ -175,7 +176,7 @@ Separate for each hub:
 taskhub checks this:
 
 - It does not start with a config in which two hubs share a window, a port or a part of their roots.
-- A hub keeps its window and root, also after `down` and after a change of the config, until you move it. No other hub can take them before.
+- A hub keeps its window and root, also after `down` and after a change of the config, until you move it or delete the window. No other hub can take them before.
 - The router can read only the hub's root, and cannot change files. It does not load your Claude settings, hooks and MCP servers.
 - The page answers only on this Mac (`127.0.0.1`), and refuses requests from other web pages.
 
@@ -189,7 +190,12 @@ If an agent must not be able to reach some data, use another macOS user or anoth
 
 ## Change, move or delete a hub
 
-**Title, project settings, commands, `env`:** change the config, then `down` and `up`.
+**Title, project settings, commands, `env`:** change the config, then `down` and `up`. This restarts only the server. A router, agent or second agent that runs already keeps its old command and environment, and so its old accounts; only new ones get the change. For another account:
+
+1. Finish the open tasks, or close their sessions on the page.
+2. `taskhub --hub work down`
+3. In agterm, close the sessions of the router and of all agents of the hub that are left, second agents too.
+4. Change the config, then `taskhub --hub work up`.
 
 **Port:** close the page in the hub's window with Cmd-W, change the config, then `down` and `up`.
 
@@ -199,21 +205,23 @@ If an agent must not be able to reach some data, use another macOS user or anoth
 
 **Another root or another window:**
 
-1. Finish the open tasks, or close their sessions on the page.
+1. Finish the open tasks, or close their sessions on the page. No text may wait or be marked "May not have been read", in finished tasks either: it would open its task again.
 2. `taskhub --hub work down`
 3. Change the config.
 4. Close all sessions in the hub's old window, your own ones too, or delete the window.
 5. `taskhub --hub work up --rebind`
 
-Finished tasks stay on the page, but you can continue one only if its project is still at the same path inside the root.
+If `--rebind` is refused because a task is open or a text waits, put the old values back into the config, run `up`, finish what is left, and start again with step 2.
+
+Finished tasks stay on the page, but you can continue one only if its project is still at the same path inside the root. taskhub compares only the path: check that the same repository is there.
 
 **Swap the windows or roots of two hubs A and B:** move three times with the steps above. First move A to a third window or root, then B to the old place of A, then A to the old place of B.
 
 **Delete a hub**, with all its tasks and images:
 
-1. `taskhub --hub work down`
-2. Delete the hub's window in agterm, which ends its agents. agterm keeps at least one window, so open another one first if it is the last.
-3. `rm -r ~/.local/share/taskhub/work`
+1. `taskhub --hub work down`. Go on only if it reports no error.
+2. Look at the hub's window in agterm: it must be the right one, without terminals of your own that you still need. Then delete it, which ends its agents. agterm keeps at least one window, so open another one first if it is the last.
+3. Copy `~/.local/share/taskhub/work` to another place if you may need the tasks again. Then `rm -r ~/.local/share/taskhub/work`.
 4. Remove the hub from the config.
 
 Your projects stay as they are, and so do Claude Code's own logs of the conversations.
@@ -240,11 +248,11 @@ The other files there are written again by taskhub. Do not delete `binding.json`
 | Chat says that the router has not started | Run `claude` in the root of the hub in another terminal and answer the trust question. The hub then tries again by itself |
 | A new task becomes "Session closed" after a minute | Open session, answer the trust question, then Start again. If your text is marked "May not have been read", click Resend |
 | A text waits because the input line is not empty | Open session, and send or delete the draft there, or close the dialog. The text can take about 10 more seconds |
-| "May not have been read" | Open session and look. Click "It arrived" if the text is there, otherwise delete what is left of it in the input line and click Resend. Later texts wait for your decision |
+| "May not have been read" | Open session and look. If the text is in the conversation, or a command had its effect, click "It arrived". If it is only in the input line, it was not sent: press Return there once, look again, then click "It arrived". Otherwise delete what is left of it in the input line and click Resend. Later texts wait for your decision |
 | "The agent is not listening" | Open session and write something to the agent there |
 | `port … is used by …` | Stop the other program, or choose another port |
 | `the hub … still uses …` | Another hub had this window or root before. Move that hub first, as the message says |
-| You deleted the hub's window | `down`, then `up`. The sessions are lost. Use Start again for each open task |
+| You deleted the hub's window | `down`, then `up`. The sessions are lost. Use Start again for each open task. Until `up`, another hub can take the window's name and the root |
 | The Mac was restarted | `taskhub up --all`, then Start again for each task marked "Session closed" |
 | Something else | Read `server.log` and `hook.log`, then `down` and `up`. Tasks and texts are in the database, and nothing is sent twice without your click |
 

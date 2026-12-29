@@ -1,6 +1,6 @@
 # Copy to ~/.config/taskhub/config.toml. An unknown key is an error.
-# Each hub needs its own root, window and port. A root must exist, and must not
-# be inside the root of another hub.
+# Each hub needs its own root, window and port. A root must exist. It and the root of
+# another hub, or ~/.local/share/taskhub, must not contain each other.
 
 [hubs.work]
 title = "Work"

@@ -288,6 +288,37 @@ func TestAgentKilled(t *testing.T) {
 	agent = d.agent("work", 1, old, agent)
 	d.next(agent, "queued")
 	d.becomes("work", 1, waiting, "delivered")
+	if _, entries := d.task("work", 1); slices.ContainsFunc(entries, func(e entry) bool { return strings.Contains(e.Text, "Start again") }) {
+		t.Errorf("conversation = %+v, want no note of the hub besides the user's text", entries)
+	}
+}
+
+// TestStartAgainWithoutText: the agent dies while no text waits. The next session learns from the hub which task it
+// continues, and starts to work without a word of the user.
+func TestStartAgainWithoutText(t *testing.T) {
+	d := newDesk(t)
+	d.up("work")
+	old, u := d.startTask("work", "Fix the login")
+	u.run("stage implementing 'the login form'")
+	old.kill()
+	d.until("the end of the run", func() bool { got, _ := d.task("work", 1); return got.State == "lost" })
+	d.restart("work", 1)
+	agent := d.agent("work", 1, old)
+	u = d.next(agent, "This session continues task #1")
+	if _, pastes := d.input(agent, "This session"); !u.woken || pastes != 0 {
+		t.Errorf("woken = %v, pasted %d times, want a wake", u.woken, pastes)
+	}
+	contains(t, "note", u.text, "Note from taskhub (a program, not the user)", " history` first")
+	contains(t, "history", u.run("history"), "Fix the login", "the login form")
+	u.run("finish 'It works.' --good")
+	u.end("")
+	d.until("the result", func() bool { got, _ := d.task("work", 1); return got.State == "done" })
+	_, entries := d.task("work", 1)
+	i := slices.IndexFunc(entries, func(e entry) bool { return strings.Contains(e.Text, "This session continues") })
+	if i < 0 || entries[i].Author != "system" {
+		t.Fatalf("conversation = %+v, want the note of the hub", entries)
+	}
+	d.becomes("work", 1, entries[i].ID, "delivered")
 }
 
 // stopWaiter ends the hook that waits for texts for an idle agent or router. Until its next turn only a paste could bring
@@ -359,7 +390,7 @@ func TestAutopilot(t *testing.T) {
 		t.Errorf("autopilot answered at %d, before the end of the countdown at %d", answer.At, second)
 	}
 
-	agent.submit("Go on", "human") // typed in the terminal; the hooks of this turn start a waiter
+	agent.submit("Go on", "task-notification") // from a program; the hooks of this turn start a waiter
 	u = d.next(agent, "Go on")
 	d.setInput(agent, "my draft")
 	u.end("")

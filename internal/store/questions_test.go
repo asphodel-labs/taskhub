@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 )
@@ -326,6 +327,167 @@ func TestOfferForQuestion(t *testing.T) {
 	})
 }
 
+// settle reads the log line of a prompt that StartTurn has stored.
+func settle(t *testing.T, s *Store, c Caller, text string, byUser bool) {
+	t.Helper()
+	from := run(t, s, c.RunID).LogOffset
+	log := LogRead{Path: "/log", From: from, Offset: from + 1, Prompts: []LogPrompt{{Text: text, Shown: text, ByUser: byUser}}}
+	if err := s.RecordLog(t.Context(), c.RunID, log); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// byAutopilot answers a new question of the run by autopilot, and returns the numbers of the question and the answer.
+func byAutopilot(t *testing.T, s *Store, c Caller) (id, answer int64) {
+	t.Helper()
+	recommended := 0
+	id = ask(t, s, c, Question{Source: SourceNeed, Options: []string{"Blue"}, Recommended: &recommended})
+	if err := s.Answer(t.Context(), id, AuthorAutopilot, "Blue"); err != nil {
+		t.Fatal(err)
+	}
+	return id, lastMessage(t, s).ID
+}
+
+func TestAutopilotAnswerIsWithdrawn(t *testing.T) {
+	ctx := t.Context()
+	setup := func(t *testing.T) (s *Store, c Caller, id, answer int64) {
+		s = newStore(t)
+		c = activeRun(t, s, newTask(t, s))
+		id, answer = byAutopilot(t, s, c)
+		return s, c, id, answer
+	}
+	for _, byUser := range []bool{true, false} {
+		t.Run(fmt.Sprintf("prompt in the terminal, by the user: %v", byUser), func(t *testing.T) {
+			s, c, id, answer := setup(t)
+			startTurn(t, s, c, "take red")
+			endTurn(t, s, c)
+			if err := claimBy(t, s, c, WayWake); !errors.Is(err, ErrNoMessage) {
+				t.Errorf("claim before the log: %v, want ErrNoMessage", err)
+			}
+			wantState(t, s, answer, MessageQueued)
+			settle(t, s, c, "take red", byUser)
+			if !byUser {
+				if err := claimBy(t, s, c, WayWake); err != nil {
+					t.Error(err)
+				}
+				return
+			}
+			if err := claimBy(t, s, c, WayWake); !errors.Is(err, ErrNoMessage) {
+				t.Errorf("claim after the user's words: %v, want ErrNoMessage", err)
+			}
+			if m := message(t, s, answer); m.State != MessageUnsent || m.Reason != reasonWithdrawn {
+				t.Errorf("answer = %+v, want it withdrawn", m)
+			}
+			wantQuestion(t, s, id, QuestionOpen)
+		})
+	}
+	t.Run("prompt before the answer", func(t *testing.T) {
+		s := newStore(t)
+		c := activeRun(t, s, newTask(t, s))
+		startTurn(t, s, c, "ask me")
+		id, answer := byAutopilot(t, s, c)
+		endTurn(t, s, c)
+		settle(t, s, c, "ask me", true)
+		wantState(t, s, answer, MessageQueued)
+		wantQuestion(t, s, id, QuestionAnswered)
+		if err := claimBy(t, s, c, WayWake); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Run("the agent has asked again", func(t *testing.T) {
+		s, c, id, answer := setup(t)
+		next := need(t, s, c)
+		queue(t, s, 1, "take red")
+		paste(t, s, c.RunID)
+		wantState(t, s, answer, MessageUnsent)
+		wantQuestion(t, s, id, QuestionClosed)
+		if q := question(t, s, next); q.State != QuestionOpen || !q.Held {
+			t.Errorf("newer question = %+v, want it open and held", q)
+		}
+	})
+	t.Run("text of an offer", func(t *testing.T) {
+		s, c, id, answer := setup(t)
+		msg := offerSent(t, s)
+		if d := paste(t, s, c.RunID); d.MessageID != msg {
+			t.Errorf("claimed message %d, want the user's %d", d.MessageID, msg)
+		}
+		wantState(t, s, answer, MessageUnsent)
+		wantQuestion(t, s, id, QuestionOpen)
+	})
+	for _, clicked := range []bool{false, true} {
+		t.Run(fmt.Sprintf("without proof, Resend clicked: %v", clicked), func(t *testing.T) {
+			s, c, _, answer := setup(t)
+			d, err := s.ClaimWake(ctx, c, withReceipt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			markUncertain(t, s, d.ID)
+			if clicked {
+				resend(t, s, d)
+			}
+			startTurn(t, s, c, "take red")
+			endTurn(t, s, c)
+			if err := claimBy(t, s, c, WayWake); err == nil {
+				t.Error("the answer was sent again after a prompt of an unknown author")
+			}
+			settle(t, s, c, "take red", true)
+			if err := claimBy(t, s, c, WayWake); !errors.Is(err, ErrUnresolved) {
+				t.Errorf("claim: %v, want ErrUnresolved", err)
+			}
+			if err := s.Resend(ctx, answer, d.ID); !errors.Is(err, ErrStale) {
+				t.Errorf("Resend: %v, want ErrStale", err)
+			}
+			wantDiscard(t, s, c, d)
+		})
+	}
+	for _, clicked := range []bool{false, true} { // before the user wrote
+		for _, arrived := range []bool{false, true} {
+			t.Run(fmt.Sprintf("without proof, then a text waits, Resend clicked: %v, arrived: %v", clicked, arrived), func(t *testing.T) {
+				s, c, _, answer := setup(t)
+				d, err := s.ClaimWake(ctx, c, withReceipt)
+				if err != nil {
+					t.Fatal(err)
+				}
+				markUncertain(t, s, d.ID)
+				if clicked {
+					resend(t, s, d)
+				}
+				red := queue(t, s, 1, "take red")
+				if err := claimBy(t, s, c, WayWake); !errors.Is(err, ErrUnresolved) {
+					t.Errorf("claim: %v, want ErrUnresolved", err)
+				}
+				if m := message(t, s, answer); m.State != MessageUncertain || m.Resend {
+					t.Errorf("answer = %+v, want it uncertain without the mark", m)
+				}
+				if err := s.Resend(ctx, answer, d.ID); !errors.Is(err, ErrStale) {
+					t.Errorf("Resend: %v, want ErrStale", err)
+				}
+				settle, want := s.Discard, MessageUnsent
+				if arrived {
+					settle, want = s.Arrived, MessageDelivered
+				}
+				if err := settle(ctx, answer, d.ID); err != nil {
+					t.Fatal(err)
+				}
+				wantState(t, s, answer, want)
+				if d := pasted(t, s, c.RunID); d.MessageID != red {
+					t.Errorf("claimed message %d, want the user's %d", d.MessageID, red)
+				}
+			})
+		}
+	}
+	t.Run("a question of the router stays", func(t *testing.T) {
+		s := newStore(t)
+		_, _, agent := asked(t, s)
+		startTurn(t, s, agent, "wait for me")
+		endTurn(t, s, agent)
+		settle(t, s, agent, "wait for me", true)
+		if err := claimBy(t, s, agent, WayWake); err != nil {
+			t.Errorf("claim of the router's question: %v", err)
+		}
+	})
+}
+
 func TestAutopilotAgainstOffer(t *testing.T) {
 	dir := t.TempDir()
 	server, other := openBound(t, dir), open(t, dir)
@@ -531,7 +693,7 @@ func discarded(t *testing.T, s *Store, id int64) bool {
 	}
 	for _, e := range list {
 		if e.ID == id {
-			return e.Discarded
+			return e.Discarded()
 		}
 	}
 	t.Fatalf("message %d is not in the conversation", id)

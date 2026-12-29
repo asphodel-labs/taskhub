@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"testing"
 )
 
@@ -77,6 +78,78 @@ func TestPromptFactsOfContinuedTask(t *testing.T) {
 	if !facts(t, s, c.RunID, msg).Continued {
 		t.Error("the earlier session is not reported")
 	}
+}
+
+// The first prompt of a later run names the earlier session, whoever wrote it.
+func TestFirstPrompt(t *testing.T) {
+	ctx := t.Context()
+	first := func(t *testing.T, s *Store, c Caller) PromptFacts {
+		t.Helper()
+		f, err := s.FirstPrompt(ctx, c.RunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	again := func(t *testing.T, s *Store) Caller {
+		c := startedAgain(t, s)
+		bind(t, s, c)
+		return c
+	}
+	none := func(t *testing.T, s *Store, c Caller) {
+		t.Helper()
+		if f := first(t, s, c); f.Continued || f.Others != nil || f.Run.ID != "" {
+			t.Errorf("facts = %+v, want none", f)
+		}
+	}
+	t.Run("later run", func(t *testing.T) {
+		s := newStore(t)
+		c := again(t, s)
+		addMessageOf(t, s, Message{TaskID: 1, Recipient: ToTask, Author: AuthorRouter, Kind: KindNote, Body: "look at #2", State: MessageShown})
+		other := newTask(t, s)
+		activeRun(t, s, other)
+		if f := first(t, s, c); !f.Continued || len(f.Others) != 1 || f.Others[0].ID != other || f.Run.TaskID != 1 || f.Note != "" {
+			t.Errorf("facts = %+v, want the earlier session and task %d", f, other)
+		}
+		startTurn(t, s, c, "wake")
+		none(t, s, c)
+		endTurn(t, s, c)
+		none(t, s, c)
+	})
+	t.Run("a text of the user waits since the start", func(t *testing.T) {
+		s := newStore(t)
+		c := startedAgain(t, s)
+		queue(t, s, 1, "wait for me")
+		bind(t, s, c)
+		if got := continueNotes(t, s); len(got) > 0 || !first(t, s, c).Continued {
+			t.Errorf("notes = %q, want none, but the facts", got)
+		}
+	})
+	t.Run("wake with the note to continue", func(t *testing.T) {
+		s := newStore(t)
+		c := again(t, s)
+		if _, err := s.ClaimWake(ctx, c, withReceipt); err != nil {
+			t.Fatal(err)
+		}
+		none(t, s, c)
+	})
+	t.Run("first run", func(t *testing.T) {
+		s := newStore(t)
+		none(t, s, activeRun(t, s, newTask(t, s)))
+	})
+	t.Run("router", func(t *testing.T) {
+		s := newStore(t)
+		endRunNow(t, s, activeRun(t, s, 0).RunID)
+		none(t, s, activeRun(t, s, 0))
+	})
+	t.Run("ended run", func(t *testing.T) {
+		s := newStore(t)
+		c := again(t, s)
+		endRunNow(t, s, c.RunID)
+		if _, err := s.FirstPrompt(ctx, c.RunID); !errors.Is(err, ErrRunNotActive) {
+			t.Errorf("error = %v, want ErrRunNotActive", err)
+		}
+	})
 }
 
 func TestPromptFactsOfRouter(t *testing.T) {

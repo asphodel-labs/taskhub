@@ -71,7 +71,6 @@ type Entry struct {
 	MayResend  bool
 	MayArrive  bool   // "It arrived" is possible
 	MayDiscard bool   // Discard is possible
-	Discarded  bool   // the user gave it up, and nobody knows whether it was read
 	Source     string // the user's whole message, if this is only a part of it
 	// The rest is only for a message of the user to the router.
 	Actions  []Action
@@ -260,7 +259,6 @@ func entryOf(ctx context.Context, tx *sql.Tx, id int64) (e Entry, err error) {
 	if e.Delivery, err = lastDelivery(ctx, tx, id); err != nil {
 		return e, err
 	}
-	e.Discarded = e.State == MessageUnsent && e.Reason == reasonDiscarded
 	if e.State == MessageUncertain {
 		reason, err := stale(ctx, tx, e.Message)
 		if err != nil {

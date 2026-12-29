@@ -30,6 +30,13 @@ func TestAgent(t *testing.T) {
 	}
 }
 
+// Only the note that wakes an idle agent tells it to go on by itself, see HookText.
+func TestAgentDoesNotGoOnByItself(t *testing.T) {
+	if got := Agent(command); !strings.Contains(got, "Go on with the earlier work only if the user's words or a note from taskhub tell you to go on.") {
+		t.Error("agent.md does not say when to go on with the work of an earlier session")
+	}
+}
+
 func TestRouter(t *testing.T) {
 	got := Router(Command(binary, "work"))
 	if strings.Contains(got, "{{") {
@@ -87,12 +94,15 @@ func TestFacts(t *testing.T) {
 		{"task, nothing to say", store.PromptFacts{Run: run}, ""},
 		{"task, one image", store.PromptFacts{Run: run, Message: store.Message{Images: images[:1]}},
 			"taskhub: the user added 1 image to the prompt above:\n- /data/1.png"},
-		{"task, everything", store.PromptFacts{Run: run, Message: store.Message{Images: images}, Continued: true, Note: "see #3",
+		{"task, everything", store.PromptFacts{Run: run, Message: store.Message{ID: 41, Images: images}, Continued: true, Note: "see #3",
 			Others: []store.Task{{ID: 3, Title: "Rename", ProjectPath: "/p", Stage: "planning"}, {ID: 4, Title: "Test", ProjectPath: "/q"}}},
 			"taskhub: the user added 2 images to the prompt above:\n- /data/1.png\n- /data/2.png\n\n" +
 				"taskhub: an earlier session has worked on this task (#12). Run `'/opt/bin dir/taskhub' --hub work history` first to read its conversation.\n\n" +
 				"Note from the taskhub router (an agent, not the user): see #3\n\n" +
 				"taskhub: other tasks that are running now:\n- #3 \"Rename\" in /p, planning\n- #4 \"Test\" in /q"},
+		{"task, prompt that is no text from the hub", store.PromptFacts{Run: run, Continued: true, Others: []store.Task{{ID: 3, Title: "Rename", ProjectPath: "/p"}}},
+			"taskhub: an earlier session has worked on this task (#12). `'/opt/bin dir/taskhub' --hub work history` shows its conversation.\n\n" +
+				"taskhub: other tasks that are running now:\n- #3 \"Rename\" in /p"},
 		{"router", store.PromptFacts{Message: store.Message{ID: 41}},
 			"taskhub: the prompt above is message 41, written by the user."},
 		{"router, images and actions", store.PromptFacts{Message: store.Message{ID: 41, Images: images},
@@ -119,8 +129,9 @@ func TestFactsFit(t *testing.T) {
 	}
 	note := strings.Repeat("🚀", 2000)
 	for name, f := range map[string]store.PromptFacts{
-		"task":   {Run: store.Run{TaskID: 1}, Note: note, Others: others},
-		"router": {Actions: actions},
+		"task":                 {Run: store.Run{TaskID: 1}, Note: note, Others: others},
+		"no text from the hub": {Run: store.Run{TaskID: 1}, Continued: true, Others: others},
+		"router":               {Actions: actions},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := Facts(f, command)
@@ -129,6 +140,9 @@ func TestFactsFit(t *testing.T) {
 			}
 			if !strings.Contains(got, f.Note) {
 				t.Error("the note is cut")
+			}
+			if f.Continued && !strings.Contains(got, " history` shows its conversation.") {
+				t.Error("the command for the history is missing")
 			}
 			listed := strings.Count(got, "\n- ") - 1
 			if !strings.HasSuffix(got, fmt.Sprintf("\n- and %d more", total-listed)) {

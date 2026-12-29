@@ -531,7 +531,7 @@ func TestOfferAgain(t *testing.T) {
 			s.want(`SELECT count(*) FROM offers`, "2")
 			s.want(actions, `1 offer 1 push it {"offer":2}`)
 			s.must(s.store.SendOffer(t.Context(), 2))
-			s.want(`SELECT body FROM messages WHERE state = 'queued'`, "push it")
+			s.want(`SELECT body FROM messages WHERE state = 'queued' AND author = 'user'`, "push it")
 		})
 	}
 }

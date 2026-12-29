@@ -57,6 +57,26 @@ func TestOpenNewProject(t *testing.T) {
 	}
 }
 
+func TestOpenTwoTasksOfNewProject(t *testing.T) {
+	w := newWorld(t, "")
+	w.newTask("One")
+	w.newTask("Two")
+	w.pass()
+	var parents []string
+	for _, s := range w.sessions {
+		parents = append(parents, s.Parent)
+	}
+	if want := []string{"", "s1", "s1"}; !slices.Equal(parents, want) {
+		t.Errorf("parents = %q, want %q", parents, want)
+	}
+	w.sessions = nil // the user closes the project
+	w.newTask("Three")
+	w.pass()
+	if len(w.sessions) != 2 || w.sessions[1].Parent != w.sessions[0].ID {
+		t.Errorf("sessions = %+v, want the project opened again", w.sessions)
+	}
+}
+
 func TestOpenInExistingProject(t *testing.T) {
 	w := newWorld(t, "")
 	left := []pane{{ID: "p", Kind: "left"}}
@@ -349,7 +369,11 @@ func TestNoSessionStart(t *testing.T) {
 		t.Errorf("task = %s, want lost", got)
 	}
 	w.wantNote(id, reasonNotStarted)
-	if told := w.message(w.lastMessage()); told.TaskID != 0 || !strings.Contains(told.Body, "trust the folder "+w.engine.Hub.Root+":") {
+	told := w.message(w.lastMessage())
+	if told.TaskID == id { // runs that start in the same millisecond end in any order
+		told = w.message(told.ID - 1)
+	}
+	if told.TaskID != 0 || !strings.Contains(told.Body, "trust the folder "+w.engine.Hub.Root+":") {
 		t.Errorf("last message = %+v, want the router's reason", told)
 	}
 	if run, err := w.store.Run(t.Context(), router.ID); err != nil || run.State != store.RunEnded {

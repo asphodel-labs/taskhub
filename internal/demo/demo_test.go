@@ -43,7 +43,7 @@ func page(t *testing.T, s *store.Store) store.Page {
 func TestFill(t *testing.T) {
 	p := page(t, filled(t))
 	stages, states, kinds := map[string]int{}, map[store.TaskState]int{}, map[store.ResultKind]int{}
-	sources, offers, estimates := map[store.Source]int{}, 0, 0
+	sources, offers, estimates, documents := map[store.Source]int{}, 0, 0, 0
 	for _, task := range p.Tasks {
 		stages[task.Stage]++
 		states[task.State]++
@@ -51,6 +51,9 @@ func TestFill(t *testing.T) {
 		offers += len(task.Offers)
 		for _, q := range task.Questions {
 			sources[q.Source]++
+			if q.DocumentName != "" {
+				documents++
+			}
 		}
 		if task.LeftMin != nil {
 			estimates++
@@ -62,6 +65,9 @@ func TestFill(t *testing.T) {
 	}
 	if sources[store.SourceSilence] == 0 {
 		t.Error("no question for an agent that stopped")
+	}
+	if documents != 2 {
+		t.Errorf("%d documents to review, want a plan and a diff", documents)
 	}
 	if len(p.Journal) == 0 || len(p.Chat) == 0 {
 		t.Errorf("%d entries in the journal, %d in Chat", len(p.Journal), len(p.Chat))

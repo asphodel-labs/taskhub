@@ -224,19 +224,19 @@ This contradicts task 3.
 **Files:**
 - Create: `web/review.js`
 - Modify: `web/embed.go`, `internal/server/server.go` (list of files), `web/index.html`, `web/style.css`, `web/view.js`, `web/app.js`, `web/logic.js`, `web/logic.test.mjs`
-- Modify: `internal/demo/demo.go`, `internal/demo/work.go`, `internal/demo/demo_test.go`
+- Modify: `internal/demo/demo.go`, `internal/demo/work.go`, `internal/demo/demo_test.go`, `internal/server/server_test.go`
 
-- [ ] show the card with "Open document" and the number of notes, and the button at old entries in the conversation
-- [ ] show the document over the list and the right side, with the line numbers, the notes below their blocks and one note for the whole file; the polling must not close an open text field or move the document
-- [ ] save the notes with `logic.drafts` under a storage name of their own; a click or key in the document takes the question over from autopilot
-- [ ] send the notes with each answer: "Send notes", an option in the card, and the box; wait until they are saved before the answer goes, and do not send if that failed (`drafts.flush` also returns after a failure)
-- [ ] turn off the keys of the task while the document is open
-- [ ] include the notes in `close()` (another hub has the address) and in the saving when the page goes away
-- [ ] handle a question that is over: say so, and offer to put the notes into the text box, also one that was not saved yet
-- [ ] add a task with a markdown plan and one with a diff to the demo
-- [ ] write tests for adding, changing, deleting and sorting notes, the keys, the number on the card, a failed save before an answer, and a question that closes with an unsaved note
-- [ ] check `make demo` in light and dark themes, with a document of more than 1,000 lines, and by keyboard only
-- [ ] run tests - must pass before task 7
+- [x] show the card with "Open document" and the number of notes, and the button at old entries in the conversation
+- [x] show the document over the list and the right side, with the line numbers, the notes below their blocks and one note for the whole file; the polling must not close an open text field or move the document
+- [x] save the notes with `logic.drafts` under a storage name of their own; a click or key in the document takes the question over from autopilot
+- [x] send the notes with each answer: "Send notes", an option in the card, and the box; wait until they are saved before the answer goes, and do not send if that failed (`drafts.flush` also returns after a failure)
+- [x] turn off the keys of the task while the document is open
+- [x] include the notes in `close()` (another hub has the address) and in the saving when the page goes away
+- [x] handle a question that is over: say so, and offer to put the notes into the text box, also one that was not saved yet
+- [x] add a task with a markdown plan and one with a diff to the demo
+- [x] write tests for adding, changing, deleting and sorting notes, the keys, the number on the card, a failed save before an answer, and a question that closes with an unsaved note
+- [x] check `make demo` in light and dark themes, with a document of more than 1,000 lines, and by keyboard only (done with scripts and screenshots in headless Chromium and WebKit, because the Chrome extension was not connected; 5,600 lines)
+- [x] run tests - must pass before task 7
 
 ### Task 7: Test the whole path
 

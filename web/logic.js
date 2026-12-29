@@ -45,7 +45,7 @@ function need(task, now) {
   if (question) {
     const text = plain(question.text);
     const left = countdown(question, now);
-    return { label: question.source === 'permission' ? 'Needs your permission' : 'Needs your answer', text: left ? `${left} · ${text}` : text };
+    return { label: question.source === 'permission' ? 'Needs your permission' : question.document ? 'Needs your review' : 'Needs your answer', text: left ? `${left} · ${text}` : text };
   }
   if (task.offers.length > 0) {
     return { label: 'Needs your approval', text: plain(task.offers[0].text) };
@@ -290,11 +290,14 @@ export function moved(from, to) {
 }
 
 /** Says what a failed click or text means and what to do. An error without a status is one without an answer; for a
- * text see unsure. */
-export function refusal({ status, message, noRoom }, isText) {
+ * text see unsure. unsaved is from saveNotes. */
+export function refusal({ status, message, noRoom, unsaved }, isText) {
   const reason = message.charAt(0).toUpperCase() + message.slice(1);
   if (noRoom) {
     return `${reason}, so it was not sent. Your text is still here. Decide first about other texts that may have arrived, or make this one shorter.`;
+  }
+  if (unsaved) {
+    return `Your notes on the document could not be saved (${message}), so nothing was sent.${isText ? ' Your text is still here.' : ''} Try it again.`;
   }
   if (!status) {
     return `No answer from the hub (${message}). Look at the task before you try again: the click may have counted.`;
@@ -394,14 +397,84 @@ export function buttons(task) {
 /** Says when the agent has last told something, or 0. */
 export const reportedAt = (messages) => messages.findLast(({ author, recipient }) => author === 'agent' && recipient === 'user')?.at ?? 0;
 
+// --- the document of a question ---
+
+const sameLines = (a, b) => a.from === b.from && a.to === b.to;
+
+export const noteAt = (notes, lines) => notes.find((note) => sameLines(note, lines)) ?? null;
+
+/** Returns the notes, in the order of the file, with this one in place of the one on the same lines. Without a text the
+ * note is deleted. A note on the whole file has the lines 0 to 0. */
+export function setNote(notes, { from, to, text }) {
+  const rest = notes.filter((note) => !sameLines(note, { from, to }));
+  return (text.trim() === '' ? rest : [...rest, { from, to, text }]).sort((a, b) => a.from - b.from || a.to - b.to);
+}
+
+export const linesOf = ({ from, to }) => (from === 0 ? 'Whole file' : from === to ? `Line ${from}` : `Lines ${from}-${to}`);
+
+/** Returns notes as text, for a page that cannot ask its hub for it any more. */
+export const notesText = ({ name, notes }) => [`Notes on ${name}:`, ...notes.map((note) => `## ${linesOf(note).toLowerCase()}\n${note.text.trim()}`)].join('\n\n');
+
+/** Returns the number of notes on a question's document. draft has those that the hub may not have yet, or is null. */
+export const noteCount = (question, draft) => draft?.text.notes.length ?? question.notes;
+
+/** Says what the user can do with an open document: edit is true while notes can be written, put offers to move the notes
+ * into the text box, line says why. unsaved means that the hub does not have the last notes, answered that the agent
+ * got those that the hub has. */
+export function documentState({ open, notes, unsaved, answered }) {
+  if (open) {
+    return { edit: true, put: false, line: '' };
+  }
+  const put = notes.length > 0 && (unsaved || !answered);
+  const missing = answered ? 'your last changes to the notes' : 'these notes';
+  return { edit: false, put, line: put ? `This question is over. The agent did not get ${missing}.` : 'This question is over, so the document can only be read.' };
+}
+
+/** Says whether the agent got the saved notes on a document. text is how the hub wrote them. A message of an approval
+ * from Chat does not name the question that it answered. */
+export const gotNotes = (messages, question, text) => messages.some((entry) => entry.author === 'user' && entry.recipient === 'task' &&
+  (entry.question === question || text !== '' && entry.text.includes(text)));
+
+const pageOfBlocks = 10;
+
+/** Returns what a key does while a document is open, or null: {back}, {cancel} and {save} for the field of a note, {edit}
+ * opens the field of a block, {at} moves to another block. inField says that the focus is in the field, at is the block
+ * that has the focus, or -1. */
+export function documentKey({ key, repeat, metaKey, ctrlKey, altKey, shiftKey }, { inField, at, count }) {
+  if (key === 'Escape') {
+    return inField ? { cancel: true } : { back: true };
+  }
+  if (inField) {
+    return key === 'Enter' && metaKey ? { save: true } : null;
+  }
+  if (at < 0 || metaKey || ctrlKey || altKey || shiftKey) {
+    return null;
+  }
+  const to = { ArrowDown: at + 1, ArrowUp: at - 1, PageDown: at + pageOfBlocks, PageUp: at - pageOfBlocks, Home: 0, End: count - 1 }[key];
+  if (to !== undefined) {
+    return { at: Math.min(Math.max(to, 0), count - 1) };
+  }
+  return key === 'Enter' && !repeat ? { edit: true } : null;
+}
+
+/** Saves the notes on the document of a question. An answer takes them from the hub, so this fails if the hub does not
+ * have all of them. drafts keeps the notes, why returns the reason of the last failure. */
+export async function saveNotes(drafts, question, why) {
+  await drafts.flush(question);
+  if (drafts.get(question)) {
+    throw Object.assign(new Error(why()), { unsaved: true });
+  }
+}
+
 // --- marks of a text ---
 
-/** The title of a question's card. author wrote its text: after a silence also the router or the hub can. */
-export function cardTitle(source, author) {
+/** The title of a question's card. author wrote its text: after a silence also the router or the hub can. document is the
+ * name of the document to review, or empty. */
+export function cardTitle(source, author, document) {
   if (source === 'silence') {
     return author === 'agent' ? 'The agent stopped without a result. Its last words:' : 'The agent stopped without a result';
   }
-  return source === 'permission' ? 'Needs your permission' : 'Needs your answer';
+  return source === 'permission' ? 'Needs your permission' : document ? 'Needs your review' : 'Needs your answer';
 }
 
 /** Returns what the page says about the way of a text, or null. held is from heldUp. do of a button is the action in
@@ -518,7 +591,7 @@ export function pullName(url) {
 
 export const isOpenPull = ({ state }) => state === 'OPEN' || state === '';
 
-const several = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
+export const several = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
 
 /** Says how a pull request is, as labels with a tone of the page's colours. */
 export function pullLabels(pull) {
@@ -646,7 +719,8 @@ export function leftover(boxes, pending) {
 
 // --- drafts ---
 
-/** Keeps what the user has typed and not sent: {task, text, question}, where question is the one that aim returns.
+/** Keeps what the user has typed and not sent: {task, text, question}, where question is the one that aim returns. For
+ * the notes on a document, task is the number of the question and text is {name, notes}.
  * storage has a draft until the hub has saved it, so neither a hub that does not answer nor a reload loses it. save
  * gives one to the hub, see saver. Task 0 is the router. */
 export function drafts(storage, name, save, wait) {
@@ -666,8 +740,8 @@ export function drafts(storage, name, save, wait) {
   };
   copies.all().forEach((copy) => saverOf(copy.task).set(copy));
   return {
-    /** Returns the draft of a task that the hub may not have, or null. */
-    get: copies.get,
+    /** Returns the draft of a task that the hub may not have, or null. Storage has none if it is full. */
+    get: (task) => savers.get(task)?.waiting() ?? null,
     all: copies.all,
     keep(task, text, question) {
       const draft = { task, text, question };
@@ -732,6 +806,8 @@ export function saver(save, wait = 400) {
       next = value;
       timer ||= setTimeout(flush, wait);
     },
+    /** Returns the value that is not saved yet, or null. */
+    waiting: () => next,
     /** Saves now what waits. */
     flush,
     /** Saves now what waits, also while an older request is on its way: the page may not live to see its end. If it

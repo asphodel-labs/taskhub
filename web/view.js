@@ -185,7 +185,8 @@ function entryLine(entry, task, held) {
       break;
     }
     case 'question':
-      parts.push(tag(recipient === 'user' ? 'Asked' : 'The router asks the agent', recipient === 'user' ? 'asks' : ''), requestBody(text, html));
+      parts.push(tag(recipient === 'user' ? 'Asked' : 'The router asks the agent', recipient === 'user' ? 'asks' : ''), requestBody(text, html),
+        entry.document ? documentLine(entry.question, entry.document) : null);
       break;
     case 'answer':
       parts.push(author === 'autopilot' ? h('span', { class: 'label auto' }, icon('autopilot'), notSent ? logic.autopilotLabel(true) : 'Autopilot answered, not you') : null, body(text, html));
@@ -249,16 +250,21 @@ const actionList = (actions, whole) => (actions.length === 0 ? null : h('ul', { 
   return h('li', {}, text, ' ', task ? show(task, `#${task}`) : null, action.text && action.text !== whole ? h('span', { class: 'quote' }, action.text) : null);
 })));
 
-function questionCard(question, entry, time, autopilot, { at, picked, sending }) {
+/** Makes the button that opens the document of a question. */
+const documentLine = (question, name, notes = 0) => h('div', { class: 'line document', 'data-key': 'document' }, button('Open document', 'document', { question }),
+  h('span', { class: 'name' }, name), notes > 0 ? h('span', { class: 'chip' }, logic.several(notes, 'note')) : null);
+
+function questionCard(question, entry, time, autopilot, { at, picked, sending, notes }) {
   const { id, options, source } = question;
   const title = `question${id}`;
   const left = question.auto_at ? Math.max(0, question.auto_at - time) : null;
   return h('section', { class: `card from-${source}`, 'data-key': `q${id}`, 'data-question': id, 'aria-labelledby': title },
-    left === null ? h('h3', { class: 'asks', id: title }, logic.cardTitle(source, entry?.author))
+    left === null ? h('h3', { class: 'asks', id: title }, logic.cardTitle(source, entry?.author, question.document))
       : h('div', { class: 'countdown', role: 'timer', 'data-share': Math.min(100, left / countdownTime * 100).toFixed(1) },
         h('h3', { class: 'asks', id: title }, icon('autopilot'), logic.countdown(question, time)), button('Take over', 'hold', { question: id })),
     // with keys the options stay the same elements, and keep the focus, when the countdown comes or goes
     h('div', { 'data-key': 'asked' }, requestBody(question.text, question.html), pictures(entry?.images ?? [])),
+    question.document ? documentLine(id, question.document, notes) : null,
     options.length === 0 ? null : h('div', { class: 'options', 'data-key': 'options', role: 'radiogroup', 'aria-labelledby': title }, ...options.map((_, index) => {
       const { text, recommended, scope } = logic.option(question, index);
       return h('button', { type: 'button', role: 'radio', 'aria-checked': String(index === picked), tabindex: index === at ? '0' : '-1', 'data-do': 'pick', 'data-question': id, 'data-index': index,
@@ -277,6 +283,32 @@ const offerCard = ({ id, text }) => h('section', { class: 'card', 'data-key': `o
   h('p', {}, 'You wrote this to the hub. It may be an approval, so the agent gets it only if you send it:'),
   h('blockquote', {}, text),
   h('div', { class: 'line send' }, button('Send to the agent', 'offer-send', { offer: id }, { class: 'reply' }), button('Dismiss', 'offer-dismiss', { offer: id })));
+
+// --- the document of a question ---
+
+/** Makes the head of an open document. */
+export const documentHead = ({ question, name, notes, sending, problem }, { text, html, edit, put, line }) => [
+  h('div', { class: 'line head' }, h('h2', { id: 'review-title', tabindex: '-1' }, name),
+    h('span', { class: 'chip' }, logic.several(notes.length, 'note')),
+    edit || sending ? button(sending ? 'Sending…' : 'Send notes', 'send-notes', { question }, { class: 'reply', disabled: sending || notes.length === 0 }) : null,
+    put ? button('Put the notes into the text box', 'put-notes', { question }, { class: 'main' }) : null,
+    button('Back to the task', 'close-document', {}, { title: 'Back to the task (Esc)' })),
+  h('div', { class: 'asked', 'data-key': 'asked' }, requestBody(text, html)),
+  h('p', { class: 'help', 'data-key': 'help' }, line || 'Click a paragraph or a line to write a note. ↑↓ move · ↵ writes a note · Esc goes back'),
+  h('p', { class: 'problem', role: 'status', 'data-key': 'problem' }, problem),
+];
+
+const noteButton = (label, action, attributes = {}) => h('button', { type: 'button', 'data-note': action, ...attributes }, label);
+
+/** Makes a note below its block. */
+export const documentNote = (note, edit) => h('div', { class: 'review-note', 'data-lines': `${note.from}-${note.to}` },
+  h('p', { class: 'label' }, logic.linesOf(note)), h('p', { class: 'words' }, note.text),
+  edit ? h('div', { class: 'line' }, noteButton('Change', 'edit'), noteButton('Delete', 'delete')) : null);
+
+/** Makes the field for a note. */
+export const noteField = (lines) => h('div', { class: 'review-note field' },
+  h('p', { class: 'label' }, logic.linesOf(lines)), h('textarea', { rows: '3', 'aria-label': `Note: ${logic.linesOf(lines)}` }),
+  h('div', { class: 'line' }, noteButton('Save', 'save', { class: 'main' }), noteButton('Cancel', 'cancel'), h('span', { class: 'help' }, '⌘↵ saves · Esc cancels')));
 
 // --- Chat ---
 

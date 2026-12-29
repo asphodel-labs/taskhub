@@ -32,6 +32,7 @@ test('status of each state', () => {
     [{ state: 'done', result_kind: 'good', result: 'ok' }, 'good', 'Completed', 'ok'],
     [{ state: 'done', result_kind: 'bad', result: 'no' }, 'bad', 'Failed', 'no'],
     [{ needs_you: true, questions: [question()] }, 'needs', 'Needs your answer', 'Which one?'],
+    [{ needs_you: true, questions: [question({ document: 'plan.md' })] }, 'needs', 'Needs your review', 'Which one?'],
     [{ needs_you: true, questions: [question({ source: 'permission' })] }, 'needs', 'Needs your permission', 'Which one?'],
     [{ needs_you: true, offers: [{ text: 'push it' }] }, 'needs', 'Needs your approval', 'push it'],
     [{ needs_you: true, state: 'done', result_kind: 'answer', result: '42' }, 'needs', 'Answer ready', '42'],
@@ -241,6 +242,7 @@ test('an answer to an outdated question', () => {
 test('titles of cards', () => {
   assert.equal(logic.cardTitle('need', 'agent'), 'Needs your answer');
   assert.equal(logic.cardTitle('permission', 'agent'), 'Needs your permission');
+  assert.equal(logic.cardTitle('need', 'agent', 'plan.md'), 'Needs your review');
   assert.match(logic.cardTitle('silence', 'agent'), /Its last words:$/);
   for (const author of ['router', 'system', undefined]) {
     assert.equal(logic.cardTitle('silence', author), 'The agent stopped without a result');
@@ -589,6 +591,103 @@ test('a draft stays in the browser until the hub has it', async () => {
   second.keep(4, 'a long text', 0);
   await second.flush(4);
   assert.equal(hub.at(-1).text, 'a long text');
+});
+
+test('notes on a document', () => {
+  const note = (from, to, words) => ({ from, to, text: words });
+  let notes = [];
+  for (const one of [note(12, 15, 'b'), note(3, 3, 'a'), note(0, 0, 'all'), note(12, 12, 'first line')]) {
+    notes = logic.setNote(notes, one);
+  }
+  assert.deepEqual(notes.map(({ text: words }) => words), ['all', 'a', 'first line', 'b']);
+  assert.equal(logic.notesText({ name: 'plan.md', notes }), 'Notes on plan.md:\n\n## whole file\nall\n\n## line 3\na\n\n## line 12\nfirst line\n\n## lines 12-15\nb');
+  const changed = logic.setNote(notes, note(12, 15, 'c'));
+  assert.equal(logic.noteAt(changed, { from: 12, to: 15 }).text, 'c');
+  assert.equal(changed.length, 4);
+  assert.equal(logic.noteAt(notes, { from: 12, to: 15 }).text, 'b'); // what is on its way to the hub does not change
+  assert.equal(logic.noteAt(logic.setNote(notes, note(3, 3, ' \n')), { from: 3, to: 3 }), null);
+  assert.equal(logic.noteCount({ notes: 2 }, null), 2);
+  assert.equal(logic.noteCount({ notes: 2 }, { text: { notes: [] } }), 0);
+});
+
+test('keys while a document is open', () => {
+  const none = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false };
+  const does = (key, place, change = {}) => logic.documentKey({ ...none, key, ...change }, { inField: false, at: 4, count: 30, ...place });
+  for (const [key, at] of [['ArrowDown', 5], ['ArrowUp', 3], ['PageDown', 14], ['PageUp', 0], ['Home', 0], ['End', 29]]) {
+    assert.deepEqual(does(key), { at }, key);
+  }
+  assert.deepEqual(does('ArrowDown', { at: 29 }), { at: 29 });
+  assert.deepEqual(does('Enter'), { edit: true });
+  assert.equal(does('Enter', {}, { repeat: true }), null);
+  assert.equal(does('ArrowDown', {}, { shiftKey: true }), null); // selects text
+  assert.equal(does('Enter', { at: -1 }), null); // a button has the focus
+  assert.deepEqual(does('Escape', { at: -1 }), { back: true });
+  const inField = { inField: true, at: -1 };
+  assert.deepEqual(does('Escape', inField), { cancel: true });
+  assert.deepEqual(does('Enter', inField, { metaKey: true }), { save: true });
+  assert.equal(does('Enter', inField), null);
+  assert.equal(does('ArrowDown', inField), null);
+  // the keys of the task behind the document
+  assert.equal(does('¡', {}, { code: 'Digit1', altKey: true }), null);
+  for (const key of ['n', 'f']) {
+    assert.equal(does(key, {}, { ctrlKey: true }), null);
+  }
+});
+
+test('what the user can do with a document', () => {
+  const notes = [{ from: 1, to: 1, text: 'no' }];
+  const of = (change) => logic.documentState({ open: false, notes, unsaved: false, answered: false, ...change });
+  assert.deepEqual(of({ open: true }), { edit: true, put: false, line: '' });
+  assert.equal(of({ notes: [] }).put, false);
+  assert.equal(of({ answered: true }).put, false);
+  assert.equal(of({}).put, true);
+  assert.match(of({}).line, /did not get these notes/);
+  assert.equal(of({ unsaved: true, answered: true }).put, true);
+  assert.match(of({ unsaved: true, answered: true }).line, /last changes/);
+  const written = 'Notes on plan.md:\n\n## line 1\n> a\nno';
+  assert.equal(logic.gotNotes([text({ question: 5 })], 5, written), true);
+  assert.equal(logic.gotNotes([text({ text: `yes\n\n${written}` })], 5, written), true); // an approval from Chat
+  assert.equal(logic.gotNotes([text(), text({ question: 5, author: 'autopilot' })], 5, written), false);
+  assert.equal(logic.gotNotes([text()], 5, ''), false);
+});
+
+test('an answer waits until the hub has the notes', async () => {
+  const { saved, save, answer } = slowHub();
+  const drafts = logic.drafts(storage(), 'notes', save, never);
+  const why = () => 'no connection';
+  await logic.saveNotes(drafts, 5, why); // there are none
+  drafts.keep(5, { name: 'plan.md', notes: [{ from: 1, to: 1, text: 'no' }] });
+  let done = false;
+  const first = logic.saveNotes(drafts, 5, why).then(() => { done = true; });
+  await new Promise(setImmediate);
+  assert.equal(done, false);
+  await answer();
+  await first;
+  assert.equal(saved.length, 1);
+  // the hub does not answer
+  drafts.keep(5, { name: 'plan.md', notes: [] });
+  const failed = assert.rejects(logic.saveNotes(drafts, 5, why), (error) => {
+    assert.match(logic.refusal(error, true), /could not be saved \(no connection\), so nothing was sent\. Your text is still here/);
+    return error.unsaved === true;
+  });
+  await answer(false);
+  await failed;
+});
+
+test('notes that were not saved stay, also without room in the browser', async () => {
+  for (const room of [undefined, 10]) {
+    const session = storage();
+    if (room) {
+      session.setRoom(room);
+    }
+    const drafts = logic.drafts(session, 'notes', async () => false, never); // the question has closed
+    drafts.keep(5, { name: 'plan.md', notes: [{ from: 1, to: 1, text: 'no' }] });
+    await assert.rejects(logic.saveNotes(drafts, 5, () => 'it is over'), { unsaved: true });
+    const { notes } = drafts.get(5).text;
+    assert.equal(logic.documentState({ open: false, notes, unsaved: true, answered: false }).put, true);
+    drafts.forget(5);
+    assert.equal(drafts.get(5), null);
+  }
 });
 
 test('a receipt that fails is sent again', async () => {

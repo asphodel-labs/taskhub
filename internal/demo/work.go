@@ -25,6 +25,62 @@ const longResult = `| Size of the file | Before | Now |
 
 Merged as [#59](https://example.com/backup/pull/59), see also https://example.com/backup/commit/4be1c09d2f77.`
 
+// planDocument has every kind of block that a note can belong to.
+const planDocument = `---
+title: Gift cards
+status: draft
+---
+
+# Sell gift cards in the shop
+
+A customer buys a card for a fixed amount and gets its code by e-mail.
+The code works like money at the checkout until it is used up.
+
+## What changes
+
+- Three amounts: 25, 50 and 100
+- The code is sent at once
+  - again on request, from the order page
+- A card is valid for three years
+
+| Step | Days | Risk |
+|---|---:|---|
+| Table for cards | 1 | low |
+| Checkout | 3 | a card that pays only a part |
+| E-mail | 1 | low |
+
+### Checkout
+
+1. The customer types the code.
+
+2. The shop takes the amount off the total.
+
+> A card never pays for another card.
+
+` + "```sql\nCREATE TABLE cards (\n    code TEXT PRIMARY KEY,\n    rest INTEGER NOT NULL CHECK (rest >= 0)\n);\n```" + `
+
+---
+
+Not in this plan: cards with a free amount, and printed cards.
+`
+
+const diffDocument = `diff --git a/list.go b/list.go
+index 3f1c2aa..9b07e51 100644
+--- a/list.go
++++ b/list.go
+@@ -12,5 +12,9 @@ func list(w io.Writer, backups []backup) error {
+ 	for _, b := range backups {
+-		fmt.Fprintf(w, "%s  %s\n", b.name, b.size)
++		age := time.Since(b.at).Round(time.Hour)
++		fmt.Fprintf(w, "%s  %s  %s\n", b.name, b.size, age)
+ 	}
++	if len(backups) == 0 {
++		fmt.Fprintln(w, "No backups yet.")
++	}
+ 	return nil
+ }
+`
+
 // steps are the sample work, the oldest first. Everything in it is made up. Tasks get their numbers in the
 // order of start.
 var steps = []step{
@@ -93,6 +149,10 @@ var steps = []step{
 	unproven(18, 13, "Move it to its own page"),
 	lose(14, 12),
 	failedStart(13, 12, "keep the logs of failed backups, whatever their age"),
+	start(13, "web/shop", "Sell gift cards", "we want to sell gift cards, make a plan first"),
+	review(12, 14, store.Document{Name: "docs/plans/gift-cards.md", Kind: store.DocumentMarkdown, Body: planDocument}, "Is this plan right? I start with the table when you approve it.", "Approve"),
+	start(12, "tools/backup", "Show the age of each backup", "list should also show how old a backup is"),
+	review(12, 15, store.Document{Name: "age.diff", Kind: store.DocumentDiff, Body: diffDocument}, "May I push this change to a branch and open a pull request?", "Yes, push it", "No, change it first"),
 	plan(12, 9, 2, "find the wrong date", "use the time of the warehouse", "show it to you", "pull request"),
 	stage(11, 9, "reviewing", "The date is right in all test orders", 25),
 	writeUncertain(10, 8, "show how long it takes for a big archive"),

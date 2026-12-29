@@ -1,5 +1,6 @@
 import { atEnd, drawInto, h, icon, mayFollow, patchChildren, setText } from '/dom.js';
 import * as logic from '/logic.js';
+import { reader } from '/review.js';
 import * as view from '/view.js';
 
 const pollEvery = 1000;
@@ -43,7 +44,7 @@ async function call(method, path, body, headers = {}, keepalive = false) {
   }
   if (!res.ok && res.status !== 304) {
     const answer = await res.json().catch(() => ({}));
-    throw Object.assign(new Error(answer.error ?? `the hub answered ${res.status}`), { status: res.status, question: answer.question });
+    throw Object.assign(new Error(answer.error ?? `the hub answered ${res.status}`), { status: res.status, question: answer.question, notesText: answer.notes_text });
   }
   return res;
 }
@@ -58,9 +59,14 @@ function close() {
   }
   closed = true;
   const notOpened = drafts.all().filter(({ task }) => !boxes.has(task)).map(({ task, text }) => ({ id: task, text, busy: false }));
-  const { unsent, unsure } = logic.leftover([...boxes.values(), ...notOpened], outbox.all());
+  const reviewed = new Map([...reviews.values(), ...noteDrafts.all().map(({ task, text }) => ({ question: task, ...text }))].map((review) => [review.question, review]));
+  const notes = [...reviewed.values()].filter((review) => review.notes.length > 0)
+    .map((review) => ({ id: `notes ${review.question}`, text: logic.notesText(review), busy: review.sending ?? false }));
+  const { unsent, unsure } = logic.leftover([...boxes.values(), ...notOpened, ...notes], outbox.all());
+  reviews.clear();
   sessionStorage.removeItem(draftsKey);
   sessionStorage.removeItem(outboxKey);
+  sessionStorage.removeItem(notesKey);
   document.title = `${title}: reopen`;
   const parts = [h('h1', {}, `This is no longer the hub “${title}”`),
     h('p', {}, 'Another program answers at this address now. Nothing more is shown or sent from this page. Close it and open the hub again.')];
@@ -125,6 +131,7 @@ function draw() {
   drawTasks();
   drawSide();
   drawBox();
+  drawDocument();
   markRead();
 }
 
@@ -248,13 +255,13 @@ function drawSide(onlyTimes = false) {
     : [h('ol', { class: chat ? 'chat' : 'journal', 'data-key': tab }, ...view.withDays(lines, time))], true);
 }
 
-const pickOf = ({ id, recommended }) => ({ at: recommended ?? 0, picked: -1, sending: running.has(`reply${id}`), ...picks.get(id) });
+const pickOf = (question) => ({ at: question.recommended ?? 0, picked: -1, sending: running.has(`reply${question.id}`), notes: logic.noteCount(question, noteDrafts.get(question.id)), ...picks.get(question.id) });
 
 const receipts = logic.receipts((name, upTo) => (name === 'chat' ? post('/api/chat/read', { message: upTo }) : post(`/api/tasks/${name}/read`, { finished_at: upTo })));
 
 /** Marks as read what the user sees now. If that fails, the next drawing or focus tries again. */
 async function markRead() {
-  if (!document.hasFocus() || closed) {
+  if (!document.hasFocus() || closed || review.shown()) { // a document covers everything else
     return;
   }
   const last = state.chat.findLast(({ recipient }) => recipient === 'user')?.id ?? 0;
@@ -281,6 +288,7 @@ function toEnd() {
 /** Shows a view, or a task if id is not 0. */
 function go(name, id = 0) {
   keepText();
+  leaveDocument();
   const moves = name !== tab || id !== taskID;
   if (name !== tab) {
     tab = name;
@@ -378,7 +386,10 @@ const actions = {
   arrived: ({ id, delivery }) => post(`/api/messages/${id}/arrived`, { delivery: Number(delivery) }),
   discard: ({ id, delivery }) => post(`/api/messages/${id}/discard`, { delivery: Number(delivery) }),
   dismiss: ({ id, delivery }) => post(`/api/messages/${id}/dismiss`, { delivery: Number(delivery) }),
-  'offer-send': ({ offer }) => post(`/api/offers/${offer}/send`),
+  'offer-send': async ({ offer }) => { // it answers the open question, so the notes go with it too
+    const question = logic.openQuestion(openTask());
+    await (question ? withNotes(question.id, () => post(`/api/offers/${offer}/send`)) : post(`/api/offers/${offer}/send`));
+  },
   'offer-dismiss': ({ offer }) => post(`/api/offers/${offer}/dismiss`),
   restore: ({ id }) => {
     const entry = (taskID ? shown.messages : state.chat).find((message) => message.id === Number(id));
@@ -386,15 +397,28 @@ const actions = {
     if (isFixed(target)) {
       return;
     }
-    // what the user has in the box stays
-    say('', true);
-    if (target.text.trim() === '') {
-      target.question = entry.question; // what it was an answer to
-      write(target, entry.text);
-    } else {
-      write(target, `${target.text}\n\n${entry.text}`);
+    putIntoBox(target, entry.text, entry.question);
+  },
+  document: ({ question }) => openDocument(Number(question)),
+  'close-document': closeDocument,
+  'send-notes': async ({ question }) => {
+    review.finish();
+    await answer(Number(question), '');
+    if (review.shown()) {
+      closeDocument();
+      toEnd();
     }
-    area.focus();
+  },
+  'put-notes': async ({ question }) => {
+    const target = current();
+    if (isFixed(target)) {
+      throw Object.assign(new Error('the text in the box is on its way or may have arrived: decide about it first'), { status: 409 });
+    }
+    review.finish();
+    const text = await lateNotes(review.shown());
+    forgetNotes(Number(question));
+    closeDocument();
+    putIntoBox(target, text, Number(question));
   },
   picture: ({ url, name }) => {
     const shut = h('button', { type: 'button' }, 'Close');
@@ -450,8 +474,14 @@ async function act(data) {
     await poll();
   } catch (error) {
     if (!closed) {
-      say(logic.refusal(error, false), true, place);
+      const reason = logic.refusal(error, false);
+      if (review.shown()) {
+        review.shown().problem = reason;
+      } else {
+        say(reason, true, place);
+      }
       await poll();
+      drawDocument();
     }
   } finally {
     running.delete(key);
@@ -511,8 +541,7 @@ async function reply(id) {
   }
   setTimeout(() => drawSide()); // the button says that it is on its way
   try {
-    await post(`/api/questions/${id}/answer`, { text: question.options[index] });
-    picks.delete(id);
+    await answer(id, question.options[index]);
   } catch (error) {
     if (error.status === 409) {
       throw Object.assign(new Error(error.question && error.question.id !== id ? 'this question is over, and the agent asks something else now' : 'this question is no longer open'), { status: 409 });
@@ -520,6 +549,12 @@ async function reply(id) {
     throw error;
   }
 }
+
+/** Sends an answer to a question. The hub adds the notes that it has. */
+const answer = (id, text) => withNotes(id, async () => {
+  await post(`/api/questions/${id}/answer`, { text });
+  picks.delete(id);
+});
 
 $('side').addEventListener('pointerdown', (event) => {
   const card = event.target.closest('.card[data-question]');
@@ -530,6 +565,10 @@ $('side').addEventListener('pointerdown', (event) => {
 
 document.addEventListener('keydown', (event) => {
   if (closed || !state || !taskID || $('dialog').open || event.isComposing) {
+    return;
+  }
+  if (review.shown()) { // the keys below are for the task, which the user does not see now
+    review.press(event);
     return;
   }
   const node = event.target.closest('.card[data-question]');
@@ -567,10 +606,15 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
-$('search').addEventListener('input', () => state && drawTasks());
+$('search').addEventListener('input', () => {
+  if (state) {
+    leaveDocument(); // it covers the list
+    drawTasks();
+  }
+});
 
 document.addEventListener('keydown', (event) => {
-  if (closed || !state || $('dialog').open || !event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.target.closest('input, textarea')) {
+  if (closed || !state || $('dialog').open || review.shown() || !event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.target.closest('input, textarea')) {
     return; // in a text field these keys move the cursor
   }
   if (event.code === 'KeyF') {
@@ -584,6 +628,136 @@ document.addEventListener('keydown', (event) => {
     area.focus();
   }
 });
+
+// --- the document of a question ---
+
+const notesKey = `taskhub ${hub} notes`;
+const reviews = new Map(); // of each question whose document was open here and can have notes: see openDocument
+const notSaved = new Map(); // of each question: why its notes were not saved
+
+const noteDrafts = logic.drafts(sessionStorage, notesKey, async ({ task: question, text: { notes } }) => {
+  const known = reviews.get(question);
+  let problem = '';
+  let isOver = false;
+  try {
+    await post(`/api/documents/${question}/notes`, { notes }, JSON.stringify(notes).length < maxKeepalive);
+  } catch (error) {
+    problem = error.message;
+    isOver = error.status === 409;
+  }
+  notSaved.set(question, problem);
+  if (known && !closed) {
+    known.open &&= !isOver; // the page says that already
+    known.problem = problem && !isOver ? `Your last changes to the notes are only in this page, the hub did not save them: ${problem}` : '';
+    drawDocument();
+  }
+  return problem === '';
+});
+
+const review = reader({
+  change(shownReview) {
+    noteDrafts.keep(shownReview.question, { name: shownReview.name, notes: shownReview.notes });
+    drawDocument();
+  },
+  touch,
+  back: closeDocument,
+});
+
+/** Opens the document of a question. Notes that the hub does not have yet are newer than those that it has. */
+async function openDocument(question) {
+  const task = taskID;
+  await noteDrafts.flush(question);
+  const { name, html, notes, notes_text: savedText, open } = await (await get(`/api/documents/${question}`)).json();
+  if (closed || task !== taskID) {
+    return;
+  }
+  const waiting = noteDrafts.get(question);
+  const opened = { question, name, html, notes: waiting?.text.notes ?? notes, savedText, open, at: reviews.get(question)?.at ?? 0, sending: false, problem: '' };
+  if (open || waiting) {
+    reviews.set(question, opened);
+  }
+  review.show(opened);
+  for (const part of document.querySelectorAll('main > section:not(#review)')) {
+    part.inert = true;
+  }
+  drawDocument();
+}
+
+/** Draws what can change around an open document. The document itself stays as it is. */
+function drawDocument() {
+  const opened = review.shown();
+  if (!opened || !shown) {
+    return;
+  }
+  const { question, notes, savedText } = opened;
+  if (!opened.sending) { // the answer that is on its way closes the question
+    opened.open &&= questionOf(question) !== undefined;
+  }
+  const { text, html } = shown.messages.find((entry) => logic.isAsked(entry) && entry.question === question);
+  const can = logic.documentState({ open: opened.open, notes, unsaved: noteDrafts.get(question) !== null, answered: logic.gotNotes(shown.messages, question, savedText) });
+  review.draw({ text, html, ...can, edit: can.edit && !opened.sending });
+}
+
+/** Closes the document. Its notes stay for the answer. */
+function leaveDocument() {
+  const opened = review.shown();
+  if (!opened) {
+    return;
+  }
+  review.hide();
+  for (const part of document.querySelectorAll('main > section')) {
+    part.inert = false;
+  }
+  noteDrafts.flush(opened.question);
+}
+
+function closeDocument() {
+  if (!review.shown()) {
+    return; // the user has closed it while something was on its way
+  }
+  const { question } = review.shown();
+  leaveDocument();
+  draw();
+  ($('side').querySelector(`[data-do=document][data-question="${question}"]`) ?? $('side-title')).focus({ preventScroll: true });
+}
+
+/** Sends something that takes the saved notes on a question's document with it. */
+async function withNotes(question, send) {
+  const opened = reviews.get(question);
+  if (opened) {
+    opened.sending = true;
+    opened.problem = '';
+    drawDocument();
+  }
+  try {
+    await logic.saveNotes(noteDrafts, question, () => notSaved.get(question));
+    await send();
+    forgetNotes(question);
+  } finally {
+    if (opened) {
+      opened.sending = false;
+    }
+  }
+}
+
+function forgetNotes(question) {
+  noteDrafts.forget(question);
+  reviews.delete(question);
+}
+
+/** Returns the notes on the document of a question that is over, as the agent would get them. The hub gives them when it
+ * refuses to save them. */
+async function lateNotes({ question, notes }) {
+  try {
+    await post(`/api/documents/${question}/notes`, { notes });
+  } catch (error) {
+    if (error.status === 409) {
+      return error.notesText;
+    }
+    throw error;
+  }
+  throw new Error('the question is still open');
+}
 
 // --- the box: one text for the router, and one for each task ---
 
@@ -668,6 +842,18 @@ function write(box, text) {
   aim(box);
   keepDraft(box);
   drawBox();
+}
+
+/** Adds a text to what the user has in a box. question is the one that it was an answer to. */
+function putIntoBox(box, text, question) {
+  say('', true, box);
+  if (box.text.trim() === '') {
+    box.question = question;
+    write(box, text);
+  } else {
+    write(box, `${box.text}\n\n${text}`);
+  }
+  area.focus();
 }
 
 /** Tells the user what has happened, below the box. */
@@ -823,7 +1009,7 @@ $('box').addEventListener('submit', async (event) => {
   await drafts.flush(box.id);
   try {
     if (question) {
-      await post(`/api/questions/${question.id}/answer`, { text: box.text });
+      await answer(question.id, box.text);
     } else {
       await send(box);
     }
@@ -841,7 +1027,9 @@ $('box').addEventListener('submit', async (event) => {
     }
     const sent = outbox.pending(box.id);
     const next = error.question?.source === 'permission' ? null : error.question; // no text answers that one
-    if (question && error.status === 409) {
+    if (error.unsaved) {
+      say(logic.refusal(error, true), true, box);
+    } else if (question && error.status === 409) {
       say(next ? 'The question that you answered is over. The agent asks something else now: read it, change your text if needed, and send it again.'
         : 'The question is no longer open. Your text is still here: send it again to give it to the agent as a new message.', true, box);
       aimAt(box, next);
@@ -886,8 +1074,9 @@ $('new-task').addEventListener('click', () => {
 });
 
 // a page that goes away or into the background saves the drafts at once
-document.addEventListener('visibilitychange', () => document.hidden && drafts.leave());
-window.addEventListener('pagehide', () => drafts.leave());
+const leave = () => [drafts, noteDrafts].forEach((kept) => kept.leave());
+document.addEventListener('visibilitychange', () => document.hidden && leave());
+window.addEventListener('pagehide', leave);
 window.addEventListener('focus', () => state && markRead());
 
 // The box grows and pushes the end of the right side out of view.

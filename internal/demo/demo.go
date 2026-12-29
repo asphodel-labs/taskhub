@@ -293,6 +293,13 @@ func (f *filler) need(task int64, q store.Question) (err error) {
 	return f.store.EndTurn(f.ctx, f.agents[task], q.Text, 0)
 }
 
+// review asks the user to read a document.
+func review(ago int, task int64, d store.Document, text string, options ...string) step {
+	return step{ago, func(f *filler) error {
+		return f.need(task, store.Question{Source: store.SourceNeed, Text: text, Options: options, Document: &d})
+	}}
+}
+
 // needWithPicture is need with a recommended first answer and an image.
 func needWithPicture(ago int, task int64, text string, options ...string) step {
 	return step{ago, func(f *filler) error {

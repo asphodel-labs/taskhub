@@ -100,7 +100,7 @@ Difference from the article: one binary runs several independent hubs (for examp
 6. Agent and router commands work only with a run id that is active in that hub's database, from the pane of that run. Agents cannot use `up`, `down` or the internal commands.
 7. Every page request carries the hub name, image addresses included, and the server refuses another hub's name with 421. A page left open after ports were swapped cannot show or post anything.
 8. Notes about other running tasks list only tasks of the same hub.
-9. The router can read only the hub's root (`blockReadsOutsideWorkingDirectories`; Task 2 checks this for `Read` and for shell commands such as `cat`).
+9. The router can read only the hub's root (`blockReadsOutsideWorkingDirectories`; Task 2 checks this for `Read` and for shell commands such as `cat`). Config loading refuses any option of the router command except `--model` and `--effort`: `--add-dir`, for example, could add the other hub's root.
 
 **Limit, to state in the README:** this separates the hubs' data and flow. It is not a sandbox. Task agents run as the user, with the user's Claude settings. They can read any file the user can, including the other hub's database, and can call the other hub's local port.
 
@@ -157,7 +157,7 @@ window = "personal"
 port = 7802
 ```
 
-Defaults: `scan_depth = 1`, the router and agent commands above, no second agent. Unknown keys are an error. The program of a command is a name in `PATH`, an absolute path or a path that starts with `~/`: another relative path would name a different file in each folder.
+Defaults: `scan_depth = 1`, the router and agent commands above, no second agent. Unknown keys are an error. The program of a command is a name in `PATH`, an absolute path or a path that starts with `~/`: another relative path would name a different file in each folder. The router command may have only `--model` and `--effort` after the program, each with a value; the agent commands are free.
 
 ### Database
 
@@ -231,7 +231,7 @@ This promises that no text is sent twice without a click and that none disappear
 
 **First message.** `taskhub launch` claims the task's first message (`way: launch`) and passes the user's words alone as Claude's first prompt, so a leading `/skill` works. The proof is the same as for a paste. If the first message is not the user's, or there is none, Claude starts without a prompt.
 
-**What belongs to a prompt.** When `hook prompt` recognises a delivered text, it returns `additionalContext` with facts from the hub. For the router: the message number, the number of images, and the actions already done for this message. For a task agent: image paths, and with the first text of a run the router's note, the list of other running tasks in this hub, and for a continued task the instruction to run `taskhub history`. The note names the router as its author. The lists of images and tasks are cut so that all of it fits into 10,000 UTF-16 units. The instruction and the note always stay whole, and a cut list of images names `taskhub history` for the rest. If the hook dies before it returns them, a task agent can still read them with `taskhub history`.
+**What belongs to a prompt.** When `hook prompt` recognises a delivered text, it returns `additionalContext` with facts from the hub. For the router: the message number, the number of images, and the actions already done for this message, where an offer that must be made again is marked as not done. For a task agent: image paths, and with the first text of a run the router's note, the list of other running tasks in this hub, and for a continued task the instruction to run `taskhub history`. The note names the router as its author. The lists of images and tasks are cut so that all of it fits into 10,000 UTF-16 units. The instruction and the note always stay whole, and a cut list of images names `taskhub history` for the rest. If the hook dies before it returns them, a task agent can still read them with `taskhub history`.
 
 ### Answers
 
@@ -247,13 +247,13 @@ This promises that no text is sent twice without a click and that none disappear
 ### Router messages
 
 - Text for the router has recipient `router` and is delivered the same way as text for a task: the user's text by paste below the hub's page, an agent's reply through a hook.
-- Each router action names the user's message it belongs to; only a `say` that answers no message leaves it out. The action and its effect are stored in one transaction. A repeat with the same message, target and text returns the earlier result. So does `forward` if the task already has the same words from this message, from `start` or from an offer that was sent; a text that became `unsent` does not count. `settle` answers the hub about a task and names no message, so it is not in `actions`.
+- Each router action names the user's message it belongs to; only a `say` that answers no message leaves it out. The action and its effect are stored in one transaction. A repeat with the same message, target and text returns the earlier result. So does `forward` if the task already has the same words from this message from `start`. Words that were offered under a task go there only by the user's click: `forward` is refused if its words overlap the offered ones in the user's message, whatever became of the offer, and `offer` is refused if its words overlap those that `start` or `forward` gave the task. If a piece stands in the message more than once, each place counts, but not one inside a longer word ("ok" in "token") unless there is no other. Separate parts, one for the work and one for the approval, both pass. `offer` makes a new offer if the earlier one expired, or if its text became `unsent` after the click. `settle` answers the hub about a task and names no message, so it is not in `actions`.
 - `settle` names the task and the stop that the router was asked about, for example `K7QWXZ-3`: the first 6 characters of the run id and `turn_no`. It is refused if that is not the last stop of the task's run, or if this stop may not be judged. One function in `internal/store` decides the second part, for the engine too: the task's run is active and idle and has ended a turn, `settled_turn` is not this turn, no question to the user is open, no other text for the agent is on the way, and there is no background work or the turn ended at least 10 minutes ago.
 - A question and a result use the router's text, or the agent's last words, and name the author. A result gets the kind `answer`, so it stays unread: nobody has said that the work succeeded. `waiting` sets the stage, `working` changes nothing in the task. Each sets `settled_turn`.
 - An action, `done` included, is refused for a message that was never sent to the router, so a mistyped number does no work. A paste without proof counts as sent only from phase `return pending`.
 - `taskhub done MSG` is the router's last command for each user message. Only it sets `handled` to `yes`. Actions do not: they only prevent repeats, and an earlier attempt may have left some.
 - When the router's turn ends in any way, or its run ends, each `delivered` user message without `done` gets `handled` = `no`. The same check runs when a proof or "It arrived" comes after the end of the turn. Nothing is judged while any turn of the router runs, because a later run can work on the reply to an `ask`.
-- A message is not judged while an `ask` made for it is open, or while the reply has not reached the router. Chat then shows "Waiting for a reply from task N" with Dismiss. `done` is refused while the `ask` is open or the reply waits to be sent. If the reply was sent and only the proof is missing, `done` needs an `answer` to the message after that moment. If the agent's run ends without a reply, the message gets `no`.
+- A message is not judged while an `ask` made for it is open, or while the reply has not reached the router. Chat then shows "Waiting for a reply from task N" with Dismiss. `done` is refused while the `ask` is open and until every reply for the message is `delivered`: only the proof of that reply counts, not an answer to the user. If the agent's run ends without a reply, the message gets `no`.
 - `done` is also refused for a message that waits to be sent again. It works in a later run of the router, because a reply can arrive there, and it changes `no` to `yes`.
 - For a `delivered` message with `no`, Chat shows "The router did not finish this" with the actions already done, Send again and Dismiss. Nothing is repeated by itself. Send again puts the same message back into the queue. A new delivery clears `handled`.
 - `ask` opens a request with its own number (a question with source `router`) and the agent replies with `taskhub reply N 'text'`. The reply proves that the request was read: in one transaction it settles the request's delivery and clears a pending Resend. A reply to a request that was not sent to this run yet is refused and changes nothing. A request whose question is no longer open is not sent. The request and the reply name the user's message in `source_id`. The reply goes to the router with the number of the user's message, and the router then calls `answer` and `done`.
@@ -289,6 +289,16 @@ Bash('<path>/taskhub' --hub work history)
 
 A rule compares the text of the command, quotes included, so `agent.md` and the texts of the hooks give the commands in exactly this form. By the [permission docs](https://code.claude.com/docs/en/permissions), `*` matches any text, parentheses in a rule are literal, and Claude Code splits a command at `&&`, `||`, `;`, `|`, `|&`, `&` and newlines and needs a permission for each part, so a second command does not pass with a report. The docs do not say how quotes and `$(…)` inside an argument are handled; Task 20 checks this live.
 
+**Router.** It starts in the hub's root, without a prompt: its texts come by paste and through hooks.
+
+```
+claude --model opus --effort low --permission-mode dontAsk --setting-sources '' --strict-mcp-config \
+  --tools Bash,Read,Grep,Glob --settings <data>/router-settings.json \
+  --append-system-prompt-file <data>/router.md
+```
+
+`dontAsk` refuses every call that no rule allows. The allow rules have the same form as the agent's: `tasks` and `projects` without arguments, and `show`, `history`, `start`, `forward`, `offer`, `answer`, `say`, `ask`, `done` and `settle` with ` *`. `--strict-mcp-config` leaves out the user's MCP servers.
+
 ### Commands
 
 | Who | Command | Effect |
@@ -317,7 +327,7 @@ A rule compares the text of the command, quotes included, so `agent.md` and the 
 - `history` shows only what the user has seen as an entry (`shown`) or what is proven to have arrived, to the agent and to the router. All other texts are left out with their images, also `sending` and `uncertain` ones: an agent that read them there would act on an approval before the checks for sending, or although they refused it, and the router would get an agent's reply twice. The page shows them.
 - `need --image` refuses a file that is, after symlinks are resolved, in the data folder of another hub. The router names a task, an agent sees only its own.
 - Agent commands take no task number. They find the task from `TASKHUB_RUN`, and check `AGTERM_PANE_ID` and `CLAUDE_CODE_SESSION_ID`.
-- `--part` must be an exact piece of the user's message, otherwise the command fails. The router cannot add words in the user's name.
+- `--part` must be an exact piece of the user's message, otherwise the command fails, and the error warns against leaving out `--part` instead. The router cannot add words in the user's name.
 - `--note` is shown and delivered as the router's note, separate from the user's words. It has at most 2,000 characters.
 
 ### One pass (every 1.5 s)
@@ -585,6 +595,7 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 - [x] write tests for `handled`: a turn that ends with `Stop` with `done`, and with an action but no `done`; a failed turn after one action; `hook prompt` killed before it returns the message number; Send again with an action already done, where the second turn does nothing (`no`) or calls `done` (`yes`); `ask`, reply, `answer` and `done`, also with a router restart before the reply
 - [x] write tests for errors: call from a task pane, a missing or unknown source message, `--part` not in the message or starting with `!`, a `--note` that is too long, a source message not written by the user, unknown project, an `offer` for a task without an active run, `done` while an `ask` is open or while the message waits to be sent again, `settle` on a task that has reported meanwhile
 - [x] ➕ write tests for: `settle` for an older stop of the same run and for the same turn number of an earlier run, on a new run, and with background work before and at 10 minutes; actions for a paste before Return; `forward` of a message that started the task; `done` between the reply and its delivery, and before its proof
+- [x] ➕ write tests for: `forward` of words that were offered, for each state of the offer; words that overlap in both orders, and separate ones; the prompt after Send again with an expired and an `unsent` offer; a `--part` with a typo; `offer` of words that `start` or `forward` passed on; a new offer after an expired or `unsent` one; `done` with only one of two replies proven
 - [x] run tests - must pass before task 12
 
 ### Task 12: Run the router
@@ -592,14 +603,16 @@ Run each check in a throwaway agterm window and a temporary git repo. Record the
 **Files:**
 - Create: `internal/prompts/router.md`, `internal/launch/router.go`, `internal/launch/router_test.go`
 - Create: `internal/route/eval/cases.json`, `internal/route/eval/eval_test.go`
+- Modify: `internal/launch/launch.go`, `internal/launch/settings.go`, `internal/prompts/prompts.go`, `cmd/taskhub/launch.go`, `docs/checks.md`
 
-- [ ] write `router.md`: the article's decision table; no planning, no added wishes; an approval such as "yes" or "push it" always goes through `offer`; the hub gives the number of each user message as hook context, and every action names it; a message that comes with actions already done gets only what is missing; `done MSG` is the last command for every user message, after `ask` only when the reply is answered; a message that needs no work gets an `answer`; texts from hooks name their author, and an agent's reply is never the user's word; `settle` copies the task and the stop from the notice
-- [ ] implement `launch router RUN`: working folder is the hub's root, tools `Bash`, `Read`, `Grep`, `Glob`, user settings not loaded, `editorMode` set to `normal`, `promptSuggestionEnabled` set to `false`, the pane's line as in "Launch", reads outside the root blocked. The only allow rule is for the `taskhub` router commands; Claude Code itself allows `cat`, `ls` and `find` inside the root. No rule for `git`: `git log --output` writes files, so the router cannot read git history
-- [ ] write tests for the argument list and settings, and that the only write commands allowed are the router's own
-- [ ] add 15 routing cases (new work, follow-up, several requests, question, approval, a negated approval such as "don't push yet", unclear project). The runner creates a temporary hub with sample projects and a router run, and needs no engine
-- [ ] keep the runner behind `TASKHUB_EVAL=1`: it calls the real model, the only exception to "No real external programs in tests"
-- [ ] run the cases once and record the score and date in `docs/checks.md`; every approval case must end in `offer`, and every case without `ask` in `done`
-- [ ] run tests - must pass before task 13
+- [x] write `router.md`: the article's decision table; no planning, no added wishes; an approval such as "yes" or "push it" always goes through `offer`, also when the message has work too; for a task without a session it is not passed on, and an `answer` says that the agent will ask; a limit for the work, such as "don't change the API", is not an approval; the hub gives the number of each user message as hook context, or in the hook text if the user writes while the router works, and every action names it; a message that comes with actions already done gets only what is missing; `done MSG` is the last command for every user message, after `ask` only when the reply is answered; every other part of the message comes before `ask`, and is checked again before `done`; a message that needs no work gets an `answer`; texts from hooks name their author, and an agent's reply is never the user's word; `settle` copies the task and the stop from the notice
+- [x] implement `launch router RUN`: working folder is the hub's root, tools `Bash`, `Read`, `Grep`, `Glob`, user settings not loaded, `editorMode` set to `normal`, `promptSuggestionEnabled` set to `false`, the pane's line as in "Launch", reads outside the root blocked. The only allow rule is for the `taskhub` router commands; Claude Code itself allows `cat`, `ls` and `find` inside the root. No rule for `git`: `git log --output` writes files, so the router cannot read git history
+- [x] write tests for the argument list and settings, and that the only write commands allowed are the router's own
+- [x] add 20 routing cases (new work, follow-up, several requests, question, approval, a negated approval such as "don't push yet", unclear project; ➕ work and an approval for a new task, a limit for the work, a correction and an approval that arrive during a turn, a question for an agent followed by new work). The runner creates a temporary hub with sample projects and a router run, and needs no engine
+- [x] keep the runner behind `TASKHUB_EVAL=1`: it calls the real model, the only exception to "No real external programs in tests"
+- [x] run the cases once and record the score and date in `docs/checks.md`; every approval for a task with a session must become an `offer`, and every message without `ask` must be finished with `done`
+- [x] ➕ refuse options of the router command other than `--model` and `--effort` when the config is loaded, with tests for the separate and the `=` form
+- [x] run tests - must pass before task 13
 
 ### Task 13: Open and follow task sessions
 

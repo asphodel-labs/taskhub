@@ -22,6 +22,9 @@ const (
 //go:embed agent.md
 var agent string
 
+//go:embed router.md
+var router string
+
 // CheckBinary refuses a path of taskhub that Command cannot quote. The path is also written inside
 // double quotes, in the line that starts the router, and in permission rules, where * matches any text.
 func CheckBinary(path string) error {
@@ -41,6 +44,11 @@ func Command(binary, hub string) string {
 // Agent returns the system prompt of a task's agent. command is the result of Command.
 func Agent(command string) string {
 	return strings.ReplaceAll(agent, "{{taskhub}}", command)
+}
+
+// Router returns the system prompt of the hub's router. command is the result of Command.
+func Router(command string) string {
+	return strings.ReplaceAll(router, "{{taskhub}}", command)
 }
 
 // Facts returns the text that "hook prompt" adds to a user's text, or "" if there is nothing to
@@ -70,7 +78,12 @@ func routerFacts(f store.PromptFacts) string {
 		if a.Text != "" {
 			line += fmt.Sprintf(" %q", shorten(a.Text, maxActionText))
 		}
-		lines = append(lines, line+", result: "+shorten(a.Result, maxActionText))
+		if a.Lost {
+			line += ": not done any more, the user can no longer send it. Run offer again"
+		} else {
+			line += ", result: " + shorten(a.Result, maxActionText)
+		}
+		lines = append(lines, line)
 	}
 	return withList(head+"\n\nAlready done for this message:", lines, maxContext, "")
 }

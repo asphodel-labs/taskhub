@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -47,9 +48,14 @@ var (
 	// ErrAskOpen means that the agent has not answered a request made for the message, or that its
 	// reply still waits to be sent to the router.
 	ErrAskOpen = errors.New("the reply of an agent is still missing for this message")
-	// ErrReplyUnproven means that an agent's reply was sent to the router, but nothing shows that it
-	// was read.
-	ErrReplyUnproven = errors.New("it is not certain that the reply of an agent has reached you")
+	// ErrReplyUnproven means that an agent's reply was sent to the router, but nothing shows yet that
+	// it has arrived.
+	ErrReplyUnproven = errors.New("the reply of an agent is still on its way to you")
+	// ErrOffered means that the router offered some of these words of the message under the task. Only
+	// the user's click may send them.
+	ErrOffered = errors.New("some of these words were offered under the task, so only the user's click may send them")
+	// ErrPassedOn means that the task has some of these words of the message already, without a click.
+	ErrPassedOn = errors.New("the task already has some of these words")
 	// ErrSentAgain means that the message waits to be sent to the router again.
 	ErrSentAgain = errors.New("this message waits to be sent to you again")
 	// ErrNotSilent means that there is no silent end of a turn to judge.
@@ -94,21 +100,31 @@ func (s *Store) StartTask(ctx context.Context, c Caller, messageID int64, title,
 }
 
 // Forward passes the user's words to a task, and reopens a closed one. part is as in StartTask. If
-// the task has the same words from this message already, from StartTask or an offer, it changes nothing.
+// the task has the same words from this message already, from StartTask, it changes nothing. It returns
+// ErrOffered if any of them were ever offered under the task, whatever became of the offer.
 func (s *Store) Forward(ctx context.Context, c Caller, messageID, taskID int64, part *string) (ActionResult, error) {
 	return s.act(ctx, c, messageID, "forward", number(taskID), words(part), func(tx *sql.Tx, text string) (r ActionResult, err error) {
 		m := copyFor(taskID, messageID, text)
 		if m.Body, err = CleanText(text); err != nil {
 			return r, err
 		}
-		err = tx.QueryRowContext(ctx, `SELECT id FROM messages WHERE task_id = ? AND source_id = ? AND recipient = 'task'
-			AND author = 'user' AND body = ? AND state <> 'unsent' ORDER BY id LIMIT 1`, taskID, messageID, m.Body).Scan(&r.Message)
-		if err == nil {
+		offers, err := queryTexts(ctx, tx, `SELECT text FROM offers WHERE task_id = ? AND message_id = ?`, taskID, messageID)
+		if err != nil {
+			return r, err
+		}
+		if shared, err := shareWords(ctx, tx, messageID, m.Body, offers); err != nil {
+			return r, err
+		} else if shared {
+			return r, fmt.Errorf("task %d: %w", taskID, ErrOffered)
+		}
+		err = tx.QueryRowContext(ctx, `SELECT coalesce(min(id), 0) FROM messages WHERE `+copiesIn+` AND body = ?`,
+			taskID, messageID, m.Body).Scan(&r.Message)
+		if err != nil {
+			return r, fmt.Errorf("find an earlier copy: %w", err)
+		}
+		if r.Message != 0 {
 			r.Repeated = true
 			return r, nil
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return r, fmt.Errorf("find an earlier copy: %w", err)
 		}
 		if _, err := reopenClosed(ctx, tx, taskID); err != nil {
 			return r, err
@@ -118,12 +134,77 @@ func (s *Store) Forward(ctx context.Context, c Caller, messageID, taskID int64, 
 	})
 }
 
+// copiesIn selects the messages with which a task got words of the user's message without a click.
+const copiesIn = `task_id = ? AND source_id = ? AND recipient = 'task' AND author = 'user' AND offer_id IS NULL`
+
+// shareWords says whether text overlaps one of the others in the user's message that they were cut
+// from. If a piece stands there more than once, any of its places counts.
+func shareWords(ctx context.Context, tx *sql.Tx, messageID int64, text string, others []string) (bool, error) {
+	source, err := getMessage(ctx, tx, messageID)
+	if err != nil {
+		return false, err
+	}
+	for _, place := range places(source.Body, text) {
+		for _, other := range others {
+			for _, o := range places(source.Body, other) {
+				if place < o+len(other) && o < place+len(text) {
+					return true, nil
+				}
+			}
+		}
+	}
+	return false, nil
+}
+
+// places returns where a piece starts in a text. A place inside a longer word, such as "ok" in
+// "token", counts only if there is no other.
+func places(text, piece string) []int {
+	var whole, inside []int
+	for from := 0; ; {
+		i := strings.Index(text[from:], piece)
+		if i < 0 {
+			break
+		}
+		i += from
+		if insideWord(text, i) || insideWord(text, i+len(piece)) {
+			inside = append(inside, i)
+		} else {
+			whole = append(whole, i)
+		}
+		from = i + 1
+	}
+	if len(whole) == 0 {
+		return inside
+	}
+	return whole
+}
+
+// insideWord says whether a word goes on across the position i. It knows only scripts that put spaces
+// between words; in others every position can be the edge of a word.
+func insideWord(text string, i int) bool {
+	before, _ := utf8.DecodeLastRuneInString(text[:i])
+	after, _ := utf8.DecodeRuneInString(text[i:])
+	inWord := func(r rune) bool { return unicode.In(r, unicode.Latin, unicode.Greek, unicode.Cyrillic, unicode.Nd) }
+	return inWord(before) && inWord(after)
+}
+
 // Offer puts the user's words under a task, for the user to send with one click. part is as in
-// StartTask. It returns ErrNoSession if the task has no active run.
+// StartTask. It returns ErrNoSession if the task has no active run, and ErrPassedOn if StartTask or
+// Forward gave the task any of the words. An offer that expired, or whose text became unsent after the
+// click, can be made again.
 func (s *Store) Offer(ctx context.Context, c Caller, messageID, taskID int64, part *string) (ActionResult, error) {
 	return s.act(ctx, c, messageID, "offer", number(taskID), words(part), func(tx *sql.Tx, text string) (r ActionResult, err error) {
 		if _, err := getTask(ctx, tx, taskID); err != nil {
 			return r, err
+		}
+		copies, err := queryTexts(ctx, tx, `SELECT body FROM messages WHERE `+copiesIn, taskID, messageID)
+		if err != nil {
+			return r, err
+		}
+		if shared, err := shareWords(ctx, tx, messageID, text, copies); err != nil {
+			return r, err
+		} else if shared {
+			return r, fmt.Errorf("task %d: %w", taskID, ErrPassedOn)
 		}
 		r.Offer, err = addOffer(ctx, tx, taskID, messageID, text)
 		return r, err
@@ -174,8 +255,7 @@ func (s *Store) Ask(ctx context.Context, c Caller, messageID, taskID int64, text
 }
 
 // Done records that the router has finished a message of the user. Nothing else does. It is refused
-// while a reply to an Ask for the message has not reached the router. If only the proof of that is
-// missing, an answer to the user after the reply was sent counts as proof.
+// until every reply to an Ask for the message is proven to have reached the router.
 func (s *Store) Done(ctx context.Context, c Caller, messageID int64) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		if err := routerRun(ctx, tx, c); err != nil {
@@ -193,9 +273,7 @@ func (s *Store) Done(ctx context.Context, c Caller, messageID int64) error {
 			EXISTS (SELECT 1 FROM messages JOIN questions ON questions.id = question_id
 				WHERE source_id = ?1 AND source = 'router' AND questions.state = 'open')
 			OR EXISTS (SELECT 1 FROM messages WHERE source_id = ?1 AND recipient = 'router' AND (state = 'queued' OR resend = 1)),
-			EXISTS (SELECT 1 FROM messages AS reply JOIN deliveries AS d ON d.message_id = reply.id
-				WHERE reply.source_id = ?1 AND reply.recipient = 'router' AND d.state IN ('open', 'uncertain')
-				AND NOT EXISTS (SELECT 1 FROM actions WHERE message_id = ?1 AND action = 'answer' AND created_at >= d.started_at))`,
+			EXISTS (SELECT 1 FROM messages WHERE source_id = ?1 AND recipient = 'router' AND state <> 'delivered')`,
 			messageID).Scan(&missing, &unproven)
 		if err != nil {
 			return fmt.Errorf("find missing replies: %w", err)
@@ -366,30 +444,36 @@ func taskInfo(ctx context.Context, tx *sql.Tx, id int64) (info TaskInfo, err err
 		}
 		info.Questions = append(info.Questions, q)
 	}
-	info.Offers, err = openOffers(ctx, tx, id)
+	info.Offers, err = queryTexts(ctx, tx, `SELECT text FROM offers WHERE task_id = ? AND state = 'open' ORDER BY id`, id)
 	return info, err
 }
 
-func openOffers(ctx context.Context, tx *sql.Tx, taskID int64) (texts []string, err error) {
-	rows, err := tx.QueryContext(ctx, `SELECT text FROM offers WHERE task_id = ? AND state = 'open' ORDER BY id`, taskID)
+func queryTexts(ctx context.Context, tx *sql.Tx, query string, args ...any) (texts []string, err error) {
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("read offers: %w", err)
+		return nil, fmt.Errorf("read texts: %w", err)
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	for rows.Next() {
 		var text string
 		if err := rows.Scan(&text); err != nil {
-			return nil, fmt.Errorf("read offers: %w", err)
+			return nil, fmt.Errorf("read texts: %w", err)
 		}
 		texts = append(texts, text)
 	}
 	return texts, rows.Err()
 }
 
+// lostOffer is true for an action whose offer expired, or whose text became unsent after the click. The
+// router can make such an offer again.
+const lostOffer = `EXISTS (SELECT 1 FROM offers LEFT JOIN messages ON messages.offer_id = offers.id
+	WHERE offers.id = json_extract(actions.result, '$.offer') AND (offers.state = 'expired' OR messages.state = 'unsent'))`
+
 // act does one action of the router and stores it, in one write transaction. text returns the text of
 // the action. If the same action, with the same target and text, was done for the message before, act
-// returns the earlier result and changes nothing. do can also find that nothing is left to do, and
-// return an earlier result with Repeated. messageID is 0 only for a Say that answers no message.
+// returns the earlier result and changes nothing, except for an offer that can be made again. do can
+// also find that nothing is left to do, and return an earlier result with Repeated. messageID is 0
+// only for a Say that answers no message.
 func (s *Store) act(ctx context.Context, c Caller, messageID int64, action, target string,
 	text func(Message) (string, error), do func(tx *sql.Tx, text string) (ActionResult, error)) (r ActionResult, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
@@ -407,7 +491,8 @@ func (s *Store) act(ctx context.Context, c Caller, messageID int64, action, targ
 			return err
 		}
 		var result []byte
-		err = tx.QueryRowContext(ctx, `SELECT result FROM actions WHERE message_id = ? AND action = ? AND target = ? AND text = ?`,
+		err = tx.QueryRowContext(ctx, `SELECT result FROM actions WHERE message_id = ? AND action = ? AND target = ? AND text = ?
+			AND NOT `+lostOffer,
 			messageID, action, target, text).Scan(&result)
 		if err == nil {
 			if err := json.Unmarshal(result, &r); err != nil {
@@ -426,7 +511,8 @@ func (s *Store) act(ctx context.Context, c Caller, messageID int64, action, targ
 			return fmt.Errorf("encode the result: %w", err)
 		}
 		_, err = change(ctx, tx, "save action", `INSERT INTO actions (message_id, action, target, text, result, created_at)
-			VALUES (nullif(?, 0), ?, ?, ?, ?, ?)`, messageID, action, target, text, string(result), nowMS())
+			VALUES (nullif(?, 0), ?, ?, ?, ?, ?)
+			ON CONFLICT DO UPDATE SET result = excluded.result, created_at = excluded.created_at`, messageID, action, target, text, string(result), nowMS())
 		return err
 	})
 	if err != nil {

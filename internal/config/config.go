@@ -44,7 +44,8 @@ type Hub struct {
 	// Window is the name of the hub's agterm window.
 	Window string
 	Port   int
-	// RouterCommand and AgentCommand start Claude; both have at least one word.
+	// RouterCommand and AgentCommand start Claude; both have at least one word. The router's has only
+	// the options --model and --effort.
 	RouterCommand []string
 	AgentCommand  []string
 	// SecondCommand starts the agent in the right pane; empty means no second agent.
@@ -200,6 +201,9 @@ func newHub(name string, fh fileHub, home string) (Hub, error) {
 	if hub.RouterCommand, err = command("router.command", fh.Router.Command, defaultRouterCommand, home); err != nil {
 		return Hub{}, err
 	}
+	if err := checkRouterOptions(hub.RouterCommand[1:]); err != nil {
+		return Hub{}, err
+	}
 	if hub.AgentCommand, err = command("agent.command", fh.Agent.Command, defaultAgentCommand, home); err != nil {
 		return Hub{}, err
 	}
@@ -283,6 +287,27 @@ func command(key string, words, def []string, home string) ([]string, error) {
 		return nil, fmt.Errorf("%s: program %q must be a name in PATH, an absolute path or start with ~/", key, program)
 	}
 	return expanded, nil
+}
+
+// checkRouterOptions allows only --model and --effort. Other options, such as --add-dir or
+// --mcp-config, could let the router read another hub's root or use more tools. An option without a
+// value would take the first of the options that taskhub adds as its value.
+func checkRouterOptions(words []string) error {
+	for i := 0; i < len(words); i++ {
+		name, value, joined := strings.Cut(words[i], "=")
+		if name != "--model" && name != "--effort" {
+			return fmt.Errorf("router.command: %q is not allowed, only --model and --effort are", name)
+		}
+		if !joined {
+			if i++; i < len(words) {
+				value = words[i]
+			}
+		}
+		if value == "" || strings.HasPrefix(value, "-") {
+			return fmt.Errorf("router.command: %s has no value", name)
+		}
+	}
+	return nil
 }
 
 // checkSeparate returns an error if two hubs share a window, a port or a part of their roots.

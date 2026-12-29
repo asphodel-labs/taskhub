@@ -68,15 +68,19 @@ func explain(err error) error {
 	case errors.Is(err, store.ErrNotRouted), errors.Is(err, store.ErrNotDelivered):
 		hint = "Use the number that taskhub gave you with the user's message"
 	case errors.Is(err, store.ErrNotInMessage):
-		hint = "Copy the part from the message without any change, or leave out --part to pass on all of it"
+		hint = "Copy only the words for this task from the message, without any change. Do not leave out --part instead, because the agent would get all of the message, also an approval in it. If no exact piece fits, ask the user with answer"
 	case errors.Is(err, store.ErrAskOpen):
-		hint = "End your turn now. The agent's reply comes through a hook: answer the user then, and run done after that"
+		hint = "Do every other part of the message now, then end your turn. The agent's reply comes through a hook: answer the user then, and run done after that"
 	case errors.Is(err, store.ErrReplyUnproven):
-		hint = "If you have read it, answer the user first and then run done. If not, end your turn now"
+		hint = "If you have already told the user what every reply says, run done once more. Otherwise nothing more is to be done now: end your turn"
+	case errors.Is(err, store.ErrOffered):
+		hint = "Pass on only the work, without the offered words, with --part. For the offered words use offer, never forward: it says whether the offer was made before, or makes a new one. If the work cannot be cut out, tell the user with answer"
+	case errors.Is(err, store.ErrPassedOn):
+		hint = "Nothing more is to be done with those. Offer only words that it does not have, with --part"
 	case errors.Is(err, store.ErrSentAgain):
 		hint = "Leave it for now, and finish it when it comes"
 	case errors.Is(err, store.ErrNoSession):
-		hint = "Only forward and start open a session"
+		hint = "Only forward and start open a session. Neither is for an approval: tell the user with answer that it cannot be sent"
 	case errors.Is(err, store.ErrNotSilent):
 		hint = "Nothing was changed"
 	case errors.Is(err, store.ErrNoWords):

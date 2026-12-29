@@ -10,6 +10,7 @@ See `docs/plans/` for the design.
 - `make lint`: check `gofmt -l .`, run `go vet ./...`, then run `golangci-lint run ./...` if it is installed.
 - `make demo`: run `taskhub serve --demo`.
 - `go test -race ./...`: run the tests with the race detector.
+- `TASKHUB_EVAL=1 go test -v -count=1 -timeout 60m ./internal/route/eval`: check the router's decisions with the real model. It costs money; the last score is in `docs/checks.md`.
 
 ## Package layout
 
@@ -24,7 +25,7 @@ See `docs/plans/` for the design.
 
 ## Rules
 
-- `agtermctl`, `claude` and `git` go through `execx.Runner`. Tests give a fake runner and never call the real programs.
+- `agtermctl`, `claude` and `git` go through `execx.Runner`. Tests give a fake runner and never call the real programs. The only exception is the routing check behind `TASKHUB_EVAL=1`.
 - `Runner.Run` returns an error only when the command cannot start or the context ends. A non-zero exit gives the exit code and a nil error.
 - A command serves exactly one hub, from `--hub` or `TASKHUB_HUB`. Only `up --all`, `status` and `serve --demo` run without one.
 - Database tests use a real SQLite file in `t.TempDir()`, never `~/.local/share/taskhub`.

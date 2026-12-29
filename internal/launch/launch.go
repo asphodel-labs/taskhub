@@ -54,6 +54,12 @@ func Exec(p Process) error {
 // database is bound to, or if the path of taskhub cannot be used, nothing changes. After any other
 // failure the run has ended with the reason, and the text for the agent waits again.
 func (l Launcher) Task(ctx context.Context, taskID int64, runID string) error {
+	return l.launch(ctx, taskID, runID, func() error { return l.startAgent(ctx, taskID, runID) })
+}
+
+// launch calls start, which returns only if it fails, for a run of a task, or of the router if
+// taskID is 0.
+func (l Launcher) launch(ctx context.Context, taskID int64, runID string, start func() error) error {
 	if l.PaneID == "" {
 		return errors.New("not in an agterm pane: AGTERM_PANE_ID is not set")
 	}
@@ -65,12 +71,15 @@ func (l Launcher) Task(ctx context.Context, taskID int64, runID string) error {
 		return err
 	}
 	if run.TaskID != taskID {
+		if taskID == 0 {
+			return fmt.Errorf("run %s does not belong to the router", runID)
+		}
 		return fmt.Errorf("run %s does not belong to task %d", runID, taskID)
 	}
 	if err := l.Store.LaunchRun(ctx, runID, l.PaneID, l.Hub.Root, os.Getpid()); err != nil {
 		return err
 	}
-	err = l.startAgent(ctx, taskID, runID)
+	err = start()
 	if failed := l.Store.FailLaunch(ctx, runID, fmt.Sprintf("Claude could not be started: %v", err)); failed != nil {
 		return errors.Join(err, fmt.Errorf("end the run: %w", failed))
 	}

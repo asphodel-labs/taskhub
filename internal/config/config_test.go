@@ -217,6 +217,40 @@ func TestLoadRefusesOneHub(t *testing.T) {
 	}
 }
 
+func TestRouterOptions(t *testing.T) {
+	testHome(t, "work")
+	for command, want := range map[string]string{ // an empty text means that the config loads
+		`"claude"`: "",
+		`"claude", "--effort", "high", "--model", "sonnet"`:          "",
+		`"claude", "--effort=high", "--model=sonnet"`:                "",
+		`"claude", "--add-dir", "/other"`:                            `"--add-dir" is not allowed`,
+		`"claude", "--model", "opus", "--add-dir=/other"`:            `"--add-dir" is not allowed`,
+		`"claude", "--mcp-config", "/mcp.json"`:                      `"--mcp-config" is not allowed`,
+		`"claude", "--mcp-config=/mcp.json"`:                         `"--mcp-config" is not allowed`,
+		`"claude", "--allowedTools", "Bash"`:                         `"--allowedTools" is not allowed`,
+		`"claude", "--allowedTools=Bash"`:                            `"--allowedTools" is not allowed`,
+		`"claude", "--model=opus", "--dangerously-skip-permissions"`: `"--dangerously-skip-permissions" is not allowed`,
+		`"claude", "fix it"`:                                         `"fix it" is not allowed`,
+		`"claude", "--model"`:                                        "--model has no value",
+		`"claude", "--model="`:                                       "--model has no value",
+		`"claude", "--effort", "--model", "opus"`:                    "--effort has no value",
+	} {
+		t.Run(command, func(t *testing.T) {
+			_, err := load(t, hub("work", "~/work", "work", 7801, "[hubs.work.router]\ncommand = ["+command+"]"))
+			if want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			wantError(t, err, want)
+		})
+	}
+	if _, err := load(t, hub("work", "~/work", "work", 7801, "[hubs.work.agent]\ncommand = [\"claude\", \"--add-dir\", \"/other\"]")); err != nil {
+		t.Errorf("the agent's command: %v", err)
+	}
+}
+
 func TestLoadRefusesMissingFile(t *testing.T) {
 	testHome(t)
 	_, err := Load(filepath.Join(t.TempDir(), "absent.toml"))

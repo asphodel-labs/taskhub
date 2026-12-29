@@ -30,6 +30,31 @@ func TestAgent(t *testing.T) {
 	}
 }
 
+func TestRouter(t *testing.T) {
+	got := Router(Command(binary, "work"))
+	if strings.Contains(got, "{{") {
+		t.Error("a placeholder is left")
+	}
+	for _, name := range []string{"tasks", "projects", "show", "history", "start", "forward", "offer", "answer", "say", "ask", "done", "settle"} {
+		if !strings.Contains(got, "- `"+command+" "+name) {
+			t.Errorf("the command %s is missing", name)
+		}
+	}
+	for _, meaning := range []store.Meaning{store.MeansQuestion, store.MeansResult, store.MeansWaiting, store.MeansWorking} {
+		if !strings.Contains(got, "- `"+string(meaning)+"`") {
+			t.Errorf("the meaning %s is missing", meaning)
+		}
+	}
+}
+
+// The router must know the text with which a hook gives it a message of the user.
+func TestRouterKnowsUserText(t *testing.T) {
+	intro, _, _ := strings.Cut(HookText(store.Message{Author: store.AuthorUser, Body: "push it"}, command, "r"), ` "push it"`)
+	if got := Router(command); strings.Count(got, "`"+intro+"`") != 2 {
+		t.Errorf("router.md does not name %q where it explains messages and hook texts", intro)
+	}
+}
+
 func TestFacts(t *testing.T) {
 	images := []store.Attachment{{Path: "/data/1.png"}, {Path: "/data/2.png"}}
 	run := store.Run{ID: "r", TaskID: 12}

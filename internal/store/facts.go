@@ -13,6 +13,9 @@ type Action struct {
 	Target string
 	Text   string
 	Result string // JSON
+	// Lost says that the action is an offer that must be made again, because its words can no longer
+	// reach the task.
+	Lost bool
 }
 
 // PromptFacts is what the hub knows about a user's text that a run has received as its prompt.
@@ -101,14 +104,14 @@ func otherOpenTasks(ctx context.Context, tx *sql.Tx, taskID int64) (tasks []Task
 
 func actionsOf(ctx context.Context, tx *sql.Tx, messageID int64) (actions []Action, err error) {
 	rows, err := tx.QueryContext(ctx,
-		`SELECT action, target, text, result FROM actions WHERE message_id = ? ORDER BY id`, messageID)
+		`SELECT action, target, text, result, `+lostOffer+` FROM actions WHERE message_id = ? ORDER BY id`, messageID)
 	if err != nil {
 		return nil, fmt.Errorf("read actions: %w", err)
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	for rows.Next() {
 		var a Action
-		if err := rows.Scan(&a.Action, &a.Target, &a.Text, &a.Result); err != nil {
+		if err := rows.Scan(&a.Action, &a.Target, &a.Text, &a.Result, &a.Lost); err != nil {
 			return nil, fmt.Errorf("read actions: %w", err)
 		}
 		actions = append(actions, a)

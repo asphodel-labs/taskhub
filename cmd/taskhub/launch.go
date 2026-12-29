@@ -12,29 +12,33 @@ import (
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
-// runLaunch handles "launch task N RUN". It returns only if Claude could not be started.
+// runLaunch handles "launch task N RUN" and "launch router RUN". It returns only if Claude could not be started.
 func runLaunch(inv invocation) int {
 	fail := func(code int, err error) int {
 		_, _ = fmt.Fprintf(inv.stderr, "taskhub: launch: %v\n", err)
 		return code
 	}
-	if len(inv.args) > 0 && inv.args[0] == "router" {
-		return fail(exitError, errors.New("router is not implemented yet"))
+	var start func(context.Context, launch.Launcher) error
+	switch {
+	case len(inv.args) == 2 && inv.args[0] == "router":
+		start = func(ctx context.Context, l launch.Launcher) error { return l.Router(ctx, inv.args[1]) }
+	case len(inv.args) == 3 && inv.args[0] == "task":
+		taskID, err := strconv.ParseInt(inv.args[1], 10, 64)
+		if err != nil || taskID < 1 {
+			return fail(exitUsage, fmt.Errorf("%q is not a task number", inv.args[1]))
+		}
+		start = func(ctx context.Context, l launch.Launcher) error { return l.Task(ctx, taskID, inv.args[2]) }
+	default:
+		return fail(exitUsage, errors.New("usage: taskhub --hub NAME launch task NUMBER RUN, or launch router RUN"))
 	}
-	if len(inv.args) != 3 || inv.args[0] != "task" {
-		return fail(exitUsage, errors.New("usage: taskhub --hub NAME launch task NUMBER RUN"))
-	}
-	taskID, err := strconv.ParseInt(inv.args[1], 10, 64)
-	if err != nil || taskID < 1 {
-		return fail(exitUsage, fmt.Errorf("%q is not a task number", inv.args[1]))
-	}
-	if err := launchTask(context.Background(), inv.hub, taskID, inv.args[2]); err != nil {
+	if err := launchIn(context.Background(), inv.hub, start); err != nil {
 		return fail(exitError, err)
 	}
 	return 0
 }
 
-func launchTask(ctx context.Context, hubName string, taskID int64, runID string) (err error) {
+// launchIn calls start with the launcher of a hub in this pane.
+func launchIn(ctx context.Context, hubName string, start func(context.Context, launch.Launcher) error) (err error) {
 	hub, err := loadHub(hubName)
 	if err != nil {
 		return err
@@ -52,10 +56,10 @@ func launchTask(ctx context.Context, hubName string, taskID int64, runID string)
 		return err
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
-	return launch.Launcher{
+	return start(ctx, launch.Launcher{
 		Hub: hub, Store: db, DataDir: dir, Binary: binary,
 		PaneID: os.Getenv("AGTERM_PANE_ID"), Environ: os.Environ(), Exec: launch.Exec,
-	}.Task(ctx, taskID, runID)
+	})
 }
 
 // loadHub reads the config of a hub.

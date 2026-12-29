@@ -21,6 +21,9 @@ func TestLaunchArguments(t *testing.T) {
 	}{
 		{"nothing", nil, 2, "usage"},
 		{"no run", []string{"task", "12"}, 2, "usage"},
+		{"router without a run", []string{"router"}, 2, "usage"},
+		{"router with more", []string{"router", "r", "x"}, 2, "usage"},
+		{"router, no config", []string{"router", "r"}, 1, "read config"},
 		{"unknown kind", []string{"job", "12", "r"}, 2, "usage"},
 		{"not a number", []string{"task", "x", "r"}, 2, `"x" is not a task number`},
 		{"task 0", []string{"task", "0", "r"}, 2, "not a task number"},
@@ -53,7 +56,7 @@ func TestLaunchWithoutClaude(t *testing.T) {
 		}
 	}
 	text := "[hubs.work]\ntitle = 'Work'\nroot = '~/work'\nwindow = 'work'\nport = 7801\n" +
-		"[hubs.work.agent]\ncommand = ['taskhub-test-no-such-program']\n"
+		"[hubs.work.agent]\ncommand = ['taskhub-test-no-such-program']\n[hubs.work.router]\ncommand = ['taskhub-test-no-such-router']\n"
 	if err := os.WriteFile(filepath.Join(configDir, "config.toml"), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -97,5 +100,20 @@ func TestLaunchWithoutClaude(t *testing.T) {
 	}
 	if m, err := db.Message(ctx, msg); err != nil || m.State != store.MessageQueued {
 		t.Errorf("message = %+v, %v, want queued", m, err)
+	}
+
+	if run, err = db.StartRun(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetRunSession(ctx, run.ID, "session-2", "pane-1"); err != nil {
+		t.Fatal(err)
+	}
+	stderr.Reset()
+	args = []string{"--hub", "work", "launch", "router", run.ID}
+	if code := dispatch(commands, args, "", &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "taskhub-test-no-such-router") {
+		t.Errorf("router: code = %d, stderr = %q", code, stderr.String())
+	}
+	if run, err = db.Run(ctx, run.ID); err != nil || run.State != store.RunEnded {
+		t.Errorf("router's run = %+v, %v, want ended", run, err)
 	}
 }

@@ -20,6 +20,7 @@ const (
 const waitTimeout = 2_000_000
 
 type settings struct {
+	EditorMode string `json:"editorMode,omitempty"`
 	// PromptSuggestionEnabled is off: on the screen a suggestion looks like a draft.
 	PromptSuggestionEnabled bool                   `json:"promptSuggestionEnabled"`
 	Permissions             permissions            `json:"permissions"`
@@ -28,6 +29,8 @@ type settings struct {
 
 type permissions struct {
 	Allow []string `json:"allow"`
+	// BlockReads refuses reads outside the working folder, by shell commands too.
+	BlockReads bool `json:"blockReadsOutsideWorkingDirectories,omitempty"`
 }
 
 type hookGroup struct {
@@ -52,18 +55,23 @@ func reportRules(command string) []string {
 	return append(rules, fmt.Sprintf("Bash(%s history)", command))
 }
 
+// hookCalls returns a function for the hooks that call taskhub, and the hook that waits for texts.
+func hookCalls(command string) (call func(name string) hook, wait hook) {
+	call = func(name string) hook { return hook{Type: "command", Command: command + " hook " + name} }
+	wait = call("wait")
+	wait.Timeout, wait.AsyncRewake = waitTimeout, true
+	return call, wait
+}
+
+func group(hooks ...hook) []hookGroup { return []hookGroup{{Hooks: hooks}} }
+
 // agentSettings returns the settings of a hub's agents. Each hook calls the binary by its full path.
 func agentSettings(binary, hub string) settings {
 	command := prompts.Command(binary, hub)
-	call := func(name string) hook {
-		return hook{Type: "command", Command: command + " hook " + name}
-	}
-	wait := call("wait")
-	wait.Timeout, wait.AsyncRewake = waitTimeout, true
+	call, wait := hookCalls(command)
 	permission := call("permission")
 	permission.Timeout = waitTimeout
 
-	group := func(hooks ...hook) []hookGroup { return []hookGroup{{Hooks: hooks}} }
 	return settings{Permissions: permissions{Allow: reportRules(command)}, Hooks: map[string][]hookGroup{
 		"SessionStart":       group(call("start"), wait),
 		"UserPromptSubmit":   group(call("prompt"), wait),
@@ -79,14 +87,18 @@ func agentSettings(binary, hub string) settings {
 
 // writeFiles saves the settings and the system prompt of the hub's agents in dir.
 func writeFiles(dir, binary, hub string) error {
-	data, err := json.MarshalIndent(agentSettings(binary, hub), "", "  ")
+	return saveFiles(dir, settingsFile, agentSettings(binary, hub), promptFile, prompts.Agent(prompts.Command(binary, hub)))
+}
+
+func saveFiles(dir, settingsName string, set settings, promptName, prompt string) error {
+	data, err := json.MarshalIndent(set, "", "  ")
 	if err != nil {
-		return fmt.Errorf("encode agent settings: %w", err)
+		return fmt.Errorf("encode %s: %w", settingsName, err)
 	}
-	if err := replaceFile(filepath.Join(dir, settingsFile), data); err != nil {
+	if err := replaceFile(filepath.Join(dir, settingsName), data); err != nil {
 		return err
 	}
-	return replaceFile(filepath.Join(dir, promptFile), []byte(prompts.Agent(prompts.Command(binary, hub))))
+	return replaceFile(filepath.Join(dir, promptName), []byte(prompt))
 }
 
 // replaceFile writes a file in one step: another agent of the hub can start and read it now.

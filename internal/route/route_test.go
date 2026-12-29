@@ -10,9 +10,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/asphodel-labs/taskhub/internal/config"
+	"github.com/asphodel-labs/taskhub/internal/prompts"
 	"github.com/asphodel-labs/taskhub/internal/report"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
@@ -383,26 +383,171 @@ func TestForwardOfStartedMessage(t *testing.T) {
 	}
 }
 
-// The user has sent the offer, so the task has the words. If they may no longer be sent, it has not.
-func TestForwardOfOffer(t *testing.T) {
-	s := newSession(t)
-	msg := s.user("push it")
+// offered is a message whose words the router has offered under a running task.
+func offered(t *testing.T) (s, agent session, msg string) {
+	t.Helper()
+	s = newSession(t)
+	msg = s.user("push it")
 	_, err := s.store.CreateTask(t.Context(), "Fix", filepath.Join(s.hub.Root, "api"))
 	s.must(err)
-	agent := s.as(s.startRun(1))
+	agent = s.as(s.startRun(1))
 	s.ok("under task #1", "offer", msg, "1")
-	s.must(s.store.SendOffer(t.Context(), 1))
-	s.ok("Already done before", "forward", msg, "1")
-	agent.end()
-	s.ok("Task #1 gets", "forward", msg, "1")
-	s.want(`SELECT state || ' ' || body FROM messages WHERE recipient = 'task' ORDER BY id`, "unsent push it", "queued push it")
+	return s, agent, msg
+}
+
+// Only the user's click sends words that were offered, whatever became of the offer.
+func TestForwardOfOffer(t *testing.T) {
+	click := func(s, _ session) { s.must(s.store.SendOffer(s.Context(), 1)) }
+	for name, tt := range map[string]struct {
+		event func(s, agent session)
+		texts []string // of the task, after the event
+	}{
+		"open": {func(_, _ session) {}, nil},
+		"sent": {click, []string{"queued push it"}},
+		"expired": {func(_, agent session) {
+			_, err := agent.store.OpenQuestion(agent.Context(), agent.caller(), store.Question{Source: store.SourceNeed, Text: "q"})
+			agent.must(err)
+		}, nil},
+		"unsent after the click": {func(s, agent session) { click(s, agent); agent.end() }, []string{"unsent push it"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, agent, msg := offered(t)
+			tt.event(s, agent)
+			s.refused("For the offered words use offer, never forward", "forward", msg, "1")
+			s.refused("For the offered words use offer, never forward", "forward", msg, "1", "--part", "push it")
+			s.want(`SELECT state || ' ' || body FROM messages WHERE recipient = 'task' ORDER BY id`, tt.texts...)
+		})
+	}
+}
+
+// A task gets the same words of a message either by a click or without one, never both ways.
+func TestOverlappingWords(t *testing.T) {
+	const mixed = "Fix the login and push it now"
+	for _, tt := range []struct {
+		message, offer, forward string
+		overlap                 bool
+	}{
+		{"push it.", "push it", "push it.", true},
+		{mixed, "push it now", mixed, true},
+		{mixed, "push it now", "Fix the login and push it", true},
+		{mixed, mixed, "Fix the login", true},
+		{mixed, "push it now", "Fix the login", false},
+		{"push it. Write push it on the button", "push it", "Write push it on the button", true}, // which one was offered is not known
+		{"ok, make the tokens longer", "ok", "make the tokens longer", false},
+		{"推送。修复登录并推送", "推送", "修复登录并推送", true},
+	} {
+		for _, first := range []string{"offer", "forward"} {
+			t.Run(first+" first: "+tt.offer+" | "+tt.forward, func(t *testing.T) {
+				s := newSession(t)
+				msg := s.user(tt.message)
+				_, err := s.store.CreateTask(t.Context(), "Fix", filepath.Join(s.hub.Root, "api"))
+				s.must(err)
+				s.startRun(1)
+				offer, forward := []string{"offer", msg, "1", "--part", tt.offer}, []string{"forward", msg, "1", "--part", tt.forward}
+				one, two, reason := offer, forward, "Pass on only the work, without the offered words, with --part"
+				if first == "forward" {
+					one, two, reason = forward, offer, "Offer only words that it does not have, with --part"
+				}
+				s.ok("ask #1", one...)
+				if tt.overlap {
+					s.refused(reason, two...)
+				} else {
+					s.ok("ask #1", two...)
+				}
+			})
+		}
+	}
+}
+
+// The task has the words already, so a click would send them a second time.
+func TestOfferOfCopiedWords(t *testing.T) {
+	s := newSession(t)
+	msg := s.user("push it")
+	s.ok("created", "start", msg, "api", "Push")
+	s.startRun(1)
+	_, err := s.store.CreateTask(t.Context(), "Fix", filepath.Join(s.hub.Root, "api"))
+	s.must(err)
+	s.startRun(2)
+	s.ok("Task #2 gets", "forward", msg, "2")
+	for _, task := range []string{"1", "2"} {
+		s.refused("Nothing more is to be done with those", "offer", msg, task)
+		s.refused("Nothing more is to be done with those", "offer", msg, task, "--part", "push it")
+	}
+}
+
+// An offer that can no longer reach the agent can be made again for the next click.
+func TestOfferAgain(t *testing.T) {
+	for _, sent := range []bool{false, true} {
+		t.Run(fmt.Sprintf("the user had clicked: %v", sent), func(t *testing.T) {
+			s, agent, msg := offered(t)
+			if sent {
+				s.must(s.store.SendOffer(t.Context(), 1))
+				s.ok("Already done before", "offer", msg, "1")
+			}
+			agent.end()
+			s.refused("Neither is for an approval", "offer", msg, "1")
+			s.must(s.store.SetTaskState(t.Context(), 1, store.TaskNew))
+			s.startRun(1)
+			for _, want := range []string{"The offer is under task #1", "Already done before"} {
+				s.ok(want, "offer", msg, "1")
+			}
+			s.want(`SELECT count(*) FROM offers`, "2")
+			s.want(actions, `1 offer 1 push it {"offer":2}`)
+			s.must(s.store.SendOffer(t.Context(), 2))
+			s.want(`SELECT body FROM messages WHERE state = 'queued'`, "push it")
+		})
+	}
+}
+
+// The router ends before done, and the offer is lost with the task's run. After Send again the router
+// must learn that the offer is missing.
+func TestSendAgainWithLostOffer(t *testing.T) {
+	for _, sent := range []bool{false, true} {
+		t.Run(fmt.Sprintf("the user had clicked: %v", sent), func(t *testing.T) {
+			s, agent, msg := offered(t)
+			if sent {
+				s.must(s.store.SendOffer(t.Context(), 1))
+			}
+			prompt := func(want string) {
+				t.Helper()
+				s.end()
+				s = s.as(s.startRun(0))
+				s.sendAgain(msg)
+				s.deliver()
+				facts, err := s.store.PromptFacts(t.Context(), s.env.RunID, 1)
+				s.must(err)
+				want = "taskhub: the prompt above is message 1, written by the user.\n\nAlready done for this message:\n- offer 1 \"push it\"" + want
+				if got := prompts.Facts(facts, program); got != want {
+					t.Errorf("prompt = %q\nwant %q", got, want)
+				}
+			}
+			prompt(`, result: {"offer":1}`)
+			agent.end()
+			s.must(s.store.SetTaskState(t.Context(), 1, store.TaskNew))
+			s.startRun(1)
+			prompt(": not done any more, the user can no longer send it. Run offer again")
+			s.ok("The offer is under task #1", "offer", msg, "1")
+			prompt(`, result: {"offer":2}`)
+		})
+	}
+}
+
+// A part with a typo must not end in the whole message, because that passes on the approval too.
+func TestPartWithTypo(t *testing.T) {
+	s := newSession(t)
+	msg := s.user("Fix the login and push it")
+	for _, args := range [][]string{{"start", msg, "api", "Login"}, {"forward", msg, "1"}, {"offer", msg, "1"}} {
+		s.refused("Do not leave out --part instead", append(args, "--part", "Fix login")...)
+	}
+	s.ok("created", "start", msg, "api", "Login", "--part", "Fix the login")
+	s.want(`SELECT body FROM messages WHERE recipient = 'task'`, "Fix the login")
 }
 
 func TestOffer(t *testing.T) {
 	s := newSession(t)
 	msg := s.user("Yes, push it. And fix the login.")
 	s.ok("created", "start", msg, "api", "Login", "--part", "fix the login.")
-	s.refused("no running session. Only forward and start", "offer", msg, "1")
+	s.refused("no running session. Only forward and start", "offer", msg, "1", "--part", "Yes, push it.")
 	agent := s.as(s.startRun(1))
 	s.ok("under task #1", "offer", msg, "1", "--part", "Yes, push it.")
 	s.ok("Already done before", "offer", msg, "1", "--part", "Yes, push it.")
@@ -453,7 +598,7 @@ func TestAsk(t *testing.T) {
 	for _, restart := range []bool{false, true} {
 		t.Run(fmt.Sprintf("router restarts: %v", restart), func(t *testing.T) {
 			s, agent, msg := asked(t)
-			s.refused("End your turn now", "done", msg)
+			s.refused("Do every other part of the message now, then end your turn", "done", msg)
 			s.stop("")
 			s.handled(msg, "")
 			if restart {
@@ -482,7 +627,7 @@ func TestDoneBeforeReplyArrives(t *testing.T) {
 	s, agent, msg := asked(t)
 	agent.reply("half")
 	s.ok("sees the answer", "answer", msg, "I have asked the agent.")
-	s.refused("End your turn now", "done", msg)
+	s.refused("Do every other part of the message now, then end your turn", "done", msg)
 	s.end()
 	s.handled(msg, "")
 	s = s.as(s.startRun(0))
@@ -491,31 +636,62 @@ func TestDoneBeforeReplyArrives(t *testing.T) {
 	s.handled(msg, "no")
 }
 
-// The proof that the reply arrived comes later than the reply. An answer to the user after it is enough.
+// claimTool takes the first text for a hook that runs after a tool call. The hook dies before it
+// prints the text, unless the caller records the proof.
+func (s session) claimTool() store.Delivery {
+	s.Helper()
+	d, err := s.store.ClaimTool(s.Context(), s.caller(), func(m store.Message, receipt string) (string, bool) { return m.Body + receipt, true })
+	s.must(err)
+	return d
+}
+
+// Only the proof that the reply arrived lets the router finish the message, not an answer to the user.
 func TestDoneBeforeProofOfReply(t *testing.T) {
 	for _, uncertain := range []bool{false, true} {
 		t.Run(fmt.Sprintf("uncertain: %v", uncertain), func(t *testing.T) {
 			s, agent, msg := asked(t)
 			agent.reply("half")
-			s.ok("sees the answer", "answer", msg, "I have asked the agent.")
-			time.Sleep(2 * time.Millisecond) // sent in a later millisecond than this answer
-			d, err := s.store.ClaimTool(t.Context(), s.caller(), func(m store.Message, receipt string) (string, bool) { return m.Body + receipt, true })
-			s.must(err)
+			d := s.claimTool()
+			s.ok("sees the answer", "answer", msg, "Half of it is done.")
 			if uncertain {
 				s.must(s.store.MarkUncertain(t.Context(), d.ID))
 			}
-			s.refused("answer the user first", "done", msg)
-			s.ok("sees the answer", "answer", msg, "Half of it is done.")
+			s.refused("still on its way to you. If you have already told", "done", msg)
 			if uncertain {
 				s.must(s.store.Resend(t.Context(), d.MessageID, d.ID))
-				s.refused("End your turn now", "done", msg) // it comes again
-				s.exec(`UPDATE messages SET resend = 0`)
+				s.refused("reply of an agent is still missing", "done", msg) // it comes again
+				d = s.claimTool()
 			}
+			s.must(s.store.RecordLog(t.Context(), s.env.RunID, store.LogRead{HookTexts: []string{d.Text}}))
 			s.ok("finished", "done", msg)
 			s.stop("")
 			s.handled(msg, "yes")
 		})
 	}
+}
+
+// The router has asked two agents. An answer with the first reply says nothing about the second.
+func TestDoneWithOneOfTwoReplies(t *testing.T) {
+	s, first, msg := asked(t)
+	_, err := s.store.CreateTask(t.Context(), "Other", filepath.Join(s.hub.Root, "web"))
+	s.must(err)
+	second := s.as(s.startRun(2))
+	s.ok("gets question 2", "ask", msg, "2", "how far?")
+	s.stop("")
+	first.reply("half")
+	s.wake()
+	second.wake()
+	s.must(s.store.Reply(t.Context(), second.caller(), 2, "all"))
+	d := s.claimTool()
+	s.ok("sees the answer", "answer", msg, "Login: half of it is done.")
+	s.refused("still on its way", "done", msg)
+	s.stop("")
+	s.handled(msg, "")
+
+	s.must(s.store.RecordLog(t.Context(), s.env.RunID, store.LogRead{HookTexts: []string{d.Text}}))
+	s.handled(msg, "no")
+	s.ok("finished", "done", msg)
+	s.handled(msg, "yes")
 }
 
 func TestAskWithoutReply(t *testing.T) {

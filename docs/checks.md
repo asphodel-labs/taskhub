@@ -339,6 +339,20 @@ Agents started in **auto mode** on this machine, where the classifier decides mo
 - `git` was refused inside the root too (`git -C proj log`, `cd proj && git log`). With the wildcard rule it worked, but `git -C proj log --output=written.txt` then **wrote a file**.
 - **Conclusion:** the router may keep `Bash` with the `route` rule alone. It gets no rule for `git`, so it cannot read git history.
 
+### Routing cases: 20 of 20
+
+- Ran on 2026-12-29 with Claude Code 2.1.358 and the default router command (`--model opus --effort low`, reported as `claude-opus-5-6`): `TASKHUB_EVAL=1 go test -v -count=1 -parallel 5 -timeout 9m -run TestRouting ./internal/route/eval`. No case failed. A case took 6 to 14 s, the run 41 s and 1.71 USD by Claude's own count.
+- Two earlier runs on the same day, each with an earlier `router.md`: 15 of 15 (30 s, 1.19 USD) and 19 of 19 (35 s, 1.61 USD). The case added last: a question for an agent, followed by new work. The router ran `start` before `ask`. The 4 cases added before: work with an approval for a new task, work with a limit ("don't change the API"), and a correction and an approval that arrive through `hook tool` while the router works.
+- Each case had a temporary hub with three sample projects and three tasks, and the arguments, settings and hooks of `launch router`. Differences from the real router:
+  - `--print --no-session-persistence`, and the message as first prompt instead of a paste.
+  - The test as the run's waiter, because `--print` did not send the prompt while `hook wait` of `SessionStart` ran.
+  - No engine, so nothing proves that the text of `hook tool` arrived, and the later message stays `sending`.
+  - `taskhub` ran through a script that sets `HOME` to the temporary folder. Claude had the real `HOME`, for its login.
+  - The environment had no `CLAUDE*`, `AGTERM_*` and `TASKHUB_*` variables of the calling session, except `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_OAUTH_TOKEN`.
+- The 5 approval cases for a task with a session had the expected `offer`. In the approval case for a new task the agent got only the work, and an `answer` said that the agent will ask before it pushes. At the end 18 cases had `handled = yes`, and the two with `ask` had a pending request.
+- **Not checked:** what the router does when the reply to an `ask` comes, and the order of the commands. The check compares the actions and the final state, and allows an extra `answer` or `say`.
+- In each of the three runs one command was refused at first: an `answer` whose text in single quotes had several lines, in the first two runs also double quotes. The model repeated it in one line, and that passed. **Not checked:** which part of the text caused the refusal, and so whether a `--part` with several lines passes.
+
 ## Fixtures
 
 - `internal/hook/testdata/*.json`: real hook inputs. `claude_log.jsonl`: Claude log lines for a typed prompt that starts with a literal tag, an answer, a long paste, a prompt typed while Claude works, a wake, `additionalContext` deliveries and an interrupt.

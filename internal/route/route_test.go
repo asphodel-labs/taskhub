@@ -993,6 +993,10 @@ func TestRead(t *testing.T) {
 		t.Errorf("show = %q, %v, want %q", got, err, want)
 	}
 	s.ok("Session: none", "show", "2")
+	_, err = s.store.OpenQuestion(t.Context(), agent.caller(), store.Question{Source: store.SourceNeed, Text: "Right?", Options: []string{"Yes"},
+		Document: &store.Document{Name: "plan.md", Kind: store.DocumentMarkdown, Body: "a"}})
+	s.must(err)
+	s.ok("Open question to the user: Right? (document: plan.md) (answers: Yes)", "show", "1")
 	s.must(errors.Join(s.store.SetPlan(t.Context(), agent.caller(), nil, 0), s.store.Finish(t.Context(), agent.caller(), "all good", store.ResultGood)))
 	s.ok("Result (good): all good", "show", "1")
 

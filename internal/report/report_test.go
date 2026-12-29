@@ -443,6 +443,11 @@ func TestHistory(t *testing.T) {
 	if err := s.store.Answer(t.Context(), 1, store.AuthorUser, "Red"); err != nil { // waits, so the agent must not see it yet
 		t.Fatal(err)
 	}
+	document := s.file("plan.md", "a")
+	s.ok("review", document, "Right?")
+	if document, err = filepath.EvalSymlinks(document); err != nil {
+		t.Fatal(err)
+	}
 	got := s.ok("history")
 	got = regexp.MustCompile(`\[\d{4}-\d\d-\d\d \d\d:\d\d\]`).ReplaceAllString(got, "[T]")
 	want := `Task #1: Fix it
@@ -464,7 +469,10 @@ Step 2 (to do): fix
 
 [T] the task's agent, question:
   Which?
-`
+
+[T] the task's agent, question:
+  Right?
+  document: ` + document + "\n"
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}

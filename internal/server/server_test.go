@@ -580,7 +580,7 @@ func TestNotesInState(t *testing.T) {
 			t.Errorf("%s has the document or a note: %s", path, body)
 		}
 	}
-	if m := h.task(1).Messages; m[1].Unsent != 0 {
+	if m := h.task(1).Messages; m[1].Unsent != 0 || m[1].Answered {
 		t.Errorf("entry = %+v, want no unsent notes while the question is open", m[1])
 	}
 	h.need(c)
@@ -600,6 +600,9 @@ func TestAnswerWithNotes(t *testing.T) {
 	m := h.task(1).Messages
 	if last := m[len(m)-1]; last.Text != text || last.Author != store.AuthorUser || last.Document != "" {
 		t.Errorf("answer = %+v, want %q", last, text)
+	}
+	if !m[0].Answered || m[0].Question != id {
+		t.Errorf("entry = %+v, want the review as answered", m[0])
 	}
 
 	var late struct {

@@ -357,6 +357,9 @@ func historyText(t store.Task, messages []store.Message) string {
 		for _, image := range m.Images {
 			b.WriteString("\n  image: " + image.Path)
 		}
+		if m.Document != "" {
+			b.WriteString("\n  document: " + m.Document)
+		}
 	}
 	return b.String()
 }

@@ -190,6 +190,9 @@ func (c call) show(ctx context.Context) (string, error) {
 	}
 	for _, q := range info.Questions {
 		line := "Open question to the user: " + q.Text
+		if q.DocumentName != "" {
+			line += fmt.Sprintf(" (document: %s)", q.DocumentName)
+		}
 		if len(q.Options) > 0 {
 			line += fmt.Sprintf(" (answers: %s)", strings.Join(q.Options, " | "))
 		}

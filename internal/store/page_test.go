@@ -554,7 +554,8 @@ func TestDocumentOnPage(t *testing.T) {
 	}
 }
 
-// TestUnsentNotes: the entry of a question that closed without an answer tells how many saved notes it had.
+// TestUnsentNotes: the entry of a question about a document tells how many saved notes it had if it closed without an
+// answer, and whether the user answered it.
 func TestUnsentNotes(t *testing.T) {
 	notes := []Note{{3, 4, "why?"}, {0, 0, "split it"}}
 	for _, tt := range []struct {
@@ -562,12 +563,21 @@ func TestUnsentNotes(t *testing.T) {
 		notes []Note
 		then  func(s *Store, c Caller, id int64) error
 		want  int
+		// answered by the user
+		answered bool
 	}{
-		{"still open", notes, func(*Store, Caller, int64) error { return nil }, 0},
-		{"answered", notes, func(s *Store, _ Caller, id int64) error { return s.Answer(t.Context(), id, AuthorUser, "Stop") }, 0},
-		{"asked again", notes, func(s *Store, c Caller, _ int64) error { need(t, s, c); return nil }, 2},
-		{"task finished", notes, func(s *Store, c Caller, _ int64) error { return s.Finish(t.Context(), c, "ready", ResultGood) }, 2},
-		{"finished without notes", nil, func(s *Store, c Caller, _ int64) error { return s.Finish(t.Context(), c, "ready", ResultGood) }, 0},
+		{"still open", notes, func(*Store, Caller, int64) error { return nil }, 0, false},
+		{"answered", notes, func(s *Store, _ Caller, id int64) error { return s.Answer(t.Context(), id, AuthorUser, "Stop") }, 0, true},
+		{"offer", notes, func(s *Store, _ Caller, _ int64) error { offerSent(t, s); return nil }, 0, true},
+		{"autopilot", nil, func(s *Store, _ Caller, id int64) error { return s.Answer(t.Context(), id, AuthorAutopilot, "Stop") }, 0, false},
+		{"asked again", notes, func(s *Store, c Caller, _ int64) error { need(t, s, c); return nil }, 2, false},
+		{"asked again after an answer", notes, func(s *Store, c Caller, id int64) error {
+			err := s.Answer(t.Context(), id, AuthorUser, "Stop")
+			saveNotes(t, s, review(t, s, c), notes...)
+			return err
+		}, 0, true},
+		{"task finished", notes, func(s *Store, c Caller, _ int64) error { return s.Finish(t.Context(), c, "ready", ResultGood) }, 2, false},
+		{"finished without notes", nil, func(s *Store, c Caller, _ int64) error { return s.Finish(t.Context(), c, "ready", ResultGood) }, 0, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			s := newStore(t)
@@ -578,8 +588,8 @@ func TestUnsentNotes(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, entries, _, _, err := s.Conversation(t.Context(), 1)
-			if err != nil || entries[0].QuestionID != id || entries[0].UnsentNotes != tt.want {
-				t.Errorf("entries = %+v, %v, want %d unsent notes at the first", entries, err, tt.want)
+			if err != nil || entries[0].QuestionID != id || entries[0].UnsentNotes != tt.want || entries[0].Answered != tt.answered {
+				t.Errorf("entries = %+v, %v, want %d unsent notes and answered = %v at the first", entries, err, tt.want, tt.answered)
 			}
 		})
 	}

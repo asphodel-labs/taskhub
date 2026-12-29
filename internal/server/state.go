@@ -130,6 +130,7 @@ type entryJSON struct {
 	Question  int64              `json:"question"`
 	Document  string             `json:"document"`     // the name of the document that the question is about
 	Unsent    int                `json:"unsent_notes"` // saved notes on it, if the question closed without an answer
+	Answered  bool               `json:"answered"`     // the user answered the question about it, with the saved notes
 	Offer     int64              `json:"offer"`
 	Source    int64              `json:"source"`      // the message that this one belongs to
 	Whole     string             `json:"source_text"` // the user's whole message, if Text is only a part of it
@@ -248,7 +249,7 @@ func (s *Server) entriesJSON(entries []store.Entry) ([]entryJSON, error) {
 	list := []entryJSON{}
 	for _, e := range entries {
 		out := entryJSON{ID: e.ID, Task: e.TaskID, Recipient: e.Recipient, Author: e.Author, Kind: e.Kind, Text: e.Body, At: e.CreatedAt,
-			State: e.State, Reason: e.Reason, Images: []imageJSON{}, Question: e.QuestionID, Document: e.Document, Unsent: e.UnsentNotes, Offer: e.OfferID, Source: e.SourceID, Whole: e.Source,
+			State: e.State, Reason: e.Reason, Images: []imageJSON{}, Question: e.QuestionID, Document: e.Document, Unsent: e.UnsentNotes, Answered: e.Answered, Offer: e.OfferID, Source: e.SourceID, Whole: e.Source,
 			Delivery: e.Delivery, Resending: e.Resend, MayResend: e.MayResend, MayArrive: e.MayArrive, MayDiscard: e.MayDiscard, Discarded: e.Discarded(), Unfinished: e.Unfinished(), Handled: e.Handled,
 			WaitsFor: append([]int64{}, e.WaitsFor...), Actions: []actionJSON{}}
 		if e.Author == store.AuthorAgent || e.Author == store.AuthorRouter {

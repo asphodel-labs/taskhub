@@ -341,6 +341,7 @@ dialog h2 { font-size: 16px; }
 dialog p { max-width: 460px; margin-top: 8px; }
 dialog label { display: block; margin-top: 12px; }
 dialog select { margin-left: 8px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); color: var(--fg); font: inherit; }
+dialog input { width: 100%; margin-top: 12px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); }
 dialog .send { justify-content: flex-end; margin-top: 16px; }
 dialog img { display: block; max-width: 100%; max-height: 78vh; }
 

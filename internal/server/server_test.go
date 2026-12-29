@@ -622,8 +622,8 @@ func TestAnswerWithNotes(t *testing.T) {
 		NotesText string `json:"notes_text"`
 	}
 	h.must(json.Unmarshal([]byte(h.post(409, notes, "%s", strings.Replace(notesBody(`[{"from":0,"to":0,"text":"late"}]`), `"p"`, `"other"`, 1)).body), &late))
-	if late.Error == "" || late.NotesText != "Notes on plan.md:\n\n## whole file\nlate\n\n## line 1\n> # Secret\nwhy?" {
-		t.Errorf("answer = %+v, want the text of all notes with the late one", late)
+	if late.Error == "" || late.NotesText != "Notes on plan.md:\n\n## whole file\nlate" {
+		t.Errorf("answer = %+v, want the text of the late note only", late)
 	}
 	h.post(200, notes, "%s", notesBody(`[{"from":1,"to":1,"text":"why?"}]`)) // has arrived before
 	if got := h.document(id); got.Open || got.NotesText != text {

@@ -168,16 +168,51 @@ func TestSaveNotesForClosedQuestion(t *testing.T) {
 	if err := s.Answer(t.Context(), answered, AuthorUser, "Stop"); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []int64{replaced, answered} {
+	late := Note{4, 4, "late"}
+	for id, first := range map[int64][]Note{replaced: {kept}, answered: nil} { // the answer has sent the first note
 		p := openPage(t, s, id)
-		p.write(4, "late")
+		p.write(4, late.Text)
 		notes, err := s.SaveNotes(t.Context(), id, p.NotesSave)
-		if want := []Note{kept, {4, 4, "late"}}; !errors.Is(err, ErrQuestionClosed) || !slices.Equal(notes, want) {
+		if want := append(first, late); !errors.Is(err, ErrQuestionClosed) || !slices.Equal(notes, want) {
 			t.Errorf("notes of question %d: %+v, %v, want %+v and ErrQuestionClosed", id, notes, err, want)
 		}
 		wantNotes(t, s, id, kept)
 		p.write(4, "") // nothing is missing any more
 		p.save()
+	}
+}
+
+// The user has answered with one note. What a page did not save in time comes without what the agent already has.
+func TestLateNotesAfterAnswer(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		was, now string // the note on line 1 in the page, the answer has sent "sent"
+		want     []Note
+	}{
+		{"changed", "sent", "new", []Note{{1, 1, "new"}}},
+		{"written in both pages", "", "mine", []Note{{1, 1, "mine"}}},
+		{"a paragraph added", "sent", "sent\n\nmore", []Note{{1, 1, "more"}}},
+		{"empty lines added", "sent", "sent\n\n\n", nil},
+		{"deleted", "sent", "", nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newStore(t)
+			id := review(t, s, activeRun(t, s, newTask(t, s)))
+			page := openPage(t, s, id)
+			sent := Note{1, 1, "sent"}
+			saveNotes(t, s, id, sent)
+			if tt.was != "" {
+				page = openPage(t, s, id)
+			}
+			if err := s.Answer(t.Context(), id, AuthorUser, "Stop"); err != nil {
+				t.Fatal(err)
+			}
+			page.write(1, tt.now)
+			if notes, err := s.SaveNotes(t.Context(), id, page.NotesSave); !errors.Is(err, ErrQuestionClosed) || !slices.Equal(notes, tt.want) {
+				t.Errorf("notes = %+v, %v, want %+v and ErrQuestionClosed", notes, err, tt.want)
+			}
+			wantNotes(t, s, id, sent)
+		})
 	}
 }
 

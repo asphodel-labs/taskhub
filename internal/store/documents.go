@@ -174,8 +174,8 @@ type NotesSave struct {
 }
 
 // SaveNotes adds the changes of a page to the notes on the document of an open question, and returns all notes. If the
-// question is over, it changes nothing and returns ErrQuestionClosed with what the notes would be, or no error if there
-// is nothing to change. A note keeps the question for the user: autopilot must not answer it any more, also if the note
+// question is over, it changes nothing and returns ErrQuestionClosed with the notes that the agent did not get: what all
+// notes would be, or after an answer of the user only what is new. There is no error if there is nothing to change. A note keeps the question for the user: autopilot must not answer it any more, also if the note
 // is deleted later.
 func (s *Store) SaveNotes(ctx context.Context, questionID int64, save NotesSave) (notes []Note, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
@@ -206,6 +206,9 @@ func (s *Store) SaveNotes(ctx context.Context, questionID int64, save NotesSave)
 		if q.State != QuestionOpen {
 			if slices.Equal(notes, d.Notes) {
 				return nil
+			}
+			if q.State == QuestionAnswered && q.AnsweredBy == AuthorUser {
+				notes = notSent(notes, d.Notes)
 			}
 			return fmt.Errorf("question %d: %w", questionID, ErrQuestionClosed)
 		}
@@ -286,6 +289,19 @@ func mergeNote(was, mine, hub string) string {
 		return hub
 	}
 	return hub + bothTexts + mine
+}
+
+// notSent returns the notes without what an answer has already sent. Of a text added below a sent one only that text stays.
+func notSent(notes, sent []Note) []Note {
+	var late []Note
+	for _, n := range notes {
+		before := noteOn(sent, n)
+		if strings.TrimSpace(n.Text) != strings.TrimSpace(before) {
+			n.Text = strings.TrimPrefix(n.Text, before+bothTexts)
+			late = append(late, n)
+		}
+	}
+	return late
 }
 
 // bothTexts separates two texts that were written about the same lines.

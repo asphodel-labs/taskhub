@@ -336,6 +336,23 @@ func TestReview(t *testing.T) {
 	s.ok("review", s.file("largest.txt", strings.Repeat("a", maxDocument)), "q")
 }
 
+func TestReviewAt(t *testing.T) {
+	s := newSession(t, false)
+	s.ok("review", s.file("plan.md", "a\nb\nc\n"), "q", "Approve", "--at", "2-3: Which?\n- one\n- two\n\nPick:\n- Yes: all (Recommended)\n- No\n", "--at", " 1:What name?")
+	first := 0
+	want := []store.DocumentQuestion{
+		{From: 2, To: 3, Text: "Which?\n- one\n- two\n\nPick:", Options: []string{"Yes: all (Recommended)", "No"}, Recommended: &first},
+		{From: 1, To: 1, Text: "What name?", Options: []string{}},
+	}
+	got, err := s.store.Document(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Questions, want) {
+		t.Errorf("questions = %+v, want %+v", got.Questions, want)
+	}
+}
+
 func TestReviewKinds(t *testing.T) {
 	s := newSession(t, false)
 	for i, tt := range []struct {
@@ -639,6 +656,14 @@ func TestRefusedArguments(t *testing.T) {
 		{"--image is not a flag", []string{"review", plan, "q", "--image", image}},
 		{"mark at most one", []string{"review", plan, "q", "a (Recommended)", "b (Recommended)"}},
 		{"start it with a word", []string{"review", plan, "q", "!ls"}},
+		{"start it with a word", []string{"review", plan, "q", "--at", "1: q\n- !ls"}},
+		{"does not start with the lines", []string{"review", plan, "q", "--at", "what?"}},
+		{"the file has the lines 1-", []string{"review", plan, "q", "--at", "0: q"}},
+		{"the file has the lines 1-", []string{"review", plan, "q", "--at", "2-1: q"}},
+		{"the file has the lines 1-", []string{"review", plan, "q", "--at", "1-9999: q"}},
+		{"has no question", []string{"review", plan, "q", "--at", "1:\n- Yes"}},
+		{"mark at most one", []string{"review", plan, "q", "--at", "1: q\n- a (Recommended)\n- b (Recommended)"}},
+		{"has no recommended answer", []string{"review", plan, "q", "a (Recommended)", "--at", "1: q\n- Yes"}},
 		{"start it with a word", []string{"review", plan, "q", "/clear"}},
 		{"no such file", []string{"review", "/nope.md", "q"}},
 		{"not a file", []string{"review", t.TempDir(), "q"}},

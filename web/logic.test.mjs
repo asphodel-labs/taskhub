@@ -617,8 +617,31 @@ test('notes on a document', () => {
   assert.equal(changed.length, 4);
   assert.equal(logic.noteAt(notes, { from: 12, to: 15 }).text, 'b'); // what is on its way to the hub does not change
   assert.equal(logic.noteAt(logic.setNote(notes, note(3, 3, ' \n')), { from: 3, to: 3 }), null);
-  assert.equal(logic.noteCount({ notes: 2 }, null), 2);
-  assert.equal(logic.noteCount({ notes: 2 }, { text: { notes: [] } }), 0);
+  assert.equal(logic.noteLine({ notes: 2, asked: 0, replied: 0 }, null), '2 notes');
+  assert.equal(logic.noteLine({ notes: 2, asked: 0, replied: 0 }, { text: { notes: [] } }), '');
+});
+
+test('answers to questions in a document', () => {
+  const asked = { question: 2, from: 3, to: 4, options: ['Yes (Recommended)', 'No'], recommended: 0 };
+  let notes = [{ from: 3, to: 4, text: 'a note' }];
+  assert.deepEqual(logic.answerAt(notes, asked), { picked: -1, words: '' });
+  notes = logic.setNote(notes, { ...asked, text: 'Yes' });
+  assert.deepEqual(notes, [{ from: 3, to: 4, text: 'a note' }, { from: 3, to: 4, text: 'Yes', question: 2 }]); // as the hub sends it
+  assert.deepEqual(logic.answerAt(notes, asked), { picked: 0, words: '' });
+  assert.equal(logic.noteAt(notes, { from: 3, to: 4 }).text, 'a note');
+  assert.equal(logic.noteLine({ notes: 0, asked: 3, replied: 0 }, { text: { notes } }), '1 of 3 questions answered · 1 note');
+  assert.equal(logic.noteLine({ notes: 0, asked: 1, replied: 0 }, null), '0 of 1 question answered');
+  assert.match(logic.notesText({ name: 'a', notes }), /## lines 3-4, answer to question 2\nYes$/);
+  notes = logic.setNote(notes, { ...asked, text: 'Later' });
+  assert.deepEqual(logic.answerAt(notes, asked), { picked: -1, words: 'Later' });
+  assert.equal(logic.setNote(notes, { ...asked, text: '' }).length, 1);
+});
+
+test('the block that a question stands below', () => {
+  const blocks = [[0, 0], [1, 1], [3, 5], [4, 4], [8, 8]].map(([from, to]) => ({ from, to }));
+  const of = (to) => logic.blockOf(blocks, { from: to, to });
+  assert.deepEqual([1, 2, 3, 4, 7, 8, 20].map(of), [1, 1, 2, 3, 3, 4, 4]);
+  assert.equal(logic.blockOf([{ from: 0, to: 0 }, { from: 3, to: 3 }], { from: 1, to: 1 }), 0); // empty lines at the start
 });
 
 test('notes that no answer has sent', () => {
@@ -627,6 +650,7 @@ test('notes that no answer has sent', () => {
   assert.equal(of(1), '1 note was not sent with an answer');
   assert.equal(of(2), '2 notes were not sent with an answer');
   assert.equal(of(0, true), '');
+  assert.equal(logic.unsentNotes({ unsent_notes: 2, asked: 1, answered: false }, null), '2 answers and notes were not sent with an answer');
   // with notes that the hub did not save
   const draft = { text: { notes: [{ from: 1, to: 1, text: 'no' }] } };
   assert.equal(of(0, false, draft), '1 note was not sent with an answer');

@@ -10,6 +10,24 @@ It is based on the article «agterm-hub: работа с задачами, а н
 
 To see this page with its sample data, without a config, agterm or Claude: `make demo`.
 
+From the request to the result, in one minute. The agents in these recordings follow a script, and waiting times are cut:
+
+![You describe a problem, submit the task, answer a question in the plan of the agent, add a note, and check the result](docs/demo/main.gif)
+
+<details>
+<summary>An agent proposes a follow-up task, and you decide when it starts</summary>
+
+![The proposal of an agent waits in the list until you submit it](docs/demo/follow-up.gif)
+
+</details>
+
+<details>
+<summary>Review a pull request on the page</summary>
+
+![You open a pull request from the Inbox, read its changes and write a note on a line](docs/demo/review.gif)
+
+</details>
+
 - [What it needs](#what-it-needs)
 - [Install](#install)
 - [Config](#config)

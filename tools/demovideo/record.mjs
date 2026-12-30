@@ -321,7 +321,10 @@ async function record(story, folder) {
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', join(files, 'captions.txt'), '-f', 'concat', '-safe', '0', '-i', join(files, 'frames.txt'),
       '-filter_complex', `[0:v]fps=30,crop=iw:${strip.height * 2}:0:0,scale=${output.width}:${output.strip}:flags=lanczos,setsar=1,format=yuv444p[c];[1:v]fps=30,scale=${output.width}:${output.app}:flags=lanczos:in_range=full:out_range=tv,setsar=1,format=yuv444p[p];[c][p]vstack,format=yuv420p[v]`,
       '-map', '[v]', '-t', String((end - first) / 1000), '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-movflags', '+faststart', video], { stdio: 'inherit' });
-    console.log(video);
+    const gif = join(folder, `${story}.gif`); // for the README, where GitHub plays no video from the repository
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', video, '-vf',
+      'fps=10,scale=1280:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', gif], { stdio: 'inherit' });
+    console.log(`${video}\n${gif}`);
   } catch (error) {
     const page = browser?.contexts()[0]?.pages()[0];
     await page?.screenshot({ path: join(folder, `failed-${story}.png`) }).catch(() => {});

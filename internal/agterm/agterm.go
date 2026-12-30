@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/asphodel-labs/taskhub/internal/execx"
 )
@@ -158,6 +159,37 @@ func (w *Window) PressCtrlS(ctx context.Context, session, pane string) error {
 // Paste pastes a text into a pane, without Return. The clipboard does not change.
 func (w *Window) Paste(ctx context.Context, session, pane, text string) error {
 	_, err := w.onPane(ctx, text, session, pane, "session", "paste", "--stdin")
+	if errors.Is(err, ErrRefused) && strings.Contains(err.Error(), coveredPane) {
+		return w.pasteCovered(ctx, pane, text)
+	}
+	return err
+}
+
+// coveredPane is in the refusal of a paste while a phone or another Mac controls the pane. The other calls still work then.
+const coveredPane = "pane is covered while"
+
+// pasteCovered pastes a text through the zmx of agterm, which keeps the program of the pane alive. "session lead" would let
+// agterm paste, but takes the pane, and the page over it, away from the phone.
+func (w *Window) pasteCovered(ctx context.Context, pane, text string) error {
+	res, err := run(ctx, w.runner, "", "zmx", "list")
+	if err != nil {
+		return err
+	}
+	if res.Zmx == nil || res.Zmx.Endpoint.Executable == "" || res.Zmx.Endpoint.SocketDirectory == "" {
+		return errors.New("agtermctl zmx list: the reply has no endpoint")
+	}
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && !strings.ContainsRune("\n\r\t", r) {
+			return ' ' // an escape sequence in the text could end the paste
+		}
+		return r
+	}, text)
+	ctx = execx.WithEnv(ctx, map[string]string{"ZMX_DIR": res.Zmx.Endpoint.SocketDirectory, "ZMX_SESSION_PREFIX": ""})
+	daemon := "agterm-" + strings.ToLower(strings.ReplaceAll(pane, "-", ""))
+	_, stderr, code, err := w.runner.Run(ctx, "\x1b[200~"+text+"\x1b[201~", res.Zmx.Endpoint.Executable, "send", daemon)
+	if err == nil && code != 0 {
+		err = fmt.Errorf("zmx send: exit code %d: %s", code, strings.TrimSpace(stderr))
+	}
 	return err
 }
 
@@ -341,6 +373,12 @@ type result struct {
 	Text    *string      `json:"text"`
 	Windows []WindowInfo `json:"windows"`
 	Tree    *Tree        `json:"tree"`
+	Zmx     *struct {
+		Endpoint struct {
+			Executable      string `json:"executable"`
+			SocketDirectory string `json:"socketDirectory"`
+		} `json:"endpoint"`
+	} `json:"zmx"`
 	// Document is what an overlay shows.
 	Document *struct {
 		HTML string `json:"html"`

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/asphodel-labs/taskhub/internal/execx"
 )
 
 type call struct {
@@ -248,6 +250,58 @@ func TestCommands(t *testing.T) {
 			err := tt.run(t.Context(), NewWindow(fake(t, refused("no such session: S")), "W"), "S", "P")
 			if !errors.Is(err, ErrNoSession) {
 				t.Errorf("err = %v, want ErrNoSession", err)
+			}
+		})
+	}
+}
+
+// zmxRunner gives the calls of zmx to a function, and all others to the fake agtermctl.
+type zmxRunner struct {
+	*fakeRunner
+	zmx func(ctx context.Context, stdin string, args []string) reply
+}
+
+func (z zmxRunner) Run(ctx context.Context, stdin, name string, args ...string) (string, string, int, error) {
+	if name != "/a/zmx" {
+		return z.fakeRunner.Run(ctx, stdin, name, args...)
+	}
+	r := z.zmx(ctx, stdin, args)
+	return r.stdout, r.stderr, r.code, r.err
+}
+
+func TestPasteWhilePhoneControlsPane(t *testing.T) {
+	covered := refused("pane is covered while another device leads it; take the lead first (session lead)")
+	list := ok(`{"zmx":{"endpoint":{"executable":"/a/zmx","socketDirectory":"/tmp/z"},"entries":[]}}`)
+	for _, tt := range []struct {
+		name    string
+		replies []reply
+		zmx     reply
+		sent    int
+		failed  bool
+	}{
+		{"sent", []reply{covered, list}, reply{}, 1, false},
+		{"zmx fails", []reply{covered, list}, reply{stderr: "unresponsive", code: 1}, 1, true},
+		{"no endpoint", []reply{covered, ok(`{}`)}, reply{}, 0, true},
+		{"another refusal", []reply{refused("unknown pane id: AB-Cd")}, reply{}, 0, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			sent := 0
+			r := zmxRunner{fake(t, tt.replies...), func(ctx context.Context, stdin string, args []string) reply {
+				sent++
+				if want := "\x1b[200~a\n\tü [201~b\x1b[201~"; stdin != want {
+					t.Errorf("stdin = %q, want %q", stdin, want)
+				}
+				if !slices.Equal(args, []string{"send", "agterm-abcd"}) || execx.Env(ctx)["ZMX_DIR"] != "/tmp/z" {
+					t.Errorf("args = %q, env = %q", args, execx.Env(ctx))
+				}
+				return tt.zmx
+			}}
+			err := NewWindow(r, "W").Paste(t.Context(), "S", "AB-Cd", "a\n\tü\x1b[201~b")
+			if (err != nil) != tt.failed || sent != tt.sent {
+				t.Errorf("err = %v, sent %d times", err, sent)
+			}
+			if len(r.calls) != len(tt.replies) {
+				t.Errorf("calls = %q", r.calls)
 			}
 		})
 	}

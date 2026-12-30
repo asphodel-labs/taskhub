@@ -198,6 +198,7 @@ A right-click on a task in the list shows the same buttons in a menu, without op
 **Good to know:**
 
 - taskhub pastes your text into Claude's input line when the agent is idle. It waits while there is a dialog. If other text is in the input line and stays the same for 30 seconds, the hub presses Ctrl-S there: Claude Code sets the text aside, and puts it back after your message. It keeps only one such text, so the hub leaves the input line alone if one is set aside already. It also leaves a shell command that starts with `!`, and a text with a word that starts with `/`, `@` or `:`. While a text for the router waits for a reason like this, Chat says so at the top and its tab is marked. A key that you press in that terminal at the same moment can still mix with the text. The hub then shows "May not have been read" instead of sending it again.
+- This also works while a phone or another Mac controls the session in agterm. The session stays under its control.
 - Commands that are built into Claude Code, such as `/compact` and `/clear`, end with "May not have been read" when the hub pastes them into the idle agent, because Claude Code does not confirm them. Open session and look whether the command had its effect. One that you send while the agent works can reach it as text: then it is not run, although the hub shows it as read. Your own skills, such as `/my-skill`, are confirmed.
 - After `/clear` the hub no longer follows that session. Use Start again.
 - A text that starts with `!` is refused: Claude Code would run it as a shell command.

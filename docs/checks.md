@@ -752,3 +752,15 @@ Run on 2026-12-30 with Claude Code 2.1.358 and the installed agterm, in minimize
 - The page of `serve --demo` in headless Chromium at 1280 and 400 pixels: the warning is at the top of Chat, and the tab is marked.
 - **Not checked:** the whole way of a text with a running hub and an agent that answers. Tests with a fake agterm cover it.
 - **Unknown:** where the `$` came from that held up the texts for a router for 90 minutes. The hub's database had no unfinished paste to that router.
+
+### Paste while a phone controls the pane: pass
+
+Run on 2026-12-30 with Claude Code 2.1.358 (Haiku) and agterm 0.49.1. The phone was a second `zmx attach` with `ZMX_MANAGED_CLAIM`, 46 columns wide.
+
+| Check | Observed |
+|---|---|
+| `session paste` | Refused: "pane is covered while another device leads it; take the lead first (session lead)". The logs of two hubs had the same text for messages that did not arrive |
+| `session text`, `surface cursor`, `session type` | Worked |
+| Bracketed paste with `zmx send`: two lines with `ü`, an emoji and `@x`; 421 lines | `InputShows` was true, and Claude answered after Return. The phone kept the lead |
+
+- **Not checked:** the iPhone app of agterm itself.

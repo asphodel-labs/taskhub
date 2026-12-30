@@ -256,6 +256,7 @@ With the worktree goes its local branch, if its changes are in the main branch o
 - You see the checks, conflicts, the review and the comments. The hub asks GitHub every 2 minutes while the page is open, and when you click Refresh.
 - **Resolve conflicts**, **Address comments** and **Fix checks** send a prepared text to the agent of the task, also if the task is finished. The click allows the agent to push normal commits to the branch of that pull request. It must still ask before it force-pushes, merges or writes on GitHub.
 - The name of a pull request, such as `shop#12`, is a link to it. agterm asks, and then opens it in the browser of the device that shows the page. **Copy link** copies its address. **Mark ready** changes that on GitHub at once, **Make draft** after a question. The new status shows as soon as GitHub has accepted it.
+- **Description** shows what the author wrote about the pull request in its place, in the tabs PRs and Inbox and at the top of a task. The hub asks GitHub for it at each click.
 - The number of open review comments counts the first 100 threads. One without a task shows no comments.
 
 **Inbox.** The tab Inbox lists open pull requests, issues and discussions on github.com that wait for you: your review is requested, also through a team, the item is assigned to you, or somebody mentions you.

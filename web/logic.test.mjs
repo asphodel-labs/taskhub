@@ -260,9 +260,11 @@ test('the commands of pull requests and of the inbox', () => {
   const pull = { id: 3, url: 'https://github.com/acme/shop/pull/7', task: 1, state: 'OPEN', draft: false, mergeable: 'CONFLICTING', checks: '', review: '' };
   assert.deepEqual(namesOf({ pulls: [pull] }), ['changes', 'copy', 'draft', 'resolve conflicts', ...ofHub]);
   assert.deepEqual(namesOf({ pulls: [{ ...pull, state: 'MERGED' }] }), ['copy', ...ofHub]);
+  const [description] = commands({ pulls: [{ ...pull, state: 'MERGED' }], where: 'side' }, hubIs);
+  assert.deepEqual([description.name, description.data], ['description', { do: 'description', path: '/api/pulls/3', url: pull.url, where: 'side' }]);
   assert.deepEqual(namesOf({ pulls: [pull, { ...pull, state: 'MERGED', url: 'https://github.com/acme/shop/pull/8' }] }).filter((name) => name.startsWith('copy')), ['copy shop#7', 'copy shop#8']);
   const item = { id: 2, kind: 'pull', reason: 'review', url: pull.url, draft: true, task: 0 };
-  assert.deepEqual(namesOf({ item }, { tab: 'inbox' }), ['start', 'changes', 'revdiff', 'approve', 'merge', 'copy', 'ready', 'hide', 'new', 'refresh', 'autopilot all', 'help']);
+  assert.deepEqual(namesOf({ item }, { tab: 'inbox' }), ['start', 'description', 'changes', 'revdiff', 'approve', 'merge', 'copy', 'ready', 'hide', 'new', 'refresh', 'autopilot all', 'help']);
   assert.deepEqual(namesOf({ item: { ...item, kind: 'issue', task: 4 } }), ['hide', ...ofHub]);
 });
 

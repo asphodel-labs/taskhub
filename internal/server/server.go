@@ -210,6 +210,7 @@ func (s *Server) handler() http.Handler {
 	}
 	for tab, find := range map[string]findPull{"pulls": s.taskChanges, "inbox": s.inboxChanges} {
 		changes := "/api/" + tab + "/{id}/changes"
+		mux.HandleFunc("GET /api/"+tab+"/{id}/description", s.api(s.of(find, s.description)))
 		mux.HandleFunc("GET "+changes, s.api(s.of(find, s.changes)))
 		mux.HandleFunc("GET "+changes+"/file", s.api(s.of(find, s.changedFile)))
 		mux.HandleFunc("GET "+changes+"/threads", s.api(s.of(find, s.threads)))

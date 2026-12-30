@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/asphodel-labs/taskhub/internal/github"
+	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
 const (
@@ -29,6 +30,7 @@ type changesGH struct {
 	pending string
 	patch   string
 	threads string
+	body    string                                  // the description
 	sent    []string                                // what went to GitHub to change it
 	answer  func() (stdout, stderr string, _ error) // to these calls, if set. A text in stderr is a failure
 }
@@ -53,6 +55,8 @@ func (g *changesGH) Run(_ context.Context, stdin, name string, args ...string) (
 			return "", stderr, 1, nil
 		}
 		return stdout, "", 0, err
+	case strings.HasPrefix(call, "pr view"):
+		return g.body, "", 0, nil
 	case name == "gh":
 		return fmt.Sprintf(`{"data":{"repository":{"pullRequest":{"title":"<b>T</b>","state":%q,"headRefOid":%q,"baseRefName":"main","reviews":{"nodes":[%s]},"reviewThreads":{"nodes":[%s]}}}}}`, g.state, g.head, g.pending, g.threads), "", 0, nil
 	case slices.Contains(args, "rev-parse"):
@@ -100,6 +104,32 @@ func (h *hub) addNote(id, text string, line int) {
 
 func sendBody(notes string) string {
 	return fmt.Sprintf(`{"base":%q,"head":%q,"notes":[%s]}`, baseCommit, headCommit, notes)
+}
+
+func TestDescription(t *testing.T) {
+	h, gh := newChangesHub(t)
+	gh.state = "MERGED" // it can be read all the same
+	h.must(h.store.SaveInbox(t.Context(), []store.InboxItem{
+		{URL: "https://github.com/o/r/pull/8", Kind: store.InboxPull, Reason: store.InboxOpen, ProjectPath: "/p"}}, ""))
+	for body, want := range map[string]string{
+		"**b** <!-- a\nhint --><script>x</script> [l](javascript:x)": `<p><strong>b</strong> &lt;script&gt;x&lt;/script&gt; l</p>`,
+		"<!-- only a hint -->\n":           "",
+		"`<!--` a <!-- `b` --> `-->`":      `<p><code>&lt;!--</code> a  <code>--&gt;</code></p>`,
+		"```\n<!-- c -->\n```\n<!-- d -->": "<pre><code>&lt;!-- c --&gt;\n</code></pre>",
+	} {
+		gh.set(func() { gh.body = body })
+		for _, path := range []string{"/api/pulls/1", "/api/inbox/1"} {
+			got := h.do("GET", path+"/description", "")
+			var out struct{ HTML string }
+			h.must(json.Unmarshal([]byte(got.body), &out))
+			if got.code != http.StatusOK || strings.TrimSpace(out.HTML) != want {
+				t.Errorf("%s of %q = %d %q, want %q", path, body, got.code, out.HTML, want)
+			}
+		}
+	}
+	if got := h.do("GET", "/api/pulls/9/description", ""); got.code != http.StatusNotFound {
+		t.Errorf("an unknown one = %d %s", got.code, got.body)
+	}
 }
 
 func TestChanges(t *testing.T) {

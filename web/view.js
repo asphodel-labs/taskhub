@@ -78,27 +78,37 @@ const draftButton = ({ draft }, action, data, changing) => button(logic.draftLab
 /** Makes the button for the changes of a pull request. path is that of its actions in the hub. */
 const changesButton = (path, url) => button('Changes', 'changes', { path, url }, { title: 'Shows the changes here, with the threads on GitHub. You can write notes, answer and resolve.' });
 
+/** Makes the button that shows the description of a pull request in its place, or hides it. where is 'list' or 'side'. */
+const descriptionButton = (path, url, where, description) => button('Description', 'description', { path, url, where },
+  { 'aria-expanded': String(Boolean(description)), title: 'Shows here what the author wrote about the pull request' });
+
+/** Makes the description of a pull request. It is undefined while it is hidden, and has no html until GitHub has answered. */
+const descriptionBody = (description) => description && h('div', { class: 'description', 'data-key': 'description' },
+  description.html ? body('', description.html) : h('p', { class: 'help' }, description.html === '' ? 'It has no description.' : 'Reading the description…'));
+
 /** Makes the lines about a pull request: its address and state, and the buttons for its agent. */
-function pullLines(pull, time, tools = []) {
+function pullLines(pull, time, where, description, tools = []) {
   const fixes = logic.pullFixes(pull);
   return [
     h('div', { class: 'line pull' }, h('a', { href: pull.url, target: '_blank', rel: 'noopener noreferrer' }, logic.pullName(pull.url)),
       ...logic.pullLabels(pull).map(({ text, tone }) => h('span', { class: `chip ${tone}` }, text)),
       pull.checked_at ? h('span', { class: 'time' }, `checked ${logic.duration(time - pull.checked_at)} ago`) : null),
     pull.error ? h('p', { class: 'help' }, `GitHub could not be read: ${pull.error}`) : null,
-    fixes.length + tools.length === 0 ? null : h('div', { class: 'tools' }, ...fixes.map(({ what, label }) => button(label, 'fix', { pull: pull.id, what, task: pull.task },
-      { 'data-key': what, title: 'Sends this to the agent of the task, which may then push to the branch of this pull request' })), ...tools),
+    h('div', { class: 'tools' }, ...fixes.map(({ what, label }) => button(label, 'fix', { pull: pull.id, what, task: pull.task },
+      { 'data-key': what, title: 'Sends this to the agent of the task, which may then push to the branch of this pull request' })),
+      descriptionButton(logic.pullPath(pull), pull.url, where, description), ...tools),
+    descriptionBody(description) ?? null,
   ];
 }
 
 /** Makes the row of a pull request. task is its task, if the page has it. One that no task created has pull.task 0. */
-export function pullRow(pull, task, { time, selected, changing }) {
+export function pullRow(pull, task, { time, selected, changing, description }) {
   const { key, label } = task ? logic.status(task, time) : {};
   return h('li', { tabindex: '-1', class: `row${selected ? ' selected' : ''}`, 'data-key': `${pull.task ? 'pr' : 'own'}${pull.id}`, 'data-do': pull.task ? 'show' : null, 'data-task': pull.task || null },
     h('div', { class: 'what' },
       h('div', { class: 'line' }, h('h3', { title: pull.title }, pull.task ? rowButton({ id: pull.task, title: pull.title || pull.task_title }, selected) : pull.title), pull.task ? number(pull.task) : null,
         task ? h('span', { class: `chip ${key}`, title: 'The task' }, label) : null, projectName('span', pull.project)),
-      ...pullLines(pull, time, [pull.state === 'OPEN' ? changesButton(logic.pullPath(pull), pull.url) : null, copyButton(pull.url),
+      ...pullLines(pull, time, 'list', description, [pull.state === 'OPEN' ? changesButton(logic.pullPath(pull), pull.url) : null, copyButton(pull.url),
         pull.state === 'OPEN' ? draftButton(pull, 'pull-draft', { url: pull.url }, changing) : null])));
 }
 
@@ -108,7 +118,7 @@ export const inboxHead = (project, count, folded) => h('h2', { class: `project c
     h('span', { class: 'title' }, project), h('span', { class: 'count' }, String(count)), icon('fold')));
 
 /** Makes the row of an item in the inbox. task is the one that the user started for it, if the page has it. */
-export function inboxRow(item, task, { time, selected, changing }) {
+export function inboxRow(item, task, { time, selected, changing, description }) {
   const { kind, reason, start } = logic.inboxLabels(item);
   const { key, label } = task ? logic.status(task, time) : {};
   return h('li', { tabindex: '-1', class: `row${selected ? ' selected' : ''}`, 'data-key': `in${item.id}`, 'data-do': item.task ? 'show' : null, 'data-task': item.task || null },
@@ -120,13 +130,15 @@ export function inboxRow(item, task, { time, selected, changing }) {
       item.task ? h('div', { class: 'line' }, show(item.task, 'Task'), number(item.task), task ? h('span', { class: `chip ${key}` }, label) : null) : null,
       h('div', { class: 'tools' },
         item.task ? null : button(start, 'inbox-start', { id: item.id }, { title: 'Starts a task in this project. The agent asks before it pushes or writes on GitHub.' }),
+        item.kind === 'pull' ? descriptionButton(`/api/inbox/${item.id}`, item.url, 'list', description) : null,
         item.kind === 'pull' ? changesButton(`/api/inbox/${item.id}`, item.url) : null,
         item.kind === 'pull' ? button('Revdiff', 'inbox-revdiff', { id: item.id }, { title: 'Opens the changes in revdiff, in agterm. Your notes go to GitHub as comments after you confirm it.' }) : null,
         item.kind === 'pull' ? button('Approve…', 'inbox-approve', { id: item.id }, { title: 'Shows how the pull request is now, and asks before it approves it on GitHub' }) : null,
         item.kind === 'pull' ? button('Merge…', 'inbox-merge', { id: item.id }, { title: 'Shows how the pull request is now, and asks before it merges it on GitHub, adds it to the merge queue or takes it out' }) : null,
         item.kind === 'pull' ? copyButton(item.url) : null,
         item.kind === 'pull' ? draftButton(item, 'inbox-draft', { id: item.id }, changing) : null,
-        button('Hide', 'inbox-hide', { id: item.id }, { title: 'Hides this until something changes in it on GitHub' }))));
+        button('Hide', 'inbox-hide', { id: item.id }, { title: 'Hides this until something changes in it on GitHub' })),
+      descriptionBody(description) ?? null));
 }
 
 const rowButton = (task, selected) => h('button', { type: 'button', class: 'link', 'data-do': 'show', 'data-task': task.id, 'aria-current': selected ? 'true' : null }, task.title);
@@ -234,7 +246,7 @@ export function menuItems(task, autopilot) {
 }
 
 /** Makes the head of an open task. */
-export function taskHead({ task, messages, time, autopilot }) {
+export function taskHead({ task, messages, time, autopilot, described }) {
   const { key, label } = logic.status(task, time);
   const queued = messages.filter((entry) => entry.recipient === 'task' && entry.author === 'user' && entry.state === 'queued').length;
   const reported = logic.reportedAt(messages);
@@ -246,7 +258,7 @@ export function taskHead({ task, messages, time, autopilot }) {
     h('div', { class: 'line facts' }, projectName('span', task.project), number(task.id), h('span', { class: `chip ${key}` }, label), ...leftChips(task),
       reported ? h('span', { class: 'time' }, `reported ${logic.duration(time - reported)} ago`) : null),
     h('p', { class: 'step' }, logic.headline(task, queued)),
-    ...logic.pullOrder(task.pulls).map((pull) => h('div', { class: 'pulls', 'data-key': `pr${pull.id}` }, ...pullLines(pull, time))),
+    ...logic.pullOrder(task.pulls).map((pull) => h('div', { class: 'pulls', 'data-key': `pr${pull.id}` }, ...pullLines(pull, time, 'side', described(pull.url)))),
   ];
 }
 

@@ -38,6 +38,7 @@ const bars = new Map(); // of each task: what logic.steady needs
 const picks = new Map(); // of each question: what the user has done in its options, {at, picked}
 const held = new Set(); // questions that the user took over from autopilot
 const running = new Set(); // clicks that the hub works on
+const descriptions = new Map(); // of pull requests that show theirs, by place and address: {html}, or {} until GitHub has answered
 const changing = new Set(); // addresses of pull requests that GitHub is making a draft or ready
 
 const now = () => Date.now() + skew;
@@ -266,7 +267,7 @@ function drawPulls(time) {
   const found = logic.pullOrder(state.pulls).filter((pull) => logic.matchesPull(pull, search));
   patchChildren($('filters'), state.pulls.length === 0 ? [] : [refreshButton()]);
   drawInto($('tasks'), found.length > 0
-    ? [h('ul', { class: 'rows', 'data-key': 'pulls' }, ...found.map((pull) => view.pullRow(pull, state.tasks.find(({ id }) => id === pull.task), { time, selected: pull.task !== 0 && pull.task === taskID, changing: changing.has(pull.url) })))]
+    ? [h('ul', { class: 'rows', 'data-key': 'pulls' }, ...found.map((pull) => view.pullRow(pull, state.tasks.find(({ id }) => id === pull.task), { time, selected: pull.task !== 0 && pull.task === taskID, changing: changing.has(pull.url), description: descriptions.get(`list ${pull.url}`) })))]
     : [h('p', { class: 'empty', 'data-key': 'empty' }, state.pulls.length > 0 ? `No pull request here matches “${search.trim()}”.` : 'No open pull requests. Yours in the GitHub repositories of this hub’s projects appear here, also those that a task creates.')]);
 }
 
@@ -299,7 +300,7 @@ function drawInbox(time) {
     select.value = inboxFilter[select.name];
   }
   const parts = found.map(({ project, items: list }) => h('section', { 'data-key': `p${project}` }, view.inboxHead(project, list.length, folded.has(project)),
-    folded.has(project) ? null : h('ul', { class: 'rows' }, ...list.map((item) => view.inboxRow(item, state.tasks.find(({ id }) => id === item.task), { time, selected: item.task !== 0 && item.task === taskID, changing: changing.has(item.url) })))));
+    folded.has(project) ? null : h('ul', { class: 'rows' }, ...list.map((item) => view.inboxRow(item, state.tasks.find(({ id }) => id === item.task), { time, selected: item.task !== 0 && item.task === taskID, changing: changing.has(item.url), description: descriptions.get(`list ${item.url}`) })))));
   if (error) {
     parts.unshift(h('p', { class: 'empty', 'data-key': 'error' }, `GitHub could not be read: ${error}`));
   }
@@ -346,7 +347,7 @@ function drawSide(onlyTimes = false) {
   if (taskID) {
     const task = openTask();
     if (task) {
-      patchChildren($('side-head'), view.taskHead({ task, messages: shown?.messages ?? [], time, autopilot: state.autopilot }));
+      patchChildren($('side-head'), view.taskHead({ task, messages: shown?.messages ?? [], time, autopilot: state.autopilot, described: (url) => descriptions.get(`side ${url}`) }));
     }
     if (onlyTimes && !task?.questions.some((question) => question.auto_at)) {
       return;
@@ -577,6 +578,29 @@ const actions = {
   'pull-draft': async ({ url, draft }) => {
     await setDraft(logic.pullPath(state.pulls.find((one) => one.url === url)), url, draft === 'true');
   },
+  description: async ({ path, url, where }) => {
+    const key = `${where} ${url}`;
+    const redraw = () => {
+      if (!closed) {
+        drawTasks();
+        drawSide();
+      }
+    };
+    if (descriptions.delete(key)) {
+      redraw();
+      return;
+    }
+    descriptions.set(key, {});
+    redraw();
+    try {
+      descriptions.set(key, await (await call('GET', `${path}/description`)).json());
+    } catch (error) {
+      descriptions.delete(key);
+      throw error;
+    } finally {
+      redraw();
+    }
+  },
   'copy-link': ({ url }) => { // returns nothing to wait for: a slow hub must not stop the next copy
     navigator.clipboard.writeText(url).then(() => tell('The link is copied.'), () => showLink(url));
   },
@@ -756,7 +780,7 @@ const actions = {
 
 /** Does what a click asks for. The same click counts again only when the hub has answered and the page shows it. */
 async function act(data) {
-  const key = data.do === 'reply' ? `reply${data.question}` : JSON.stringify([data.do, data.task, data.id, data.offer, data.question, data.pull, data.what, data.path, data.line, data.url]);
+  const key = data.do === 'reply' ? `reply${data.question}` : JSON.stringify([data.do, data.task, data.id, data.offer, data.question, data.pull, data.what, data.path, data.line, data.url, data.where]);
   if (running.has(key)) {
     return;
   }
@@ -789,9 +813,9 @@ async function act(data) {
 }
 
 document.addEventListener('click', (event) => {
-  const node = event.target.closest('[data-do], a, summary');
+  const node = event.target.closest('[data-do], a, summary, .description');
   if (!node?.dataset.do || !state || closed || node.nodeName === 'LI' && !getSelection().isCollapsed) {
-    return; // the user selects text in a row
+    return; // the user selects text in a row, or reads a description in it
   }
   act({ ...node.dataset });
 });
@@ -1817,7 +1841,8 @@ function find({ task: id, row }) {
   const task = (shown?.task.id === id ? shown.task : state.tasks.find((one) => one.id === id)) ?? null;
   const item = state.inbox.items.find((one) => row === `in${one.id}`) ?? null;
   const pull = state.pulls.find((one) => row === `${one.task ? 'pr' : 'own'}${one.id}`);
-  return { task, item, pulls: pull ? [pull] : id && !item ? logic.pullOrder(state.pulls.filter((one) => one.task === id)) : [] };
+  const where = pull ? 'list' : id && id === taskID ? 'side' : ''; // a row of a task has no place for a description
+  return { task, item, where, pulls: pull ? [pull] : id && !item ? logic.pullOrder(state.pulls.filter((one) => one.task === id)) : [] };
 }
 
 function nameOf(what) {

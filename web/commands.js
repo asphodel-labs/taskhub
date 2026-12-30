@@ -51,11 +51,15 @@ function ofTask(task, autopilot) {
   ];
 }
 
-/** Returns the commands for a pull request that the page knows from a task or as one of the user. */
-function ofPull(pull) {
+/** Shows the description of a pull request in its place, or hides it. where is 'list' or 'side'. */
+const describe = (path, url, where) => command('description', 'Show or hide what the author wrote', { do: 'description', path, url, where });
+
+/** Returns the commands for a pull request that the page knows from a task or as one of the user. where is the place for its description, if the page shows one. */
+function ofPull(pull, where) {
   const { id, url, task, draft } = pull;
   const isOpen = pull.state === 'OPEN';
   return [
+    where && describe(logic.pullPath(pull), url, where),
     isOpen && command('changes', 'Read the changes here', { do: 'changes', path: logic.pullPath(pull), url }),
     command('copy', 'Copy the link', { do: 'copy-link', url }),
     isOpen && command(draft ? 'ready' : 'draft', draft ? 'Mark it as ready for review' : 'Make it a draft', { do: 'pull-draft', url, draft: !draft }),
@@ -68,6 +72,7 @@ function ofItem(item) {
   const isPull = item.kind === 'pull';
   return [
     !item.task && command('start', logic.inboxLabels(item).start, { do: 'inbox-start', id }),
+    isPull && describe(`/api/inbox/${id}`, url, 'list'),
     isPull && command('changes', 'Read the changes here', { do: 'changes', path: `/api/inbox/${id}`, url }),
     isPull && command('revdiff', 'Read the changes in revdiff', { do: 'inbox-revdiff', id }),
     isPull && command('approve', 'Approve it on GitHub', { do: 'inbox-approve', id }),
@@ -86,11 +91,11 @@ const ofHub = ({ tab, older, autopilot }, isCovered) => [
   command('help', 'All keys', { do: 'help' }),
 ];
 
-/** Returns the commands that are possible now. on has what they are for: {task, pulls, item}, each if there is one. own
+/** Returns the commands that are possible now. on has what they are for: {task, pulls, item, where}, each if there is one. own
  * are those of a view over the page, which take the place of all but the ones of the hub. */
 export function commands(on, hub, own = null) {
-  const { task = null, pulls = [], item = null } = on;
-  const ofPulls = pulls.flatMap((pull) => ofPull(pull).filter(Boolean).map((one) => (pulls.length > 1 ? { ...one, name: `${one.name} ${logic.pullName(pull.url)}` } : one)));
+  const { task = null, pulls = [], item = null, where = '' } = on;
+  const ofPulls = pulls.flatMap((pull) => ofPull(pull, where).filter(Boolean).map((one) => (pulls.length > 1 ? { ...one, name: `${one.name} ${logic.pullName(pull.url)}` } : one)));
   return [...own ?? [...task ? ofTask(task, hub.autopilot) : [], ...item ? ofItem(item) : [], ...ofPulls], ...ofHub(hub, own !== null)].filter(Boolean);
 }
 

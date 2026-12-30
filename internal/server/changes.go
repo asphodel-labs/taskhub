@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/asphodel-labs/taskhub/internal/github"
@@ -197,6 +198,38 @@ func (s *Server) placeNotes(ctx context.Context, diff pullreview.Diff, files []p
 			Version: n.Version, Fits: shown && text == n.Quote, Attempt: n.Attempt, Sending: s.reviews[n.Attempt]})
 	}
 	return placed, nil
+}
+
+// commentOrCode finds the comments of HTML, which GitHub does not show: templates have hints for the author in them.
+// It also finds code, where GitHub shows them.
+var commentOrCode = regexp.MustCompile("(?s)<!--.*?-->|```.*?```|`[^`\n]+`")
+
+func withoutComments(source string) string {
+	return commentOrCode.ReplaceAllStringFunc(source, func(found string) string {
+		if strings.HasPrefix(found, "`") {
+			return found
+		}
+		return ""
+	})
+}
+
+// description reads the description of a pull request, open or not.
+func (s *Server) description(r *http.Request, at pullPlace) (any, error) {
+	c, env, err := s.onGitHub(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	text, err := c.Description(r.Context(), env, at.url)
+	if err != nil {
+		return nil, gitHubFailed(err)
+	}
+	var html bytes.Buffer // without buttons for files, as in toThreads
+	if err := markdown.Convert([]byte(withoutComments(text)), &html); err != nil {
+		return nil, fmt.Errorf("render the description: %w", err)
+	}
+	return struct {
+		HTML string `json:"html"`
+	}{html.String()}, nil
 }
 
 func toThreads(d github.Discussion) (threadsJSON, error) {

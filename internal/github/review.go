@@ -89,6 +89,11 @@ func (c Client) review(ctx context.Context, env map[string]string, address strin
 	return sent.URL, nil
 }
 
+// Description returns what the author wrote about a pull request, as markdown.
+func (c Client) Description(ctx context.Context, env map[string]string, address string) (string, error) {
+	return c.run(ctx, env, "pr", "view", address, "--json", "body", "--jq", ".body")
+}
+
 // SetDraft makes a pull request a draft, or marks it as ready for review.
 func (c Client) SetDraft(ctx context.Context, env map[string]string, address string, draft bool) error {
 	args := []string{"pr", "ready", address}

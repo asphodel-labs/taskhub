@@ -128,6 +128,8 @@ func (c *Changes) gh(call, stdin string) string {
 	switch {
 	case strings.HasPrefix(call, "auth"):
 		return "demo"
+	case strings.HasPrefix(call, "pr view"):
+		return "## Why\n\nCustomers ask when their order **arrives**.\n\n## What\n\n- The cart shows the day of delivery.\n- No delivery on weekends, see `cart/delivery.go`.\n"
 	case strings.Contains(call, "/replies"):
 		for i := range c.threads {
 			if strings.Contains(call, "/comments/"+c.threads[i].comments[0].ID+"/") {

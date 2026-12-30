@@ -383,21 +383,66 @@ func TestWaitWithoutTime(t *testing.T) {
 
 // The user writes to an agent that waits. It answers without a new report, and the router says that it still waits.
 func TestWaitAfterOtherTurn(t *testing.T) {
+	for _, means := range []store.Meaning{store.MeansWaiting, store.MeansWorking} {
+		w := newWorld(t, "")
+		router := w.active(0)
+		id, run := w.waits(20*time.Hour, 0)
+		w.prompt(run, "How is it going?")
+		w.stop(run)
+		w.pass()
+		if w.run(id).NoticeID == 0 {
+			t.Fatal("the router was not asked")
+		}
+		w.must(w.store.Settle(t.Context(), callerOf(router), id, w.run(id).Stop(), means, "for the check"))
+		w.wantQuiet(id, 10*time.Hour)
+		w.clock += 10 * time.Hour
+		w.pass()
+		if got := w.message(w.run(id).NoticeID); got.Recipient != store.ToTask {
+			t.Errorf("%s: notice = %+v, want one that wakes the agent", means, got)
+		}
+	}
+}
+
+// The time comes while the router judges a later stop. The agent is woken at once.
+func TestWaitEndsBeforeSettle(t *testing.T) {
 	w := newWorld(t, "")
 	router := w.active(0)
-	id, run := w.waits(20*time.Hour, 0)
+	id, run := w.waits(50*time.Millisecond, 0)
 	w.prompt(run, "How is it going?")
 	w.stop(run)
-	w.pass()
-	if w.run(id).NoticeID == 0 {
-		t.Fatal("the router was not asked")
-	}
+	time.Sleep(60 * time.Millisecond) // Settle has no clock of the test
 	w.must(w.store.Settle(t.Context(), callerOf(router), id, w.run(id).Stop(), store.MeansWaiting, "for the check"))
-	w.wantQuiet(id, 10*time.Hour)
-	w.clock += 10 * time.Hour
 	w.pass()
 	if got := w.message(w.run(id).NoticeID); got.Recipient != store.ToTask {
 		t.Errorf("notice = %+v, want one that wakes the agent", got)
+	}
+}
+
+// A text of the user reaches the agent after its report, in the same turn. The next stop can be about the text.
+func TestTextAfterWait(t *testing.T) {
+	for name, text := range map[string]func(*world, int64, store.Run){
+		"page": func(w *world, id int64, run store.Run) {
+			w.send(id, "Change the colour")
+			_, err := w.store.ClaimTool(w.t.Context(), callerOf(run), func(m store.Message, receipt string) (string, bool) { return m.Body + receipt, true })
+			w.must(err)
+		},
+		"terminal": func(w *world, _ int64, run store.Run) { w.prompt(run, "Change the colour") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, "")
+			w.active(0)
+			id := w.newTask("Fix it")
+			run := w.active(id)
+			w.prompt(run, "typed")
+			w.must(w.store.SetStageUntil(t.Context(), callerOf(run), "waiting", "for the check", nil, w.engine.now().Add(time.Hour).UnixMilli()))
+			text(w, id, run)
+			if got := w.run(id).WaitTurn; got != 0 {
+				t.Errorf("the report of turn %d still counts", got)
+			}
+			if w.task(id).WaitUntil == 0 {
+				t.Error("the time is lost")
+			}
+		})
 	}
 }
 

@@ -313,6 +313,11 @@ func (s *Store) claim(ctx context.Context, way Way, compose Compose, check func(
 				return err
 			}
 		}
+		if way == WayTool && m.Author == AuthorUser {
+			if err := forgetWait(ctx, tx, run.ID); err != nil {
+				return err
+			}
+		}
 		phase := Phase("")
 		if way == WayPaste {
 			phase = PhasePastePending

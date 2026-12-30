@@ -293,6 +293,13 @@ func (s *Store) Settle(ctx context.Context, c Caller, taskID int64, stop string,
 		if _, err := change(ctx, tx, "settle turn", `UPDATE runs SET settled_turn = turn_no WHERE id = ?`, run.ID); err != nil {
 			return err
 		}
+		if means == MeansWaiting || means == MeansWorking {
+			// a time that the agent gave in an earlier turn still counts: HandleSilence wakes it then, or now if it is over
+			if _, err := change(ctx, tx, "keep wait", `UPDATE runs SET wait_turn = turn_no WHERE id = ?1 AND (?2
+				OR EXISTS (SELECT 1 FROM tasks WHERE id = task_id AND wait_until IS NOT NULL))`, run.ID, means == MeansWaiting); err != nil {
+				return err
+			}
+		}
 		switch means {
 		case MeansQuestion:
 			_, err := addQuestion(ctx, tx, run, author, Question{Source: SourceSilence, Text: words})
@@ -301,12 +308,7 @@ func (s *Store) Settle(ctx context.Context, c Caller, taskID int64, stop string,
 			// nobody has said that it worked, so the user must read it
 			return saveResult(ctx, tx, taskID, author, words, ResultAnswer)
 		case MeansWaiting:
-			// a time that the agent gave earlier still counts: the hub wakes it then
-			if _, err := change(ctx, tx, "save stage", `UPDATE tasks SET stage = 'waiting', phrase = ?,
-				wait_until = iif(wait_until > ?, wait_until, NULL) WHERE id = ?`, text, nowMS(), taskID); err != nil {
-				return err
-			}
-			if _, err := change(ctx, tx, "save wait", `UPDATE runs SET wait_turn = turn_no WHERE id = ?`, run.ID); err != nil {
+			if _, err := change(ctx, tx, "save stage", `UPDATE tasks SET stage = 'waiting', phrase = ? WHERE id = ?`, text, taskID); err != nil {
 				return err
 			}
 			entry := "waiting"

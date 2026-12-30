@@ -343,6 +343,13 @@ const wokenByNote = `EXISTS (SELECT 1 FROM deliveries JOIN messages ON messages.
 	WHERE deliveries.run_id = runs.id AND way = 'wake' AND deliveries.started_at >= runs.turn_ended_at
 	AND author = 'system' AND kind = 'note')`
 
+// forgetWait is for a text that reaches an agent at work, perhaps after it has reported that it waits: the report says
+// nothing about how the agent deals with the text. The time that it gave stays, see Settle.
+func forgetWait(ctx context.Context, tx *sql.Tx, runID string) error {
+	_, err := change(ctx, tx, "forget wait", `UPDATE runs SET wait_turn = 0 WHERE id = ?`, runID)
+	return err
+}
+
 // StartTurn handles UserPromptSubmit: the turn becomes busy. If the prompt is exactly the text of
 // the run's unresolved launch or paste, that message is delivered and returned. Any other prompt is
 // stored as checking: a hook, a subagent or the user in the terminal can have written it.
@@ -386,6 +393,11 @@ func (s *Store) StartTurn(ctx context.Context, c Caller, prompt, promptID string
 			}
 		}
 		if !proven {
+			if run.Turn == TurnBusy {
+				if err := forgetWait(ctx, tx, run.ID); err != nil {
+					return err
+				}
+			}
 			if d.Way == WayPaste && d.State == DeliveryOpen && d.Phase != PhaseReturnPending {
 				if err := setDelivery(ctx, tx, d, DeliveryUncertain, MessageUncertain); err != nil {
 					return err

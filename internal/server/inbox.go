@@ -319,7 +319,8 @@ func (s *Server) setDraft(r *http.Request, find func(*http.Request) (string, err
 	if err := s.GitHub.SetDraft(ctx, env, address, *in.Draft); err != nil {
 		return nil, status(http.StatusBadGateway, err.Error())
 	}
-	return s.refreshGitHub(r)
+	_, _ = s.refreshGitHub(r)
+	return nil, s.Store.SetPullDraft(ctx, address, *in.Draft)
 }
 
 func (s *Server) gitHubEnv(ctx context.Context) (map[string]string, error) {

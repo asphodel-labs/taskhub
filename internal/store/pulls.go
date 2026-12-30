@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 )
 
@@ -66,6 +67,15 @@ func (s *Store) SavePull(ctx context.Context, id int64, p PullStatus, failure st
 			unresolved = ?, comments = ?, closed_at = nullif(?, 0), last_commit = ?, error = '', checked_at = ? WHERE id = ?`,
 			p.Title, p.State, p.Draft, p.Mergeable, p.Review, p.Checks, p.Unresolved, p.Comments, p.ClosedAt, p.LastCommit, nowMS(), id)
 		return err
+	})
+}
+
+// SetPullDraft saves that GitHub has made a pull request a draft or marked it as ready, for the page until the next check.
+func (s *Store) SetPullDraft(ctx context.Context, url string, draft bool) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		_, pullErr := change(ctx, tx, "save draft of pull request", `UPDATE pulls SET draft = ? WHERE url = ? COLLATE NOCASE`, draft, url)
+		_, itemErr := change(ctx, tx, "save draft of item", `UPDATE inbox SET draft = ? WHERE url = ? COLLATE NOCASE`, draft, url)
+		return errors.Join(pullErr, itemErr)
 	})
 }
 

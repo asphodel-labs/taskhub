@@ -71,9 +71,9 @@ export function doneRow(task, { time, readAt, selected }) {
 
 const copyButton = (url) => button('Copy link', 'copy-link', { url }, { title: 'Copies the address of the pull request' });
 
-/** Makes the button that marks a draft as ready, or the other way round. */
-const draftButton = ({ draft }, action, data) => button(draft ? 'Mark ready' : 'Make draft', action, { ...data, draft: String(!draft) },
-  { title: draft ? 'Marks the draft as ready for review on GitHub' : 'Makes the pull request a draft on GitHub' });
+/** Makes the button that marks a draft as ready, or the other way round. changing says that GitHub is being asked for it. */
+const draftButton = ({ draft }, action, data, changing) => button(logic.draftLabel(draft, changing), action, { ...data, draft: String(!draft) },
+  { disabled: changing, title: draft ? 'Marks the draft as ready for review on GitHub' : 'Makes the pull request a draft on GitHub' });
 
 /** Makes the button for the changes of a pull request. path is that of its actions in the hub. */
 const changesButton = (path, url) => button('Changes', 'changes', { path, url }, { title: 'Shows the changes here, with the threads on GitHub. You can write notes, answer and resolve.' });
@@ -92,14 +92,14 @@ function pullLines(pull, time, tools = []) {
 }
 
 /** Makes the row of a pull request. task is its task, if the page has it. One that no task created has pull.task 0. */
-export function pullRow(pull, task, { time, selected }) {
+export function pullRow(pull, task, { time, selected, changing }) {
   const { key, label } = task ? logic.status(task, time) : {};
   return h('li', { tabindex: '-1', class: `row${selected ? ' selected' : ''}`, 'data-key': `${pull.task ? 'pr' : 'own'}${pull.id}`, 'data-do': pull.task ? 'show' : null, 'data-task': pull.task || null },
     h('div', { class: 'what' },
       h('div', { class: 'line' }, h('h3', { title: pull.title }, pull.task ? rowButton({ id: pull.task, title: pull.title || pull.task_title }, selected) : pull.title), pull.task ? number(pull.task) : null,
         task ? h('span', { class: `chip ${key}`, title: 'The task' }, label) : null, projectName('span', pull.project)),
       ...pullLines(pull, time, [pull.state === 'OPEN' ? changesButton(logic.pullPath(pull), pull.url) : null, copyButton(pull.url),
-        pull.state === 'OPEN' ? draftButton(pull, 'pull-draft', { url: pull.url }) : null])));
+        pull.state === 'OPEN' ? draftButton(pull, 'pull-draft', { url: pull.url }, changing) : null])));
 }
 
 /** Makes the heading of a project in the inbox. A click collapses the project to its heading, or shows its items again. */
@@ -108,7 +108,7 @@ export const inboxHead = (project, count, folded) => h('h2', { class: `project c
     h('span', { class: 'title' }, project), h('span', { class: 'count' }, String(count)), icon('fold')));
 
 /** Makes the row of an item in the inbox. task is the one that the user started for it, if the page has it. */
-export function inboxRow(item, task, { time, selected }) {
+export function inboxRow(item, task, { time, selected, changing }) {
   const { kind, reason, start } = logic.inboxLabels(item);
   const { key, label } = task ? logic.status(task, time) : {};
   return h('li', { tabindex: '-1', class: `row${selected ? ' selected' : ''}`, 'data-key': `in${item.id}`, 'data-do': item.task ? 'show' : null, 'data-task': item.task || null },
@@ -125,7 +125,7 @@ export function inboxRow(item, task, { time, selected }) {
         item.kind === 'pull' ? button('Approve…', 'inbox-approve', { id: item.id }, { title: 'Shows how the pull request is now, and asks before it approves it on GitHub' }) : null,
         item.kind === 'pull' ? button('Merge…', 'inbox-merge', { id: item.id }, { title: 'Shows how the pull request is now, and asks before it merges it on GitHub, adds it to the merge queue or takes it out' }) : null,
         item.kind === 'pull' ? copyButton(item.url) : null,
-        item.kind === 'pull' ? draftButton(item, 'inbox-draft', { id: item.id }) : null,
+        item.kind === 'pull' ? draftButton(item, 'inbox-draft', { id: item.id }, changing) : null,
         button('Hide', 'inbox-hide', { id: item.id }, { title: 'Hides this until something changes in it on GitHub' }))));
 }
 

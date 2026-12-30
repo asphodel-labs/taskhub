@@ -38,6 +38,7 @@ const bars = new Map(); // of each task: what logic.steady needs
 const picks = new Map(); // of each question: what the user has done in its options, {at, picked}
 const held = new Set(); // questions that the user took over from autopilot
 const running = new Set(); // clicks that the hub works on
+const changing = new Set(); // addresses of pull requests that GitHub is making a draft or ready
 
 const now = () => Date.now() + skew;
 /** Says whether the right side shows the last day, or would if it had it. */
@@ -265,7 +266,7 @@ function drawPulls(time) {
   const found = logic.pullOrder(state.pulls).filter((pull) => logic.matchesPull(pull, search));
   patchChildren($('filters'), state.pulls.length === 0 ? [] : [refreshButton()]);
   drawInto($('tasks'), found.length > 0
-    ? [h('ul', { class: 'rows', 'data-key': 'pulls' }, ...found.map((pull) => view.pullRow(pull, state.tasks.find(({ id }) => id === pull.task), { time, selected: pull.task !== 0 && pull.task === taskID })))]
+    ? [h('ul', { class: 'rows', 'data-key': 'pulls' }, ...found.map((pull) => view.pullRow(pull, state.tasks.find(({ id }) => id === pull.task), { time, selected: pull.task !== 0 && pull.task === taskID, changing: changing.has(pull.url) })))]
     : [h('p', { class: 'empty', 'data-key': 'empty' }, state.pulls.length > 0 ? `No pull request here matches “${search.trim()}”.` : 'No open pull requests. Yours in the GitHub repositories of this hub’s projects appear here, also those that a task creates.')]);
 }
 
@@ -298,7 +299,7 @@ function drawInbox(time) {
     select.value = inboxFilter[select.name];
   }
   const parts = found.map(({ project, items: list }) => h('section', { 'data-key': `p${project}` }, view.inboxHead(project, list.length, folded.has(project)),
-    folded.has(project) ? null : h('ul', { class: 'rows' }, ...list.map((item) => view.inboxRow(item, state.tasks.find(({ id }) => id === item.task), { time, selected: item.task !== 0 && item.task === taskID })))));
+    folded.has(project) ? null : h('ul', { class: 'rows' }, ...list.map((item) => view.inboxRow(item, state.tasks.find(({ id }) => id === item.task), { time, selected: item.task !== 0 && item.task === taskID, changing: changing.has(item.url) })))));
   if (error) {
     parts.unshift(h('p', { class: 'empty', 'data-key': 'error' }, `GitHub could not be read: ${error}`));
   }
@@ -511,13 +512,23 @@ function showLink(url) {
 
 const seen = ({ run, turn, turnNo, state: was }) => ({ run, turn, turn_no: Number(turnNo), state: was });
 
-/** Makes a pull request a draft, or marks it as ready, after a question. from says whose it is, if it is not the user's. */
+/** Marks a pull request as ready, or makes it a draft after a question. The button shows it until the page has the new status. from says whose it is, if it is not the user's. */
 async function setDraft(path, url, draft, from = '') {
   const name = logic.pullName(url);
-  const [what, done] = draft ? ['Make draft', 'a draft'] : ['Mark ready', 'ready for review'];
-  if (await confirm(`${what}: ${name}?`, `${from}GitHub shows the change to everyone who can see it.`, what, 'Cancel')) {
+  if (draft && !await confirm(`Make draft: ${name}?`, `${from}GitHub shows the change to everyone who can see it.`, 'Make draft', 'Cancel')) {
+    return;
+  }
+  changing.add(url);
+  drawTasks();
+  try {
     await post(`${path}/draft`, { draft });
-    say(`${name} is ${done}.`);
+    say(`${name} is ${draft ? 'a draft' : 'ready for review'}.`);
+    await poll();
+  } finally {
+    changing.delete(url);
+    if (!closed) {
+      drawTasks();
+    }
   }
 }
 
@@ -745,7 +756,7 @@ const actions = {
 
 /** Does what a click asks for. The same click counts again only when the hub has answered and the page shows it. */
 async function act(data) {
-  const key = data.do === 'reply' ? `reply${data.question}` : JSON.stringify([data.do, data.task, data.id, data.offer, data.question, data.pull, data.what, data.path, data.line]);
+  const key = data.do === 'reply' ? `reply${data.question}` : JSON.stringify([data.do, data.task, data.id, data.offer, data.question, data.pull, data.what, data.path, data.line, data.url]);
   if (running.has(key)) {
     return;
   }

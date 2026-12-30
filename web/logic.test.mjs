@@ -1188,3 +1188,8 @@ test('a form that an agent proposed does not take the place of what the user rea
   assert.equal(logic.formToOpen([proposed], true), undefined);
   assert.equal(logic.formToOpen([proposed], false), proposed);
 });
+
+test('the button for a draft shows what runs', () => {
+  assert.deepEqual([[true, false], [true, true], [false, false], [false, true]].map(([draft, changing]) => logic.draftLabel(draft, changing)),
+    ['Mark ready', 'Marking ready…', 'Make draft', 'Making draft…']);
+});

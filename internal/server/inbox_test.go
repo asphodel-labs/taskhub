@@ -189,14 +189,22 @@ func TestDraft(t *testing.T) {
 		t.Errorf("item = %+v, want an open draft", got)
 	}
 	h.post(http.StatusBadRequest, "/api/inbox/1/draft", `{}`)
-	h.post(http.StatusNoContent, "/api/inbox/1/draft", `{"draft":false}`)
-	h.post(http.StatusNoContent, "/api/inbox/1/draft", `{"draft":true}`)
+	for _, draft := range []bool{false, true} { // the page shows it before GitHub is checked again
+		h.post(http.StatusNoContent, "/api/inbox/1/draft", `{"draft":%t}`, draft)
+		if got := h.state().Inbox.Items[0].Draft; got != draft {
+			t.Errorf("draft = %t after the change to %t", got, draft)
+		}
+	}
 	if want := []string{"pr ready https://github.com/o/r/pull/7", "pr ready https://github.com/o/r/pull/7 --undo"}; !slices.Equal(gh.sent, want) {
 		t.Errorf("sent = %q, want %q", gh.sent, want)
 	}
 	gh.refuse = "no permission"
 	if got := h.post(http.StatusBadGateway, "/api/inbox/1/draft", `{"draft":true}`); !strings.Contains(got.body, "no permission") {
 		t.Errorf("a refusal = %s", got.body)
+	}
+	h.post(http.StatusBadGateway, "/api/inbox/1/draft", `{"draft":false}`)
+	if !h.state().Inbox.Items[0].Draft {
+		t.Error("the page shows a change that GitHub has refused")
 	}
 }
 

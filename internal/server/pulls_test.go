@@ -95,7 +95,13 @@ func TestOwnPulls(t *testing.T) {
 	for _, path := range []string{"/api/pulls/1", "/api/inbox/1"} { // the numbers are the same, the pull requests are not
 		h.post(http.StatusNoContent, path+"/draft", `{"draft":false}`)
 	}
+	if got := h.state().Pulls; got[0].Draft || got[1].Draft {
+		t.Errorf("still drafts: %+v", got)
+	}
 	h.post(http.StatusNoContent, "/api/pulls/1/draft", `{"draft":true}`)
+	if got := h.state().Pulls; !got[0].Draft || got[1].Draft {
+		t.Errorf("only the first is a draft again: %+v", got)
+	}
 	const ready = "pr ready https://github.com/o/r/pull/"
 	if want := []string{ready + "7", ready + "8", ready + "7 --undo"}; !slices.Equal(gh.sent, want) {
 		t.Errorf("sent = %q, want %q", gh.sent, want)

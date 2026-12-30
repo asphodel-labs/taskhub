@@ -415,6 +415,9 @@ export function keyOf({ key, code, ctrlKey, metaKey, altKey, shiftKey }, inField
 /** Says whether a key goes away from a question. Autopilot may go on with it then. */
 export const isLeaving = (key) => ['ArrowLeft', '[', ']', 'Tab', 'Shift+Tab', 'Escape', ' ', ':', '?', '/', '^f', '^n', 'i'].includes(key);
 
+/** Returns the text of the button that marks a draft as ready or makes a pull request a draft. */
+export const draftLabel = (draft, changing) => (draft ? changing ? 'Marking ready…' : 'Mark ready' : changing ? 'Making draft…' : 'Make draft');
+
 /** Returns what Enter does on an answer: 'pick', 'send' if it is picked already, or '' while the key is held down: it must
  * not pick and send. */
 export const enterOn = (repeat, at, picked) => (repeat ? '' : at === picked ? 'send' : 'pick');

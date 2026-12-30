@@ -98,7 +98,9 @@ func (s *Store) SaveInbox(ctx context.Context, items []InboxItem, failure string
 				return err
 			}
 		}
-		return nil
+		// a review can have started from a link before the item was found
+		_, err = change(ctx, tx, "save tasks of items", fmt.Sprintf(`UPDATE inbox SET task_id = (`+openReview+`) WHERE task_id IS NULL`, "inbox.url"))
+		return err
 	})
 }
 
@@ -156,6 +158,49 @@ func (s *Store) StartInboxTask(ctx context.Context, id int64, words func(InboxIt
 		return err
 	})
 	return taskID, err
+}
+
+// openReview selects the last review of a pull request that the user has not finished with. %s stands for its address.
+const openReview = `SELECT task_id FROM follows JOIN tasks ON tasks.id = task_id
+	WHERE review = 1 AND (tasks.state IN ('new', 'opening') OR ` + unconfirmed + `) AND follows.url COLLATE NOCASE = %s ORDER BY task_id DESC LIMIT 1`
+
+// StartReview creates the task that reviews a pull request, with a text of the user, also if the inbox does not have it. If
+// a review of it is open, it changes nothing and returns that one, with started false.
+func (s *Store) StartReview(ctx context.Context, item InboxItem, words func(InboxItem) (title, text string)) (taskID int64, started bool, err error) {
+	err = s.write(ctx, func(tx *sql.Tx) error {
+		if err := tx.QueryRowContext(ctx, fmt.Sprintf(`SELECT coalesce((`+openReview+`), 0)`, "?"), item.URL).Scan(&taskID); err != nil {
+			return fmt.Errorf("find a review of %s: %w", item.URL, err)
+		}
+		if taskID != 0 {
+			return nil
+		}
+		known, err := readInbox(ctx, tx, `url = ? COLLATE NOCASE`, item.URL)
+		if err != nil {
+			return err
+		}
+		if len(known) > 0 {
+			item.URL = known[0].URL
+		}
+		title, text := words(item)
+		if taskID, err = createTask(ctx, tx, title, item.ProjectPath); err != nil {
+			return err
+		}
+		if _, err := addMessage(ctx, tx, Message{TaskID: taskID, Recipient: ToTask, Author: AuthorUser, Kind: KindText, Body: text, State: MessageQueued}); err != nil {
+			return err
+		}
+		if _, err := change(ctx, tx, "mark review", `UPDATE tasks SET is_review = 1 WHERE id = ?`, taskID); err != nil {
+			return err
+		}
+		// a task that works on the item stays with it
+		if _, err := change(ctx, tx, "save task of item", `UPDATE inbox SET task_id = ? WHERE url = ?
+			AND (task_id IS NULL OR task_id IN (SELECT id FROM tasks WHERE is_review = 1))`, taskID, item.URL); err != nil {
+			return err
+		}
+		_, err = change(ctx, tx, "follow the review", `INSERT INTO follows (task_id, url, review) VALUES (?, ?, 1) ON CONFLICT DO NOTHING`, taskID, item.URL)
+		started = err == nil
+		return err
+	})
+	return taskID, started, err
 }
 
 // inboxOf returns what the page shows: no hidden item, and no pull request that a task has created. Those of the user are apart.

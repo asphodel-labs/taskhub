@@ -269,7 +269,7 @@ With the worktree goes its local branch, if its changes are in the main branch o
   - Commits, comments and reviews from the account of `github_user` do not count: your agents use it too. From bots only reviews and comments at lines count.
   - Nothing happens after you clicked **Done**, or while the task has no session. If you go on with the task, the agent hears what it has missed.
   - **Follow PR** at the top of a task switches this off for that task.
-  - A review that you started in another way than with **Start review** is not followed.
+  - A review that you started in another way than with **Start review** or `start-review` is not followed.
 - The name of a pull request, such as `shop#12`, is a link to it. agterm asks, and then opens it in the browser of the device that shows the page. **Copy link** copies its address. **Mark ready** changes that on GitHub at once, **Make draft** after a question. The new status shows as soon as GitHub has accepted it.
 - **Description** shows what the author wrote about the pull request in its place, in the tabs PRs and Inbox and at the top of a task. The hub asks GitHub for it at each click.
 - The number of open review comments counts the first 100 threads. One without a task shows no comments.
@@ -278,6 +278,10 @@ With the worktree goes its local branch, if its changes are in the main branch o
 
 - It lists only repositories that are a git remote of a project of this hub. For a fork, add the original repository as a second remote if you want its items too. After a repository was renamed on GitHub, correct the address of the remote.
 - **Start review** and **Start task** start a task in that project with a prepared text. The agent must ask before it pushes, merges or writes on GitHub. A review runs the skill in `review_skill`. Without one, the agent is told to run no tests on your Mac and to read the results of the CI.
+- `taskhub --hub NAME start-review LINK` starts the same review from the link of a pull request, without a click, for example from a hook of another program. It also takes one that the Inbox has not found yet.
+  - It starts nothing if no project of the hub has the repository, or if the pull request is merged or closed. It then says why and exits with 1.
+  - If a review of the pull request is open, or waits for your check, it only names that task. After you clicked Done, it starts a new one.
+  - If the hub does not run, the review starts with the next `up`.
 - Each row shows the author, the time of the last change and the labels. A label always has the same color in a hub.
 - A click on the name of a project collapses its items to that line, and another click shows them again. The number beside the name counts the items that match the search and the filters. The browser remembers what is collapsed.
 - The filters show only what is ready or only drafts, only people, only bots or one author, and one label. Issues and discussions count as ready. An author is a bot if GitHub says so. The filter for drafts appears when the list has a draft. The list of labels puts labels such as `area/search` into the group `area`, below those without a group.

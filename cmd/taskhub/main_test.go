@@ -111,6 +111,7 @@ func TestDispatchHelp(t *testing.T) {
 		"down --help":         {"usage: taskhub --hub NAME down", "\n  down  "},
 		"--hub work down -h":  {"usage: taskhub --hub NAME down"},
 		"status --help":       {"usage: taskhub status", "\n  status  "},
+		"start-review --help": {"usage: taskhub --hub NAME start-review LINK", "\n  start-review LINK  "},
 		"serve --demo --help": {"usage: taskhub serve --demo", "\n  serve --demo  "},
 	} {
 		var got invocation

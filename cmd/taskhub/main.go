@@ -19,7 +19,7 @@ const (
 
 --hub NAME or ` + hubEnv + `=NAME chooses the hub. The commands for you:
 
-` + upHelp + downHelp + statusHelp + serveHelp + `
+` + upHelp + downHelp + statusHelp + startReviewHelp + serveHelp + `
 The agents get their own commands from taskhub.`
 
 	upHelp = `  up            start a hub, or what is missing of it, and open its page
@@ -29,6 +29,8 @@ The agents get their own commands from taskhub.`
 	downHelp = `  down          stop the server of a hub; its agents keep running
 `
 	statusHelp = `  status        show all hubs: running or not, and which one needs you
+`
+	startReviewHelp = `  start-review LINK  start the review of a pull request on GitHub, if its repository is a project of the hub
 `
 	serveHelp = `  serve --demo  show the page with sample data, without config, agterm or Claude
 `
@@ -62,6 +64,8 @@ var commands = map[string]command{
 	"up":     {help: "usage: taskhub --hub NAME up [--rebind], or taskhub up --all\n\n" + upHelp, flags: []string{"all", "rebind"}, noHub: func(f map[string]bool) bool { return f["all"] }, run: runUp},
 	"down":   {help: "usage: taskhub --hub NAME down\n\n" + downHelp, run: runDown},
 	"status": {help: "usage: taskhub status\n\n" + statusHelp, noHub: func(map[string]bool) bool { return true }, run: runStatus},
+
+	"start-review": {help: "usage: taskhub --hub NAME start-review LINK\n\n" + startReviewHelp, run: runStartReview},
 
 	// task agent
 	"stage":    {run: runReport("stage")},

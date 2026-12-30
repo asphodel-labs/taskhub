@@ -81,8 +81,8 @@ func TestInbox(t *testing.T) {
 	if got := inbox(pullA, pullB).Items[0]; got.Mergeable+got.Review+got.Checks != "" || got.Queued {
 		t.Errorf("status after a change = %+v", got)
 	}
-	if box := inbox(pullA, pullB); box.Items[0].TaskID != 0 || box.Items[0].ID == a {
-		t.Errorf("an item that came back = %+v, want a new one", box.Items[0])
+	if box := inbox(pullA, pullB); box.Items[0].TaskID != first || box.Items[0].ID == a {
+		t.Errorf("an item that came back = %+v, want a new one with the review that is open", box.Items[0])
 	}
 	own := item(pullB, 3)
 	own.Own = true
@@ -138,5 +138,59 @@ func TestStartInboxTaskMarksReviews(t *testing.T) {
 		if got := task(t, s, id); got.Review != want {
 			t.Errorf("%s: review = %v, want %v", reason, got.Review, want)
 		}
+	}
+}
+
+func TestStartReview(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := func(url string, want int64, wantStarted bool) {
+		t.Helper()
+		id, started, err := s.StartReview(ctx, InboxItem{URL: url, Title: "T", ProjectPath: "/p"}, func(i InboxItem) (string, string) { return i.Title, "Look at " + i.URL })
+		if err != nil || id != want || started != wantStarted {
+			t.Fatalf("start = %d, %v, %v, want %d, %v", id, started, err, want, wantStarted)
+		}
+	}
+	taskOf := func(want int64) {
+		t.Helper()
+		if item, err := s.InboxItem(ctx, 1); err != nil || item.TaskID != want {
+			t.Errorf("item = %+v, %v, want task %d", item, err, want)
+		}
+	}
+	item := InboxItem{URL: pullB, Kind: InboxPull, Reason: InboxMentioned, ProjectPath: "/p"}
+
+	start(strings.ToUpper(pullB), 1, true) // the inbox does not have it yet
+	start(pullB, 1, false)
+	if got := task(t, s, 1); !got.Review || got.State != TaskNew {
+		t.Errorf("task = %+v, want a new review", got)
+	}
+	must(s.SaveInbox(ctx, []InboxItem{item}, ""))
+	taskOf(1)
+
+	c := activeRun(t, s, 1)
+	must(s.Finish(ctx, c, "Fine", ResultGood))
+	start(pullB, 1, false) // the user has not checked the result
+	must(s.Confirm(ctx, 1, task(t, s, 1).FinishedAt))
+	start(strings.ToLower(pullB), 2, true)
+	taskOf(2)
+	var url string
+	must(s.db.QueryRowContext(ctx, `SELECT url FROM follows WHERE task_id = 2 AND review = 1`).Scan(&url))
+	if url != pullB {
+		t.Errorf("the review follows %s, want the address of the item", url)
+	}
+
+	// a task that works on the item keeps it
+	must(s.SaveInbox(ctx, []InboxItem{{URL: pullA, Kind: InboxPull, Reason: InboxAssigned, ProjectPath: "/p"}}, ""))
+	work, err := s.StartInboxTask(ctx, 2, func(InboxItem) (string, string) { return "Work", "Work on it" })
+	must(err)
+	start(pullA, work+1, true)
+	if got, err := s.InboxItem(ctx, 2); err != nil || got.TaskID != work {
+		t.Errorf("item = %+v, %v, want task %d", got, err, work)
 	}
 }

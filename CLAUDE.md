@@ -14,7 +14,7 @@ See `README.md` for its use, `docs/plans/` for the design, `docs/checks.md` for 
 
 ## Package layout
 
-- `cmd/taskhub/`: parse `--hub`, choose the subcommand. `up.go` has `up`, `down` and `status`, `serve.go` the server and the demo. The tests of `up` start real servers: the test program runs `serve` with a fake agterm, whose state is one file.
+- `cmd/taskhub/`: parse `--hub`, choose the subcommand. `up.go` has `up`, `down` and `status`, `serve.go` the server and the demo, `review.go` the review from a link. The tests of `up` start real servers: the test program runs `serve` with a fake agterm, whose state is one file.
 - `internal/config`: load and check `config.toml`, find the projects of a hub.
 - `internal/store`: the SQLite database of one hub: schema, revision, tasks, runs, messages, deliveries, documents to review. `schema.sql` is version 1; a later version adds a table in a file of its own (`pulls.sql`, `documents.sql`, `dialogs.sql`, `document_questions.sql`, `web_pages.sql`, `inbox.sql`, `branches.sql`, `label_colors.sql`, `open_pulls.sql`, `forms.sql`, `worktrees.sql`, `confirmations.sql`, `pull_notes.sql`, `reviews.sql`, `waits.sql`, `follows.sql`, `pull_queue.sql`), an entry in `laterTables` and a higher `schemaVersion`, and `upgrade` adds what an older database lacks. A change that must be all-or-nothing is one exported method with one write transaction.
 - `internal/claudelog`: read the log that Claude Code writes for a conversation.

@@ -106,7 +106,7 @@ const inboxRules = " Ask me before you push, merge, or write anything on GitHub.
 
 // inboxWords returns the title of the task for an item, and its first text. The text has nothing that others wrote. For a
 // review it calls the skill of the config, which then decides what to check.
-func (s *Server) inboxWords(i store.InboxItem) (title, text string) {
+func (o Options) inboxWords(i store.InboxItem) (title, text string) {
 	parts := strings.Split(i.URL, "/") // …/repository/pull/12
 	name := i.URL
 	if n := len(parts); n > 3 {
@@ -117,8 +117,8 @@ func (s *Server) inboxWords(i store.InboxItem) (title, text string) {
 		runes = append(runes[:maxInboxTitle-1], '…')
 	}
 	text = fmt.Sprintf(inboxTexts[i.Reason], i.URL) + inboxRules
-	if i.StartsReview() && s.Hub.ReviewSkill != "" {
-		text = "/" + s.Hub.ReviewSkill + " " + i.URL + "\n\n" + strings.TrimSpace(inboxRules)
+	if i.StartsReview() && o.Hub.ReviewSkill != "" {
+		text = "/" + o.Hub.ReviewSkill + " " + i.URL + "\n\n" + strings.TrimSpace(inboxRules)
 	}
 	return string(runes), text
 }
@@ -133,6 +133,41 @@ func (s *Server) startInbox(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return map[string]int64{"task": task}, nil
+}
+
+// StartReview starts the review of a pull request from its link, as Start review in the inbox does. It needs no running
+// server: the engine finds the task. started is false if a review of it is open already.
+func (o Options) StartReview(ctx context.Context, link string) (task int64, started bool, err error) {
+	address := github.PullURL(link)
+	if address == "" {
+		return 0, false, fmt.Errorf("%q is not the link of a pull request on github.com", link)
+	}
+	projects, err := o.Hub.Projects()
+	if err != nil {
+		return 0, false, err
+	}
+	repositories, err := github.Repositories(ctx, o.GitHub.Runner, projects)
+	if err != nil {
+		return 0, false, err
+	}
+	parts := strings.Split(address, "/") // https://github.com/owner/repository/pull/12
+	name := parts[3] + "/" + parts[4]
+	project := repositories[strings.ToLower(name)]
+	if project == "" {
+		return 0, false, fmt.Errorf("no project of this hub has the repository %s", name)
+	}
+	env, err := o.GitHub.Environ(ctx)
+	if err != nil {
+		return 0, false, err
+	}
+	p, err := o.GitHub.Pull(ctx, env, address)
+	if err != nil {
+		return 0, false, err
+	}
+	if p.State != store.PullOpen {
+		return 0, false, fmt.Errorf("%s is %s", address, strings.ToLower(p.State))
+	}
+	return o.Store.StartReview(ctx, store.InboxItem{URL: address, Kind: store.InboxPull, Reason: store.InboxOpen, Title: p.Title, ProjectPath: project}, o.inboxWords)
 }
 
 func (s *Server) hideInbox(r *http.Request) (any, error) {

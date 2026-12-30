@@ -280,7 +280,7 @@ With the worktree goes its local branch, if its changes are in the main branch o
 - **Start review** and **Start task** start a task in that project with a prepared text. The agent must ask before it pushes, merges or writes on GitHub. A review runs the skill in `review_skill`. Without one, the agent is told to run no tests on your Mac and to read the results of the CI.
 - Each row shows the author, the time of the last change and the labels. A label always has the same color in a hub.
 - A click on the name of a project collapses its items to that line, and another click shows them again. The number beside the name counts the items that match the search and the filters. The browser remembers what is collapsed.
-- The filters show only people or only bots, one author, or one label. An author is a bot if GitHub says so.
+- The filters show only what is ready or only drafts, only people, only bots or one author, and one label. Issues and discussions count as ready. An author is a bot if GitHub says so. The filter for drafts appears when the list has a draft.
 - **Changes** shows the changes of an open pull request in the page, also on a phone. The tab PRs has it too.
   - A click on the head of a file or of a change collapses it. A file with more than 1,000 changed lines starts collapsed. The browser remembers what is collapsed.
   - The threads of GitHub are below their lines. **Reply**, **Resolve** and **Reopen** go to GitHub at once, from the account of `github_user`. A thread whose lines are gone is at the top of its file, or above all files if that is gone too.
@@ -298,7 +298,7 @@ With the worktree goes its local branch, if its changes are in the main branch o
 - If the base branch has a merge queue, **Merge…** adds the pull request to the queue, at exactly the commit that you saw. The queue has its own merge method, so you choose none. While checks run that it waits for, auto-merge adds it to the queue later. While a pull request is in the queue, **In merge queue…** takes the place of **Merge…**. It asks whether to take the pull request out. The tab PRs and the page of a task have this button too.
 - The name of an item is a link to it, and **Copy link** copies the address of a pull request, as in the tab PRs.
 - **Other PRs** lists the other open pull requests among the 500 of the same repositories that changed last. They do not count in the number on the tab.
-- **Mark ready** changes that on GitHub at once, **Make draft** after a question. The new status shows as soon as GitHub has accepted it. **Hide drafts** leaves drafts out of the list.
+- **Mark ready** changes that on GitHub at once, **Make draft** after a question. The new status shows as soon as GitHub has accepted it.
 - **Hide** removes an item until something changes in it on GitHub. An item that no longer waits disappears by itself.
 - Your own pull requests are never in the Inbox. They are in the tab PRs.
 - The hub asks GitHub as for the pull requests, with the account of `github_user`, and reads the last 100 items for each reason.

@@ -987,11 +987,13 @@ test('labels, number and search of the inbox', () => {
 
 test('filters of the inbox', () => {
   const items = [item({ id: 1 }), item({ id: 2, author: 'Renovate', bot: true, labels: [{ name: 'bug', color: 3 }, { name: 'deps', color: 4 }] }), item({ id: 3, author: '', labels: [] })];
-  const all = { by: '', author: '', label: '' };
+  const all = { by: '', author: '', label: '', draft: '' };
   for (const [change, want] of [[{}, [1, 2, 3]], [{ by: 'people' }, [1, 3]], [{ by: 'bots' }, [2]], [{ author: 'MIRA' }, [1]], [{ label: 'BUG' }, [1, 2]], [{ by: 'people', label: 'deps' }, []]]) {
     assert.deepEqual(items.filter((one) => logic.keepsInbox(one, { ...all, ...change })).map(({ id }) => id), want, JSON.stringify(change));
   }
-  assert.deepEqual([item({ draft: true }), item()].map((one) => logic.keepsInbox(one, { ...all, ready: true })), [false, true]);
+  for (const [draft, want] of [['', [true, true]], ['ready', [false, true]], ['draft', [true, false]]]) {
+    assert.deepEqual([item({ draft: true }), item()].map((one) => logic.keepsInbox(one, { ...all, draft })), want, draft);
+  }
   assert.deepEqual(logic.inboxChoices(items, all), { authors: ['mira', 'Renovate'], labels: ['bug', 'deps'] });
   assert.deepEqual(logic.inboxChoices([], { ...all, author: 'mira', label: 'ui' }), { authors: ['mira'], labels: ['ui'] });
 });

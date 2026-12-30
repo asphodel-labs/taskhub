@@ -88,6 +88,7 @@ main > section { display: flex; flex-direction: column; min-width: 0; min-height
 #filters:empty + #tasks { padding-top: 10px; }
 .filter { color: var(--tone, var(--fg)); padding-block: 3px; }
 .filter .count { color: inherit; }
+#filters .selects { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 6px; }
 select.filter { max-width: 160px; padding: 4px 6px; border: 1px solid transparent; border-radius: 7px; background: var(--card); font: inherit; cursor: pointer; }
 .filter[aria-pressed=true], .filter.chosen { background: var(--raised); border-color: currentColor; }
 .analyzing, .planning { --tone: color-mix(in srgb, var(--magenta) 72%, var(--fg)); }
@@ -533,6 +534,8 @@ textarea { resize: none; border: 0; background: none; padding: 4px 0; max-height
   nav button { flex: 1; padding-inline: 4px; }
   #filters { flex: none; flex-wrap: nowrap; overflow-x: auto; }
   .filter { flex: none; }
+  #filters .selects { display: contents; }
+  #filters .time { order: 1; }
   .facts { flex-wrap: wrap; row-gap: 2px; }
   #side-head, #side, #review-head, #changes-head { padding-inline: 14px; }
   #changes-body { padding-inline: 4px; }

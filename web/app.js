@@ -22,7 +22,7 @@ let tab = 'tasks';
 let filter = '';
 const kindKey = `taskhub ${hub} reviews`;
 let kind = localStorage.getItem(kindKey) ?? ''; // of logic.reviewKinds, for Tasks and Done
-const inboxFilter = { by: '', author: '', label: '', ready: false };
+const inboxFilter = { by: '', author: '', label: '', draft: '' };
 const foldsKey = `taskhub ${hub} folds`;
 const folded = logic.folds(localStorage, foldsKey); // the projects that the inbox shows only as a heading
 let others = false; // the inbox shows the pull requests that do not wait for the user
@@ -272,22 +272,21 @@ function drawPulls(time) {
     : [h('p', { class: 'empty', 'data-key': 'empty' }, state.pulls.length > 0 ? `No pull request here matches “${search.trim()}”.` : 'No open pull requests. Yours in the GitHub repositories of this hub’s projects appear here, also those that a task creates.')]);
 }
 
-/** Makes the filters of the inbox. A chosen one stays, so that the user can take it back. */
+/** Makes the lists that filter the inbox. A chosen filter stays, so that the user can take it back. */
 function inboxFilters(items) {
-  const which = (key, label, on) => h('button', { type: 'button', class: 'filter', 'data-key': key, 'data-do': 'inbox-which', 'aria-pressed': String(others === on) },
-    label, ' ', h('span', { class: 'count' }, String(state.inbox.items.filter((item) => logic.waitsForUser(item) !== on).length)));
-  const lists = [which('waiting', 'For you', false), which('others', 'Other PRs', true)];
   if (items.length === 0 && !Object.values(inboxFilter).some(Boolean)) {
-    return lists;
+    return null;
   }
+  const { by, author, label, draft } = inboxFilter;
   const { authors, labels } = logic.inboxChoices(items, inboxFilter);
-  const by = (key, label) => h('button', { type: 'button', class: 'filter', 'data-key': key, 'data-do': 'inbox-by', 'aria-pressed': String(inboxFilter.by === key) },
-    label, ' ', h('span', { class: 'count' }, String(items.filter((item) => logic.keepsInbox(item, { by: key })).length)));
-  const choice = (name, title, all, names) => (names.length === 0 ? null : h('select', { class: `filter${inboxFilter[name] ? ' chosen' : ''}`, name, 'data-key': name, 'aria-label': title },
-    h('option', { value: '' }, all), ...names.map((value) => h('option', { value }, value))));
-  const drafts = items.filter((item) => item.draft).length;
-  return [...lists, by('people', 'People'), by('bots', 'Bots'), drafts > 0 || inboxFilter.ready
-    ? h('button', { type: 'button', class: 'filter', 'data-key': 'ready', 'data-do': 'inbox-ready', 'aria-pressed': String(inboxFilter.ready) }, 'Hide drafts ', h('span', { class: 'count' }, String(drafts))) : null, choice('author', 'Author', 'All authors', authors), choice('label', 'Label', 'All labels', labels)];
+  const choice = (name, title, chosen, all, ...options) => h('select', { class: `filter${chosen ? ' chosen' : ''}`, name, 'data-key': name, 'aria-label': title }, h('option', { value: '' }, all), ...options);
+  const option = (value) => h('option', { value }, value);
+  const counted = (value, title, change) => h('option', { value }, `${title} (${items.filter((item) => logic.keepsInbox(item, change)).length})`);
+  return h('div', { class: 'selects', 'data-key': 'selects' },
+    draft || items.some((item) => item.draft) ? choice('draft', 'Ready or draft', draft, 'Ready and drafts', counted('ready', 'Ready', { draft: 'ready' }), counted('draft', 'Drafts', { draft: 'draft' })) : null,
+    by || authors.length > 0 ? choice('author', 'Author', by || author, 'All authors', counted('by:people', 'People', { by: 'people' }), counted('by:bots', 'Bots', { by: 'bots' }),
+      authors.length > 0 ? h('optgroup', { label: 'One author' }, ...authors.map(option)) : null) : null,
+    labels.length > 0 ? choice('label', 'Label', label, 'All labels', ...labels.map(option)) : null);
 }
 
 /** Draws what waits for the user on GitHub on the left, or the other pull requests. */
@@ -296,9 +295,15 @@ function drawInbox(time) {
   const items = state.inbox.items.filter((item) => logic.waitsForUser(item) !== others);
   const search = $('search').value;
   const found = logic.inboxGroups(items.filter((item) => logic.keepsInbox(item, inboxFilter) && logic.matchesInbox(item, search)));
-  patchChildren($('filters'), [refreshButton(), ...inboxFilters(items), checked ? h('span', { class: 'time', 'data-key': 'checked' }, `checked ${logic.duration(time - checked)} ago`) : null].filter(Boolean));
+  const which = (key, label, on) => h('button', { type: 'button', class: 'filter', 'data-key': key, 'data-do': 'inbox-which', 'aria-pressed': String(others === on) },
+    label, ' ', h('span', { class: 'count' }, String(state.inbox.items.filter((item) => logic.waitsForUser(item) !== on).length)));
+  patchChildren($('filters'), [which('waiting', 'For you', false), which('others', 'Other PRs', true), refreshButton(),
+    checked ? h('span', { class: 'time', 'data-key': 'checked' }, `checked ${logic.duration(time - checked)} ago`) : null, inboxFilters(items)].filter(Boolean));
   for (const select of $('filters').querySelectorAll('select')) {
-    select.value = inboxFilter[select.name];
+    const value = select.name === 'author' && inboxFilter.by ? `by:${inboxFilter.by}` : inboxFilter[select.name];
+    if (select.value !== value) {
+      select.value = value;
+    }
   }
   const parts = found.map(({ project, items: list }) => h('section', { 'data-key': `p${project}` }, view.inboxHead(project, list.length, folded.has(project)),
     folded.has(project) ? null : h('ul', { class: 'rows' }, ...list.map((item) => view.inboxRow(item, state.tasks.find(({ id }) => id === item.task), { time, selected: item.task !== 0 && item.task === taskID, changing: changing.has(item.url), description: descriptions.get(`list ${item.url}`) })))));
@@ -561,20 +566,12 @@ const actions = {
     const { task } = await (await post(`/api/inbox/${id}/start`)).json();
     say(`Task #${task} started.`);
   },
-  'inbox-by': ({ key }) => {
-    inboxFilter.by = inboxFilter.by === key ? '' : key;
-    drawTasks();
-  },
   'inbox-which': ({ key }) => {
     others = key === 'others';
     drawTasks();
   },
   'inbox-fold': ({ project }) => {
     folded.toggle(project);
-    drawTasks();
-  },
-  'inbox-ready': () => {
-    inboxFilter.ready = !inboxFilter.ready;
     drawTasks();
   },
   'inbox-draft': async ({ id, draft }) => {
@@ -999,6 +996,10 @@ function pickDigit(event) {
 $('filters').addEventListener('change', ({ target }) => {
   if (target.name === 'kind') {
     setKind(target.value);
+  } else if (target.name === 'author') { // People and Bots are in the list of the authors; a login has no colon
+    const group = target.value.startsWith('by:');
+    inboxFilter.by = group ? target.value.slice(3) : '';
+    inboxFilter.author = group ? '' : target.value;
   } else {
     inboxFilter[target.name] = target.value;
   }

@@ -1038,8 +1038,8 @@ export function matchesInbox(item, search) {
 
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
-/** Says whether the filters keep an item of the inbox. by is 'people', 'bots' or empty; an empty author or label means all. */
-export const keepsInbox = (item, { by, author, label, ready }) => (!ready || !item.draft) && (!by || item.bot === (by === 'bots'))
+/** Says whether the filters keep an item of the inbox. by is 'people', 'bots' or empty, and draft is 'ready', 'draft' or empty; an empty author or label means all. */
+export const keepsInbox = (item, { by, author, label, draft }) => (!draft || item.draft === (draft === 'draft')) && (!by || item.bot === (by === 'bots'))
   && (!author || same(item.author, author)) && (!label || item.labels.some(({ name }) => same(name, label)));
 
 /** Returns the authors and the labels to choose from, each once and by name. One that is chosen stays, also without an item. */

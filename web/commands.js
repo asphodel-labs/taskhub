@@ -42,7 +42,7 @@ function ofTask(task, autopilot) {
   const question = task.questions.find((one) => one.document);
   return [
     task.to_check && command('done', 'The result is right', { do: 'confirm', task: id, finished: task.finished_at }),
-    question && command('document', `Read ${question.document}`, { do: 'document', question: question.id }),
+    question && command('document', `Read ${question.document}`, { do: 'document', task: id, question: question.id }),
     can.open && command('session', 'Open the session in agterm', { do: 'open', task: id }),
     !logic.isDone(task) && !autopilot && command('autopilot', task.autopilot ? 'Switch it off for this task' : 'Switch it on for this task', { do: 'autopilot-task', task: id, on: !task.autopilot }),
     can.stop && command('stop', 'Interrupt the agent', { do: 'stop', task: id, run, turnNo }),
@@ -82,7 +82,7 @@ const ofHub = ({ tab, older, autopilot }, isCovered) => [
   command('new', 'New task', { do: 'new' }),
   !isCovered && ['pulls', 'inbox'].includes(tab) && command('refresh', 'Ask GitHub again', { do: 'refresh' }),
   !isCovered && tab === 'done' && command('older', older ? 'Show only the last 24 hours' : 'Show older tasks', { do: 'older' }),
-  command('autopilot all', autopilot ? 'Switch it off for all tasks' : 'Switch it on for all tasks', { do: 'autopilot' }),
+  command('autopilot all', autopilot ? 'Switch it off for all tasks' : 'Switch it on for all tasks', { do: 'autopilot', on: !autopilot }), // on is for again()
   command('help', 'All keys', { do: 'help' }),
 ];
 

@@ -413,7 +413,7 @@ export function keyOf({ key, code, ctrlKey, metaKey, altKey, shiftKey }, inField
 }
 
 /** Says whether a key goes away from a question. Autopilot may go on with it then. */
-export const isLeaving = (key) => ['ArrowLeft', '[', ']', 'Tab', 'Shift+Tab', 'Escape', ' ', ':', '?', '/', 'i'].includes(key);
+export const isLeaving = (key) => ['ArrowLeft', '[', ']', 'Tab', 'Shift+Tab', 'Escape', ' ', ':', '?', '/', '^f', '^n', 'i'].includes(key);
 
 /** Returns what Enter does on an answer: 'pick', 'send' if it is picked already, or '' while the key is held down: it must
  * not pick and send. */

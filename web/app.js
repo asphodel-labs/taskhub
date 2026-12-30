@@ -632,7 +632,16 @@ const actions = {
     }
     putIntoBox(target, entry.text, entry.question);
   },
-  document: ({ question }) => openDocument(Number(question)),
+  document: async ({ task, question }) => { // a command can be for a task that is not open
+    if (task && Number(task) !== taskID) {
+      await go(tab === 'chat' ? 'tasks' : tab, Number(task));
+    }
+    if (shown) {
+      await openDocument(Number(question));
+    } else {
+      tell('The task did not arrive yet. Try again.');
+    }
+  },
   'close-document': closeDocument,
   'send-notes': async ({ question }) => {
     review.finish();
@@ -1223,7 +1232,7 @@ const changes = changesView({
   back() {
     leaveChanges();
     if (changesFrom === 'list' || !focusSide()) {
-      keys.focusList();
+      keys.focusList(null); // the row of the pull request, also if a task is open
     }
   },
 }, logic.folds(localStorage, changesKey, 1000));

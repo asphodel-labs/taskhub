@@ -660,8 +660,10 @@ export function changesView(on, folds) {
     again: (node) => decide(node, true),
     reply(node) {
       const { thread } = node.closest('[data-thread]').dataset;
-      setReply(thread, '');
-      drawTalk();
+      if (!replies.has(thread)) { // a text that the user has begun stays
+        setReply(thread, '');
+        drawTalk();
+      }
       body.querySelector(`[data-thread="${CSS.escape(thread)}"] textarea`).focus();
     },
     'reply-cancel'(node) {

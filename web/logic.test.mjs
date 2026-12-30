@@ -207,7 +207,7 @@ test('names of keys', () => {
 });
 
 test('which keys leave a question to autopilot', () => {
-  assert.deepEqual(['ArrowLeft', '[', ']', 'Tab', 'Escape', ' ', ':', '?'].filter((key) => !logic.isLeaving(key)), []);
+  assert.deepEqual(['ArrowLeft', '[', ']', 'Tab', 'Escape', ' ', ':', '?', '/', '^f', '^n'].filter((key) => !logic.isLeaving(key)), []);
   assert.deepEqual(['ArrowDown', 'ArrowUp', 'Enter', '^d', 'g', ''].filter(logic.isLeaving), []);
 });
 
@@ -249,7 +249,8 @@ test('the commands of a task', () => {
   const run = { id: 'r', turn: 'busy', turn_no: 2, state: 'active', session: true };
   assert.deepEqual(namesOf({ task: task({ run }) }), ['session', 'autopilot', 'stop', 'close', ...ofHub]);
   assert.deepEqual(namesOf({ task: task({ run, state: 'done', to_check: true, needs_you: true }) }).slice(0, 2), ['done', 'session']);
-  assert.ok(namesOf({ task: task({ run, questions: [question({ document: 'plan.md' })] }) }).includes('document'));
+  const [read] = commands({ task: task({ run, questions: [question({ id: 6, document: 'plan.md' })] }) }, hubIs);
+  assert.deepEqual([read.name, read.data], ['document', { do: 'document', task: '1', question: '6' }]); // its task may not be the open one
   assert.ok(!namesOf({ task: task({ run }) }, { autopilot: true }).includes('autopilot'));
   const [stop] = commands({ task: task({ run }) }, hubIs).filter(({ name }) => name === 'stop');
   assert.deepEqual(stop.data, { do: 'stop', task: '1', run: 'r', turnNo: '2' }); // as the data of the button
@@ -273,6 +274,8 @@ test('commands of a view over the page, and one that is over', () => {
   const stop = now.find(({ name }) => name === 'stop');
   assert.equal(again(now, stop), stop);
   assert.equal(again(commands({ task: task({ run: { ...run, turn_no: 3 } }) }, hubIs), stop), null); // it was for another turn
+  const all = now.find(({ name }) => name === 'autopilot all');
+  assert.equal(again(commands({}, { ...hubIs, autopilot: true }), all), null); // another page has switched it on: it would go off
   assert.equal(byLeader(now, ['document', 'changes']), null);
   assert.equal(byLeader([{ name: 'copy shop#7' }, { name: 'copy shop#8' }], ['copy']).name, 'copy shop#7');
 });

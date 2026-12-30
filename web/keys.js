@@ -174,9 +174,7 @@ export function keyboard(on) {
         return;
     }
     if (target.closest('.list') || !target.closest('.side') && !isOpen()) {
-      if (['ArrowDown', 'ArrowUp', 'ArrowRight', 'Enter'].includes(key)) {
-        on.stay();
-      }
+      on.stay();
       pressInList(event, key);
     } else if (!form.shown() && on.pressAnswer(event, key) || scroll(form.shown() ? $('task-form') : side, key)) {
       stop(event);
@@ -188,11 +186,9 @@ export function keyboard(on) {
       review.press(event, key);
     } else if (changes.shown()) {
       changes.press(event, key);
-    } else if (field === $('search') && (key === 'Tab' || event.key === 'Enter')) {
+    } else if (field === $('search') && (key === 'Tab' || event.key === 'Enter') && rows().length > 0) {
       stop(event);
-      if (rows().length > 0) {
-        focusRow(rows()[0]);
-      }
+      focusRow(rows()[0]);
     } else if (field === $('text') && !on.picksSkill() && (key === 'Tab' || key === 'Shift+Tab')) {
       stop(event);
       if (key === 'Shift+Tab' || !on.focusSide()) {

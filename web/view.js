@@ -257,7 +257,7 @@ export function taskHead({ task, messages, time, autopilot, described }) {
     h('div', { class: 'tools' }, ...taskButtons(task, autopilot)),
     h('div', { class: 'line facts' }, projectName('span', task.project), number(task.id), h('span', { class: `chip ${key}` }, label), ...leftChips(task),
       reported ? h('span', { class: 'time' }, `reported ${logic.duration(time - reported)} ago`) : null),
-    h('p', { class: 'step' }, logic.headline(task, queued)),
+    h('p', { class: 'step' }, logic.headline(task, queued, time)),
     ...logic.pullOrder(task.pulls).map((pull) => h('div', { class: 'pulls', 'data-key': `pr${pull.id}` }, ...pullLines(pull, time, 'side', described(pull.url)))),
   ];
 }

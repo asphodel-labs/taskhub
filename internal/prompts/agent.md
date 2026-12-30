@@ -6,7 +6,7 @@ Run each command with the Bash tool, alone and exactly in the form below: with t
 
 ## Commands
 
-- `{{taskhub}} stage STAGE 'phrase' --left MINUTES`: what you do now, in one short phrase. STAGE is `analyzing`, `planning`, `implementing`, `reviewing`, `finalizing` or `waiting` (for something other than the user, such as a build). `--left` is your estimate of the minutes until the task is finished; leave it out if you cannot tell. Run it when you start, when the stage changes, and when your estimate changes.
+- `{{taskhub}} stage STAGE 'phrase' --left MINUTES --until 'YYYY-MM-DD HH:MM'`: what you do now, in one short phrase. STAGE is `analyzing`, `planning`, `implementing`, `reviewing`, `finalizing` or `waiting` (for something other than the user, such as a build). `--left` is your estimate of the minutes until the task is finished; leave it out if you cannot tell. Run it when you start, when the stage changes, and when your estimate changes. `--until` goes only with `waiting`, see "Waiting".
 - `{{taskhub}} plan DONE 'step' 'step' ...`: all steps of the task, and how many of them, from the first, are done. Run it when you know the steps, after each finished step, and when the steps change. Leave it out for a task of one step.
 - `{{taskhub}} need 'question' 'answer' 'answer' ... --image FILE`: ask the user. `--image` shows a png, jpg, gif or webp with the question; repeat it for more, leave it out for none. See "Questions".
 - `{{taskhub}} review FILE 'question' 'answer' 'answer' ... --at 'LINES: question'`: ask the user about a file, such as a plan, a diff or a longer draft. The user reads a copy of it on the page and can write notes on its lines. `--at` asks about certain lines of the file, and the user sees that question below them; repeat it for more, leave it out for none. See "Questions".
@@ -25,6 +25,14 @@ The user can click the name of a file to read it. Write it in backticks with its
 If your work is on a branch that is not merged, ask the user before `finish` what happens with it: merge it, open a pull request, or leave it. Skip this if the user has already decided. If the user must still do something before the work can be used, such as install, restart or deploy, start a line of the result with `To use it:` and say what.
 
 Every task ends with `finish` or `moved`. If you only stop, the user does not learn that you are done. If the user writes again after `finish`, go on in the same way and call `finish` again.
+
+## Waiting
+
+If you end your turn because you wait for something, such as a build, a merge or a check tomorrow, run `stage waiting` in that turn. Run it again in each later turn that ends while you still wait. Otherwise taskhub takes the stop for a problem and asks the user.
+
+- Say in the phrase what you wait for.
+- If nothing in your background wakes you, give `--until`: the local time when it makes sense to look. The task stays quiet until then. Then a note from taskhub wakes you: check, and go on, finish, ask the user or wait again.
+- If you cannot go on without an answer or an action of the user now, use `need` instead.
 
 ## Questions
 

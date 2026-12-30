@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Stages are the stages of a task that an agent can report.
@@ -33,6 +34,13 @@ var (
 // SetStage stores what the agent does now. leftMin is its estimate of the minutes left, or nil if
 // it gave none; then an earlier estimate stays.
 func (s *Store) SetStage(ctx context.Context, c Caller, stage, phrase string, leftMin *int64) error {
+	return s.SetStageUntil(ctx, c, stage, phrase, leftMin, 0)
+}
+
+// SetStageUntil is SetStage with the time until which the agent waits, in Unix milliseconds, or 0. If the turn ends
+// after the stage "waiting", nobody is asked what the stop means: until that time, when HandleSilence wakes the agent,
+// or without a time as long as something runs in the background.
+func (s *Store) SetStageUntil(ctx context.Context, c Caller, stage, phrase string, leftMin *int64, until int64) error {
 	return s.report(ctx, c, func(tx *sql.Tx, t Task) error {
 		if leftMin != nil {
 			now := nowMS()
@@ -45,11 +53,18 @@ func (s *Store) SetStage(ctx context.Context, c Caller, stage, phrase string, le
 				return err
 			}
 		}
-		if t.Stage == stage && t.Phrase == phrase {
+		if _, err := change(ctx, tx, "save wait", `UPDATE runs SET wait_turn = iif(?, turn_no, 0) WHERE id = ?`, stage == "waiting", c.RunID); err != nil {
+			return err
+		}
+		if t.Stage == stage && t.Phrase == phrase && t.WaitUntil == until {
 			return nil
 		}
-		if _, err := change(ctx, tx, "save stage", `UPDATE tasks SET stage = ?, phrase = ? WHERE id = ?`, stage, phrase, t.ID); err != nil {
+		if _, err := change(ctx, tx, "save stage", `UPDATE tasks SET stage = ?, phrase = ?, wait_until = nullif(?, 0) WHERE id = ?`,
+			stage, phrase, until, t.ID); err != nil {
 			return err
+		}
+		if until != 0 {
+			phrase += time.UnixMilli(until).Format(" (until 2006-01-02 15:04)")
 		}
 		return addEntry(ctx, tx, t.ID, AuthorAgent, KindStage, stage+": "+phrase)
 	})

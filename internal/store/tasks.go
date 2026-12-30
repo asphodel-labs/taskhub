@@ -47,6 +47,7 @@ type Task struct {
 	StepsDone   int
 	LeftMin     *int64 // nil if the agent gave no estimate
 	LeftAt      int64
+	WaitUntil   int64 // when the hub wakes the agent, if the agent gave a time with its stage "waiting"
 	Autopilot   bool
 	Result      string
 	ResultKind  ResultKind
@@ -143,10 +144,10 @@ func getTask(ctx context.Context, q querier, id int64) (Task, error) {
 	var t Task
 	var steps string
 	err := q.QueryRowContext(ctx, `SELECT id, title, project_path, state, stage, phrase, steps, steps_done,
-		left_min, coalesce(left_at, 0), autopilot, result, result_kind, unread, draft, draft_question, created_at, coalesce(finished_at, 0), is_review
+		left_min, coalesce(left_at, 0), autopilot, result, result_kind, unread, draft, draft_question, created_at, coalesce(finished_at, 0), is_review, coalesce(wait_until, 0)
 		FROM tasks WHERE id = ?`, id).
 		Scan(&t.ID, &t.Title, &t.ProjectPath, &t.State, &t.Stage, &t.Phrase, &steps, &t.StepsDone,
-			&t.LeftMin, &t.LeftAt, &t.Autopilot, &t.Result, &t.ResultKind, &t.ToCheck, &t.Draft, &t.DraftQuestion, &t.CreatedAt, &t.FinishedAt, &t.Review)
+			&t.LeftMin, &t.LeftAt, &t.Autopilot, &t.Result, &t.ResultKind, &t.ToCheck, &t.Draft, &t.DraftQuestion, &t.CreatedAt, &t.FinishedAt, &t.Review, &t.WaitUntil)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
 	}
@@ -184,7 +185,7 @@ func setTaskState(ctx context.Context, tx *sql.Tx, id int64, to TaskState) error
 		}
 		if _, err := change(ctx, tx, "reopen task",
 			`UPDATE tasks SET state = ?, result = '', result_kind = '', reported = 0, unread = 0, finished_at = NULL,
-			left_min = NULL, left_at = NULL WHERE id = ?`, to, id); err != nil {
+			left_min = NULL, left_at = NULL, wait_until = NULL WHERE id = ?`, to, id); err != nil {
 			return err
 		}
 		// a text that reopened the task earlier is not the reason this time

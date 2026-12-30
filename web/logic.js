@@ -37,7 +37,21 @@ export function status(task, now) {
       return { key: task.result_kind, mark: task.result_kind === 'bad' ? 'bad' : 'good', label: resultLabel(task.result_kind), text: plain(task.result) };
   }
   const key = task.stage || 'working';
-  return { key, mark: key === 'waiting' ? 'wait' : 'work', label: labels[key], text: key === 'waiting' ? task.phrase : step(task) };
+  return { key, mark: key === 'waiting' ? 'wait' : 'work', label: labels[key], text: key === 'waiting' ? waitText(task, now) : step(task) };
+}
+
+/** Says until when a task waits, if the agent gave a time that has not come yet, and for what. */
+function waitText({ wait_until: until, phrase }, now) {
+  return until > now ? `Until ${dayAndClock(until, now)} · ${phrase}` : phrase;
+}
+
+function dayAndClock(at, now) {
+  const next = new Date(now);
+  next.setDate(next.getDate() + 1);
+  const date = new Date(at).toDateString();
+  const day = date === new Date(now).toDateString() ? '' : date === next.toDateString() ? 'tomorrow '
+    : `${new Date(at).toLocaleDateString('en', { weekday: 'short', day: 'numeric', month: 'short' })} `;
+  return day + clock(at);
 }
 
 /** Returns what is left to do after a task is finished, as the labels of its row. A session stays open until the user
@@ -529,7 +543,7 @@ export function conversation(messages, task) {
 export function foldNotes(entries) {
   const list = [];
   for (const entry of entries) {
-    const isNote = entry.kind === 'note' && entry.author === 'system' && entry.recipient === 'task' && entry.state !== 'uncertain';
+    const isNote = entry.kind === 'note' && entry.author === 'system' && entry.recipient === 'task' && entry.state !== 'uncertain' && entry.text.startsWith('Task #');
     if (isNote && list.at(-1)?.notes) {
       list.at(-1).notes.push(entry);
     } else {
@@ -556,7 +570,7 @@ export function stageOf(text) {
 }
 
 /** Returns the line below the title of a task. queued is how many texts of the user wait for its next session. */
-export function headline(task, queued) {
+export function headline(task, queued, now) {
   switch (task.state) {
     case 'lost': {
       const wait = queued === 0 ? 'Start again, or write below what to do next.'
@@ -569,6 +583,9 @@ export function headline(task, queued) {
       return `${resultLabel(task.result_kind)}. ${task.branch ? `${branchText(task.branch)} ` : ''}${task.worktrees?.length > 0 ? `${worktreeText(task.worktrees)} ` : ''}Write below to continue under the same number.`;
     case 'new': case 'opening':
       return 'A session with an agent opens.';
+  }
+  if (task.stage === 'waiting' && task.wait_until > now && !task.needs_you) {
+    return `${waitText(task, now)}. You need to do nothing: the hub wakes the agent then.`;
   }
   return step(task) || 'The agent works.';
 }

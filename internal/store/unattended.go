@@ -14,9 +14,17 @@ import (
 // noLastWords is the text of the question about a stop without last words.
 const noLastWords = "The agent stopped without a word. What should it do?"
 
+const (
+	// wakeNote is what an agent gets at the time that it gave with its stage "waiting".
+	wakeNote = "The time until which you wait has come. Check now what you wait for. Then go on, finish, ask the user, or report the stage waiting again with a new time."
+	// notWoken is the text of the question if the agent did not get it.
+	notWoken = "The agent wanted to go on now, but the hub could not wake it. Write to it what to do, or open its session."
+)
+
 // HandleSilence deals with the last stop of a task's agent, if silentRun finds one. It queues the text
 // that notice returns for the router, once for each stop. If the router has not settled the stop within
-// wait, it shows the agent's last words to the user as a question.
+// wait, it shows the agent's last words to the user as a question. If the agent gave a time until which it waits, and
+// it has come, HandleSilence wakes the agent instead of asking the router, and asks the user if the agent does not start.
 func (s *Store) HandleSilence(ctx context.Context, taskID int64, now time.Time, wait time.Duration, notice func(Task, Run) string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		run, err := silentRun(ctx, tx, taskID, now.UnixMilli())
@@ -26,11 +34,24 @@ func (s *Store) HandleSilence(ctx context.Context, taskID int64, now time.Time, 
 		if err != nil {
 			return err
 		}
-		if run.AskedTurn != run.TurnNo {
-			task, err := getTask(ctx, tx, taskID)
+		task, err := getTask(ctx, tx, taskID)
+		if err != nil {
+			return err
+		}
+		if run.WaitTurn == run.TurnNo && task.WaitUntil != 0 {
+			id, err := addMessage(ctx, tx, Message{TaskID: taskID, Recipient: ToTask, Author: AuthorSystem, Kind: KindNote,
+				Body: wakeNote, State: MessageQueued})
 			if err != nil {
 				return err
 			}
+			if _, err := change(ctx, tx, "end wait", `UPDATE tasks SET wait_until = NULL WHERE id = ?`, taskID); err != nil {
+				return err
+			}
+			// the router can have judged this stop before
+			_, err = change(ctx, tx, "save wake", `UPDATE runs SET wait_turn = 0, settled_turn = 0, asked_turn = turn_no, notice_id = ? WHERE id = ?`, id, run.ID)
+			return err
+		}
+		if run.AskedTurn != run.TurnNo {
 			id, err := addMessage(ctx, tx, Message{Recipient: ToRouter, Author: AuthorSystem, Kind: KindNote,
 				Body: notice(task, run), State: MessageQueued})
 			if err != nil {
@@ -47,7 +68,9 @@ func (s *Store) HandleSilence(ctx context.Context, taskID int64, now time.Time, 
 			return err
 		}
 		author, words := AuthorAgent, run.LastWords
-		if strings.TrimSpace(words) == "" {
+		if asked.Recipient == ToTask {
+			author, words = AuthorSystem, notWoken
+		} else if strings.TrimSpace(words) == "" {
 			author, words = AuthorSystem, noLastWords
 		}
 		_, err = addQuestion(ctx, tx, run, author, Question{Source: SourceSilence, Text: words})

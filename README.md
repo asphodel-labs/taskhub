@@ -226,6 +226,13 @@ With the worktree goes its local branch, if its changes are in the main branch o
 - an approval that you wrote in Chat, such as "push it": the agent gets it only after your click under the task
 - a finished task to check, see above
 
+**A task that waits.** An agent can wait for something other than you, such as a build or a check tomorrow. The task then shows "Waiting" and what it waits for. You need to do nothing.
+
+- If the agent gave a time, the task shows it, as in "Until tomorrow 09:00". Until then the task does not ask for your attention. Then the hub wakes the agent: it checks, and goes on, finishes, asks you or waits again.
+- If it gave no time, the task stays quiet as long as something of the agent runs in the background. Otherwise the hub finds out what the stop means, and asks you if that is not clear.
+- You can write to the task at any time. To change the time, tell the agent.
+- The session must stay open: the hub cannot wake an agent whose session is closed. If the agent does not wake up, the task asks you.
+
 **Review a document.** An agent can ask you about a plan, a diff or a draft. The task then has a card "Needs your review" with the button Open document.
 
 - The document covers the page. Click a paragraph or a line to write a note, or "Whole file" at the top for a note on all of it. With the keyboard: `j` and `k` move, Enter writes a note, Tab or Cmd+Enter keeps it, and Esc goes back to the task. While you write a note, Esc cancels what you typed.

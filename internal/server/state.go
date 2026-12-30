@@ -43,6 +43,7 @@ type taskJSON struct {
 	NeedsYou    bool             `json:"needs_you"`
 	Stage       string           `json:"stage"`
 	Phrase      string           `json:"phrase"`
+	WaitUntil   int64            `json:"wait_until"` // when the hub wakes the agent that waits, 0 for no time
 	Steps       []string         `json:"steps"`
 	StepsDone   int              `json:"steps_done"`
 	LeftMin     *int64           `json:"left_min"` // as the agent said, null without an estimate
@@ -234,7 +235,7 @@ func (s *Server) task(r *http.Request) (any, string, error) {
 
 func (s *Server) taskJSON(c store.TaskCard) (taskJSON, error) {
 	t := taskJSON{ID: c.ID, Title: c.Title, Project: s.project(c.ProjectPath), State: c.State, NeedsYou: c.NeedsUser(),
-		Stage: c.Stage, Phrase: c.Phrase, Steps: c.Steps, StepsDone: c.StepsDone, LeftMin: c.LeftMin, LeftAt: c.LeftAt,
+		Stage: c.Stage, Phrase: c.Phrase, WaitUntil: c.WaitUntil, Steps: c.Steps, StepsDone: c.StepsDone, LeftMin: c.LeftMin, LeftAt: c.LeftAt,
 		Autopilot: c.Autopilot, Result: c.Result, ResultKind: c.ResultKind, ToCheck: c.ToCheck, Draft: c.Draft, DraftFor: c.DraftQuestion,
 		CreatedAt: c.CreatedAt, FinishedAt: c.FinishedAt, ClosedAt: c.ClosedAt, WaitedMS: c.Waited, LeftWaited: c.LeftWaited, WaitingText: c.Texts,
 		Run:       runJSON{ID: c.Run.ID, State: c.Run.State, Turn: c.Run.Turn, TurnNo: c.Run.TurnNo, Session: c.Session},

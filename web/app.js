@@ -1,6 +1,7 @@
 import { changesView } from '/changes.js';
 import { atEnd, drawInto, h, icon, mayFollow, patchChildren, setText } from '/dom.js';
 import { taskForm } from '/form.js';
+import { keyboard } from '/keys.js';
 import * as logic from '/logic.js';
 import { reader } from '/review.js';
 import * as view from '/view.js';
@@ -30,6 +31,8 @@ let taskID = 0; // of the open task, 0 if there is none
 let lastDay = null; // the last answer of /api/quiet: {..., etag}, only while the tab shows it
 let shown = null; // the last answer of /api/tasks/{id} for it: {now, task, messages, etag}
 let arriving = false; // the open task has not been drawn yet
+let takesFocus = false; // it gets the focus then: the user has not gone elsewhere since
+let changesFrom = 'list'; // where the user was before the changes of a pull request: 'list' or 'side'
 let closed = false; // another server has this address now
 const bars = new Map(); // of each task: what logic.steady needs
 const picks = new Map(); // of each question: what the user has done in its options, {at, picked}
@@ -207,6 +210,10 @@ function setKind(chosen) {
 
 /** Draws the list on the left. Between two answers of the server only its times and bars change. */
 function drawTasks() {
+  keys.keepRow(drawList);
+}
+
+function drawList() {
   const time = now();
   if (tab === 'pulls') {
     drawPulls(time);
@@ -428,6 +435,7 @@ function go(name, id = 0) {
     taskID = id;
     shown = null;
     arriving = id !== 0;
+    takesFocus = arriving;
   }
   draw();
   if (moves && startsAtTop()) {
@@ -438,26 +446,40 @@ function go(name, id = 0) {
   return poll();
 }
 
-/** Is called when the conversation of a task is here. The user can answer at once with the keys, or read on. If there
- * are several questions, the user chooses one first: the end shows another one than the first. */
+/** Is called when the conversation of a task is here. The user can answer at once with the keys, or read on. */
 function arrive() {
   toEnd();
-  const from = document.activeElement;
-  if (!from?.closest('input, textarea, #menu')) {
-    const target = logic.keyTarget(shown.task.questions, 0);
-    const option = target && $('side').querySelector(`[data-question="${target.id}"][role=radio][tabindex="0"]`);
-    if (option) {
-      option.focus(); // and comes into view
-    } else {
-      $('side-title').focus({ preventScroll: true });
-    }
+  if (takesFocus && !document.activeElement?.closest('input, textarea, #menu')) {
+    focusSide();
   }
 }
 
+/** Gives the focus to the right side. If a task has several questions, the user chooses one first: the end shows another
+ * one than the first. Returns false if the page is too narrow to show it. */
+function focusSide() {
+  if (form.shown()) {
+    $('form-title').focus({ preventScroll: true });
+    return true;
+  }
+  if (!$('side').checkVisibility()) {
+    return false;
+  }
+  const target = taskID && shown ? logic.keyTarget(shown.task.questions, 0) : null;
+  const option = target && $('side').querySelector(`[data-question="${target.id}"][role=radio][tabindex="0"]`);
+  if (option) {
+    option.focus(); // and comes into view
+  } else {
+    $('side-title').focus({ preventScroll: true });
+  }
+  return true;
+}
+
+/** Closes what is open on the right side, and goes to its row. */
 function back() {
-  const from = taskID;
+  const from = form.shown() ? `f${form.shown()}` : `t${taskID}`;
   go(tab);
-  ($('tasks').querySelector(`[data-key="${from}"] .link`) ?? $('side-title')).focus({ preventScroll: true });
+  $('side-title').focus({ preventScroll: true }); // if the list has no row, or does not show
+  keys.focusList(from);
 }
 
 /** Asks before something that cannot be undone. choices is an element with more to choose, or null. Without no there is only one button. */
@@ -544,7 +566,7 @@ const actions = {
     await setDraft(logic.pullPath(state.pulls.find((one) => one.url === url)), url, draft === 'true');
   },
   'copy-link': ({ url }) => { // returns nothing to wait for: a slow hub must not stop the next copy
-    navigator.clipboard.writeText(url).then(() => say('The link is copied.'), () => showLink(url));
+    navigator.clipboard.writeText(url).then(() => tell('The link is copied.'), () => showLink(url));
   },
   'inbox-hide': ({ id }) => post(`/api/inbox/${id}/hide`),
   'inbox-approve': async ({ id }) => {
@@ -680,8 +702,29 @@ const actions = {
     return poll();
   },
   tab: ({ tab: name }) => {
+    leaveChanges();
     go(name);
   },
+  new: () => {
+    leaveChanges();
+    if (taskID || form.shown()) {
+      go(tab);
+    }
+    area.focus();
+  },
+  'next-need': () => {
+    leaveChanges();
+    const next = logic.nextNeed(state.tasks, state.forms, { task: form.shown() ? 0 : taskID, form: form.shown() });
+    if (!next || next.form === form.shown() || !form.shown() && next.task === taskID) {
+      tell(next ? 'Nothing else needs you.' : 'Nothing needs you now.');
+    } else if (next.task) {
+      go('tasks', next.task);
+    } else {
+      go('tasks');
+      openForm(next.form);
+    }
+  },
+  help: () => keys.help(),
 };
 
 /** Does what a click asks for. The same click counts again only when the hub has answered and the page shows it. */
@@ -766,13 +809,14 @@ menu.addEventListener('click', hideMenu);
 
 menu.addEventListener('keydown', (event) => {
   event.stopPropagation(); // the other keys of the page are for what is behind the menu
-  if (event.key === 'Escape' || event.key === 'Tab') {
+  const key = logic.keyOf(event, false);
+  if (['Escape', 'Tab', 'Shift+Tab'].includes(key)) {
     event.preventDefault();
     hideMenu();
     return;
   }
   const items = [...menu.children];
-  const to = logic.menuMove(event.key, items.indexOf(document.activeElement), items.length);
+  const to = logic.menuMove(key, items.indexOf(document.activeElement), items.length);
   if (to >= 0) {
     event.preventDefault();
     items[to].focus();
@@ -851,54 +895,40 @@ $('side').addEventListener('pointerdown', (event) => {
   }
 });
 
-document.addEventListener('keydown', (event) => {
-  if (changes.shown()) { // the keys below are for what is behind it
-    if (!closed && !$('dialog').open && !event.isComposing) {
-      changes.press(event);
-    }
-    return;
+/** Handles a key in the conversation of a task. Returns false if it is not for the answers of its questions. */
+function pressAnswer(event, key) {
+  const options = taskID ? [...$('side').querySelectorAll('[role=radio]')] : [];
+  const at = options.indexOf(event.target.closest('[role=radio]'));
+  if (options.length > 0 && (key === 'ArrowDown' || key === 'ArrowUp')) {
+    const first = options.filter(({ tabIndex }) => tabIndex === 0).at(key === 'ArrowDown' ? 0 : -1);
+    const { question, index } = (at < 0 ? first : options[logic.menuMove(key, at, options.length)]).dataset;
+    touch(Number(question));
+    focusOption(Number(question), Number(index));
+    return true;
   }
-  if (closed || !state || !taskID || $('dialog').open || event.isComposing) {
-    return;
-  }
-  if (review.shown()) { // the keys below are for the task, which the user does not see now
-    review.press(event);
-    return;
-  }
-  const node = event.target.closest('.card[data-question]');
-  if (node && !['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) {
-    touch(Number(node.dataset.question));
-  }
-  const byDigit = logic.keyPick(event, openTask()?.questions ?? [], Number(node?.dataset.question ?? 0));
-  if (byDigit) {
-    event.preventDefault();
-    touch(byDigit.id);
-    pick(byDigit.id, byDigit.index);
-    return;
-  }
-  if (event.ctrlKey || event.metaKey || event.altKey) {
-    return;
-  }
-  const radio = event.target.closest('[role=radio]');
-  if (radio) {
-    const question = questionOf(Number(radio.dataset.question));
-    const does = question && logic.optionKey(event, { at: Number(radio.dataset.index), picked: pickOf(question).picked, count: question.options.length });
-    if (!does) {
-      return;
-    }
-    event.preventDefault();
-    if (does.at !== undefined) {
-      focusOption(question.id, does.at);
-    } else if (does.pick !== undefined) {
-      pick(question.id, does.pick);
-    } else if (does.send) {
+  const question = at >= 0 && key === 'Enter' ? questionOf(Number(options[at].dataset.question)) : null;
+  if (question) {
+    const index = Number(options[at].dataset.index);
+    const does = logic.enterOn(event.repeat, index, pickOf(question).picked);
+    if (does === 'pick') {
+      pick(question.id, index);
+    } else if (does === 'send') {
       act({ do: 'reply', question: String(question.id) });
     }
-  } else if (event.key === 'Escape' && !event.target.closest('input, textarea')) {
-    event.preventDefault();
-    back();
   }
-});
+  return question !== null;
+}
+
+/** Picks an answer with ⌥1 to ⌥9, also from the text box. */
+function pickDigit(event) {
+  const card = event.target.closest('.card[data-question]');
+  const found = taskID ? logic.keyPick(event, openTask()?.questions ?? [], Number(card?.dataset.question ?? 0)) : null;
+  if (found) {
+    touch(found.id);
+    pick(found.id, found.index);
+  }
+  return found !== null;
+}
 
 $('filters').addEventListener('change', ({ target }) => {
   if (target.name === 'kind') {
@@ -911,22 +941,6 @@ $('filters').addEventListener('change', ({ target }) => {
 $('search').addEventListener('input', () => {
   if (state) {
     drawTasks();
-  }
-});
-
-document.addEventListener('keydown', (event) => {
-  if (closed || !state || $('dialog').open || review.shown() || changes.shown() || !event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.target.closest('input, textarea')) {
-    return; // in a text field these keys move the cursor
-  }
-  if (event.code === 'KeyF' && $('search').checkVisibility()) { // a narrow page can hide the list
-    event.preventDefault();
-    $('search').focus();
-  } else if (event.code === 'KeyN') {
-    event.preventDefault();
-    if (taskID || form.shown()) {
-      go(tab);
-    }
-    area.focus();
   }
 });
 
@@ -1046,7 +1060,9 @@ function drawDocument() {
   }
   const { text, html, unsent_notes: unsent, answered } = reviewEntry(question);
   const can = logic.documentState({ open: opened.open, notes, unsaved: noteDrafts.get(question) !== null, unsent, answered, asked: opened.questions.length });
-  review.draw({ text, html, ...can, edit: can.edit && !opened.sending });
+  can.edit &&= !opened.sending;
+  opened.can = can;
+  review.draw({ text, html, ...can });
 }
 
 /** Closes the document. Its notes stay for the answer. */
@@ -1205,10 +1221,10 @@ const changes = changesView({
   now,
   closed: () => closed,
   back() {
-    changes.hide();
-    setInert('changes', false);
-    draw();
-    $('tasks').focus({ preventScroll: true });
+    leaveChanges();
+    if (changesFrom === 'list' || !focusSide()) {
+      keys.focusList();
+    }
   },
 }, logic.folds(localStorage, changesKey, 1000));
 
@@ -1219,7 +1235,16 @@ function setInert(over, is) {
   }
 }
 
+function leaveChanges() {
+  if (changes.shown()) {
+    changes.hide();
+    setInert('changes', false);
+    draw();
+  }
+}
+
 function showChanges(path, url) {
+  changesFrom = $('side').contains(document.activeElement) || $('side-head').contains(document.activeElement) ? 'side' : 'list';
   setInert('changes', true);
   changes.show(path, url);
 }
@@ -1282,9 +1307,7 @@ function leaveForm() {
 }
 
 function closeForm() {
-  const id = form.shown();
-  go(tab);
-  ($('tasks').querySelector(`[data-key="f${id}"] .link`) ?? $('side-title')).focus({ preventScroll: true });
+  back();
 }
 
 /** Opens a form that has just come, unless the user is busy: then it waits in the list. Closes one that is over. */
@@ -1738,6 +1761,109 @@ const leave = () => [drafts, noteDrafts, formDrafts, pullNoteDrafts].forEach((ke
 document.addEventListener('visibilitychange', () => document.hidden && leave());
 window.addEventListener('pagehide', leave);
 window.addEventListener('focus', () => state && markRead());
+
+// --- the keyboard ---
+
+/** Tells the user something where the user looks now. */
+function tell(text) {
+  if (changes.shown()) {
+    changes.tell(text);
+  } else if (review.shown()) {
+    review.shown().problem = text;
+    drawDocument();
+  } else if (form.shown()) {
+    setText($('form-problem'), text);
+  } else {
+    say(text);
+  }
+}
+
+/** Names what a command is for: the row with the focus, or else the open task. */
+function target() {
+  const row = $('tasks').contains(document.activeElement) ? document.activeElement.closest('li.row') : null;
+  return row ? { task: Number(row.dataset.task ?? 0), row: row.dataset.key } : { task: form.shown() ? 0 : taskID, row: '' };
+}
+
+/** Finds what target has named, as it is now. */
+function find({ task: id, row }) {
+  const task = (shown?.task.id === id ? shown.task : state.tasks.find((one) => one.id === id)) ?? null;
+  const item = state.inbox.items.find((one) => row === `in${one.id}`) ?? null;
+  const pull = state.pulls.find((one) => row === `${one.task ? 'pr' : 'own'}${one.id}`);
+  return { task, item, pulls: pull ? [pull] : id && !item ? logic.pullOrder(state.pulls.filter((one) => one.task === id)) : [] };
+}
+
+function nameOf(what) {
+  if (changes.shown() || review.shown()) {
+    return changes.shown() ? changes.name() : review.shown().name;
+  }
+  if (form.shown() && (!what.row || what.row === `f${form.shown()}`)) {
+    return 'New task';
+  }
+  const { task, item, pulls } = find(what);
+  return task ? `#${task.id} ${task.title}` : item || pulls.length > 0 ? logic.pullName((item ?? pulls[0]).url) : `Hub ${title}`;
+}
+
+/** Returns the commands of the view that covers the page, or of the form of a new task. null means those of what has the name. */
+function own({ row }) {
+  if (changes.shown()) {
+    return changes.commands();
+  }
+  if (form.shown() && (!row || row === `f${form.shown()}`)) {
+    return [{ name: 'submit', about: 'Start this task', run: submitForm, data: { form: form.shown() } }, { name: 'discard', about: 'Discard this new task', data: { do: 'discard-form' } },
+      { name: 'later', about: 'Close the form, it stays in the list', data: { do: 'close-form' } }];
+  }
+  const opened = review.shown();
+  return opened && [
+    opened.can?.edit && opened.notes.length > 0 && { name: 'send', about: opened.questions.length > 0 ? 'Send the answers and notes' : 'Send the notes', data: { do: 'send-notes', question: String(opened.question) } },
+    opened.can?.put && { name: 'put', about: 'Put the notes into the text box', data: { do: 'put-notes', question: String(opened.question) } },
+    { name: 'back', about: 'Back to the task', data: { do: 'close-document' } },
+  ].filter(Boolean);
+}
+
+const keys = keyboard({
+  review, changes, form, act, target, find, nameOf, own, tell, focusSide, pressAnswer, pickDigit,
+  closed: () => closed,
+  ready: () => state !== null,
+  tab: () => tab,
+  task: () => taskID,
+  hub: () => ({ tab, older, autopilot: state.autopilot }),
+  picksSkill: () => !$('skills').hidden && picker.found.length > 0,
+  stay() {
+    takesFocus = false;
+  },
+  /** Closes the document or the changes that cover the page. */
+  leave() {
+    leaveChanges();
+    leaveDocument();
+    draw();
+  },
+  /** Shows the list on a page that is too narrow for both sides. */
+  showList() {
+    if (taskID || form.shown()) {
+      go(tab);
+    }
+    if (!$('tasks').checkVisibility()) {
+      go('tasks');
+    }
+  },
+  write() {
+    (form.shown() ? $('task-form').elements.description : area).focus();
+  },
+  back() {
+    const isOpen = taskID !== 0 || form.shown() !== 0;
+    if (isOpen) {
+      back();
+    }
+    return isOpen;
+  },
+  /** Keeps the question of a card for the user, who does something in it. */
+  touch(node) {
+    const card = !review.shown() && !changes.shown() ? node.closest('.card[data-question]') : null;
+    if (card) {
+      touch(Number(card.dataset.question));
+    }
+  },
+});
 
 // The box grows and pushes the end of the right side out of view.
 let following = true;

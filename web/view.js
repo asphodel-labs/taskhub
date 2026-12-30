@@ -32,7 +32,7 @@ function body(text, html) {
 /** Makes the row of an open task. bar is made by app.js, which remembers how far it was. */
 export function row(task, { time, readAt, autopilot, selected, bar }) {
   const { key, mark, label, text } = logic.status(task, time);
-  return h('li', { class: `row ${key}${selected ? ' selected' : ''}`, 'data-key': task.id, 'data-do': 'show', 'data-task': task.id },
+  return h('li', { tabindex: '-1', class: `row ${key}${selected ? ' selected' : ''}`, 'data-key': task.id, 'data-do': 'show', 'data-task': task.id },
     icon(mark),
     h('div', { class: 'what' },
       h('div', { class: 'line' },
@@ -45,7 +45,7 @@ export function row(task, { time, readAt, autopilot, selected, bar }) {
 }
 
 /** Makes the row of a new task that the user has not submitted yet. */
-export const formRow = (form, { time, selected }) => h('li', { class: `row needs${selected ? ' selected' : ''}`, 'data-key': `f${form.id}`, 'data-do': 'form', 'data-id': form.id },
+export const formRow = (form, { time, selected }) => h('li', { tabindex: '-1', class: `row needs${selected ? ' selected' : ''}`, 'data-key': `f${form.id}`, 'data-do': 'form', 'data-id': form.id },
   icon('ask'),
   h('div', { class: 'what' },
     h('div', { class: 'line' }, h('h3', { title: form.title }, h('button', { type: 'button', class: 'link', 'data-do': 'form', 'data-id': form.id, 'aria-current': selected ? 'true' : null }, form.title || 'Without a title')),
@@ -59,7 +59,7 @@ const leftChips = (task) => logic.leftovers(task).map(({ text, tone, title }) =>
 /** Makes the row of a finished task. */
 export function doneRow(task, { time, readAt, selected }) {
   const { key, mark, label, text } = logic.status(task, time);
-  return h('li', { class: `row ${key}${selected ? ' selected' : ''}`, 'data-key': task.id, 'data-do': 'show', 'data-task': task.id },
+  return h('li', { tabindex: '-1', class: `row ${key}${selected ? ' selected' : ''}`, 'data-key': task.id, 'data-do': 'show', 'data-task': task.id },
     icon(mark),
     h('div', { class: 'what' },
       h('div', { class: 'line' }, h('h3', { title: task.title }, rowButton(task, selected)), number(task.id), reviewChip(task), projectName('span', task.project),
@@ -94,7 +94,7 @@ function pullLines(pull, time, tools = []) {
 /** Makes the row of a pull request. task is its task, if the page has it. One that no task created has pull.task 0. */
 export function pullRow(pull, task, { time, selected }) {
   const { key, label } = task ? logic.status(task, time) : {};
-  return h('li', { class: `row${selected ? ' selected' : ''}`, 'data-key': `${pull.task ? 'pr' : 'own'}${pull.id}`, 'data-do': pull.task ? 'show' : null, 'data-task': pull.task || null },
+  return h('li', { tabindex: '-1', class: `row${selected ? ' selected' : ''}`, 'data-key': `${pull.task ? 'pr' : 'own'}${pull.id}`, 'data-do': pull.task ? 'show' : null, 'data-task': pull.task || null },
     h('div', { class: 'what' },
       h('div', { class: 'line' }, h('h3', { title: pull.title }, pull.task ? rowButton({ id: pull.task, title: pull.title || pull.task_title }, selected) : pull.title), pull.task ? number(pull.task) : null,
         task ? h('span', { class: `chip ${key}`, title: 'The task' }, label) : null, projectName('span', pull.project)),
@@ -111,7 +111,7 @@ export const inboxHead = (project, count, folded) => h('h2', { class: `project c
 export function inboxRow(item, task, { time, selected }) {
   const { kind, reason, start } = logic.inboxLabels(item);
   const { key, label } = task ? logic.status(task, time) : {};
-  return h('li', { class: `row${selected ? ' selected' : ''}`, 'data-key': `in${item.id}`, 'data-do': item.task ? 'show' : null, 'data-task': item.task || null },
+  return h('li', { tabindex: '-1', class: `row${selected ? ' selected' : ''}`, 'data-key': `in${item.id}`, 'data-do': item.task ? 'show' : null, 'data-task': item.task || null },
     h('div', { class: 'what' },
       h('div', { class: 'line pull' }, h('a', { href: item.url, target: '_blank', rel: 'noopener noreferrer' }, logic.pullName(item.url)),
         h('span', { class: 'chip', title: kind }, reason), ...logic.pullChips(item).map(({ text, tone }) => h('span', { class: `chip ${tone}` }, text)), h('span', { class: 'time' }, `${item.author ? `by ${item.author}, ` : ''}updated ${logic.duration(time - item.updated_at)} ago`)),
@@ -375,7 +375,7 @@ function questionCard(question, task, entry, time, autopilot, { at, picked, send
     })),
     options.length === 0 ? null : h('div', { class: 'line send', 'data-key': 'send' },
       button(sending ? 'Sending…' : 'Send reply', 'reply', { question: id }, { class: 'reply', disabled: picked < 0 || sending }),
-      h('span', { class: 'help keys' }, '↑↓ move · Space picks · ↵ sends the picked answer')),
+      h('span', { class: 'help keys' }, 'j k move · ↵ picks, and sends the picked answer')),
     question.held && autopilot && question.recommended !== null ? h('p', { class: 'help' }, 'You took over: autopilot does not answer this question.') : null);
 }
 
@@ -397,7 +397,7 @@ export const documentHead = ({ question, name, notes, questions, sending, proble
     put ? button(questions.length > 0 ? 'Put answers and notes into the text box' : 'Put the notes into the text box', 'put-notes', { question }, { class: 'main' }) : null,
     button('Back to the task', 'close-document', {}, { title: 'Back to the task (Esc)' })),
   h('div', { class: 'asked', 'data-key': 'asked' }, requestBody(text, html)),
-  h('p', { class: 'help', 'data-key': 'help' }, ...(line ? [line] : ['Click a paragraph or a line to write a note.', h('span', { class: 'keys' }, ' ↑↓ move · ↵ writes a note · Esc goes back')])),
+  h('p', { class: 'help', 'data-key': 'help' }, ...(line ? [line] : ['Click a paragraph or a line to write a note.', h('span', { class: 'keys' }, ' j k move · ↵ writes a note · Esc goes back')])),
   h('p', { class: 'problem', role: 'status', 'data-key': 'problem' }, problem || (merged ? mergedNotes : '')),
 ];
 

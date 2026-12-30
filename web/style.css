@@ -193,6 +193,7 @@ a { color: color-mix(in srgb, var(--blue) 80%, var(--fg)); }
 .file:hover { text-decoration: underline; text-underline-offset: 3px; }
 .link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .row { cursor: pointer; }
+.row:focus-visible { outline-offset: -2px; }
 .row:hover { background: var(--raised); }
 .row:not([data-do]) { cursor: default; }
 .row:not([data-do]):hover { background: var(--card); }
@@ -335,6 +336,26 @@ h3.asks { display: flex; align-items: center; gap: 7px; font-size: 13px; font-we
 #menu button:not(:has(.icon)) { padding-left: 36px; }
 #menu button:is(:hover, :focus) { outline: none; background: var(--raised); }
 
+/* the keyboard: the popup after Space and the line for commands */
+#leader, #palette { position: fixed; z-index: 3; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); box-shadow: 0 6px 22px rgb(0 0 0 / .3); }
+#leader { right: 14px; bottom: 14px; display: grid; gap: 4px; padding: 10px 14px; }
+#leader kbd { display: inline-block; width: 22px; color: var(--blue); font-weight: 600; }
+#palette { top: 14vh; left: 50%; display: grid; width: min(92vw, 560px); padding: 10px; transform: translateX(-50%); }
+#command-for { overflow: hidden; padding: 0 9px 7px; color: var(--dim); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+#palette label { display: flex; align-items: center; gap: 6px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 7px; font-family: var(--mono); }
+#palette input { flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: none; }
+#commands { max-height: 46vh; margin-top: 7px; padding: 0; overflow-y: auto; list-style: none; }
+#commands li { display: flex; gap: 12px; padding: 4px 9px; border-radius: 6px; cursor: pointer; }
+#commands li[role=presentation] { color: var(--dim); cursor: default; }
+#commands b { min-width: 110px; font: 600 13px/1.5 var(--mono); }
+#commands span { color: var(--dim); font-size: 13px; }
+#commands [aria-selected=true] { background: var(--raised); }
+.keys-help { columns: 2 300px; margin-top: 10px; }
+.keys-help section { break-inside: avoid; margin-bottom: 14px; }
+.keys-help h3 { font-size: 13px; }
+.keys-help dl { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 3px 10px; margin-top: 5px; font-size: 13px; }
+.keys-help dd { margin: 0; }
+
 dialog { margin: auto; padding: 20px 22px; max-width: min(92vw, 1100px); border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--fg); }
 dialog::backdrop { background: rgb(0 0 0 / .45); }
 dialog h2 { font-size: 16px; }
@@ -407,6 +428,8 @@ td :is(.review-note, .review-questions) { min-width: 320px; }
 .code-line.added .code::before { content: "+"; }
 .code-line.removed { background: color-mix(in srgb, var(--red) 15%, var(--bg)); }
 .code-line.removed .code::before { content: "−"; }
+.code-line.marked { box-shadow: inset 3px 0 0 var(--yellow); }
+.code-line:focus-visible, .review-note:focus-visible { outline-offset: -2px; }
 .code-line:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 55%, var(--bg)); }
 .no-newline { color: var(--dim); }
 .c-key { color: color-mix(in srgb, var(--magenta) 80%, var(--fg)); }

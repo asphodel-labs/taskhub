@@ -268,7 +268,7 @@ func TestPageAndHeaders(t *testing.T) {
 	if !strings.Contains(policy, "default-src 'none'; script-src 'self';") || strings.Contains(policy, "unsafe") {
 		t.Errorf("policy = %q", policy)
 	}
-	for path, kind := range map[string]string{"/style.css": "text/css", "/app.js": "text/javascript", "/dom.js": "text/javascript", "/form.js": "text/javascript", "/logic.js": "text/javascript", "/review.js": "text/javascript", "/view.js": "text/javascript", "/icon.svg": "image/svg+xml"} {
+	for path, kind := range map[string]string{"/style.css": "text/css", "/app.js": "text/javascript", "/changes.js": "text/javascript", "/commands.js": "text/javascript", "/dom.js": "text/javascript", "/form.js": "text/javascript", "/keys.js": "text/javascript", "/logic.js": "text/javascript", "/review.js": "text/javascript", "/view.js": "text/javascript", "/icon.svg": "image/svg+xml"} {
 		if imported := kind == "text/javascript" && path != "/app.js"; !imported && !strings.Contains(got.body, path) {
 			t.Errorf("the page does not load %s", path)
 		}

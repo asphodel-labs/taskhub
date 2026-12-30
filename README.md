@@ -138,6 +138,30 @@ command "Personal hub" ctrl+a>p PATH="/opt/homebrew/bin:$PATH" "$HOME/.local/bin
 
 agterm can run these lines with a shorter `PATH` than your shell. The folder before `:$PATH` must be the one with `agtermctl`: `command -s agtermctl` shows it.
 
+## Keyboard
+
+The whole page works without a mouse. `?` shows all keys. While a text box has the focus, all keys type; Tab leaves it.
+
+| Key | What it does |
+|---|---|
+| `j` `k` or ↓ ↑ | Move through the rows of the list, the answers of a question, the paragraphs of a document or the lines of changes. Where there is nothing to choose, they scroll |
+| `l` or → or Enter | Open the row with the cursor. A pull request without a task opens its changes |
+| `h` or ← | Back to the list. The task stays open |
+| `]` `[` | Open the next or previous task of the list, as the filters and the search show it. In changes: the next or previous file |
+| `gg` `G`, Ctrl+D Ctrl+U | Start and end, half a page down and up |
+| `i` | Text box |
+| `/` or Ctrl+F | Search. Enter goes to the first row found |
+| Space, then a letter | `t` Tasks, `d` Done, `p` PRs, `i` Inbox, `c` Chat, `s` Stats, `n` new task, `u` next that needs you, `o` open the session, `r` read the document or the changes, `y` copy the link. After half a second a popup shows them |
+| `:` | Commands: what the buttons do for the row with the cursor, the open task, document or changes. Type a part of the name, then Enter |
+| Esc | Close what is in front |
+| Tab, Shift+Tab | Next, previous button or link |
+
+- On an answer Enter picks it, and a second Enter sends it. In a document Enter only picks: `:send` sends all answers and notes.
+- In changes Enter writes a note on the line. `v` marks a line first: the note is then for all lines from there.
+- Letters count by their place on a US keyboard, so they also work with another layout, such as a Cyrillic one.
+- Moving through the answers keeps the question from autopilot. A key that only leaves the question does not.
+- `:` and Enter alone do nothing: type or choose a command first.
+
 ## Daily use
 
 **New task.** Write it in the box at the bottom. Enter sends, Shift+Enter starts a new line, and an image can be pasted. The router, a Claude session under the page, chooses the project and prepares a form. You need not name the project if the text makes it clear.
@@ -188,7 +212,7 @@ With the worktree goes its local branch, if its changes are in the main branch o
 
 **Answer.** "Needs you" at the top counts what waits for you:
 
-- a question of an agent: click an answer (or press Option+1 to 9, then Enter), or write your own
+- a question of an agent: click an answer (or press Option+1 to 9 and then Enter, or see [Keyboard](#keyboard)), or write your own
 - a document to review, see below
 - a permission that Claude Code asks for
 - an approval that you wrote in Chat, such as "push it": the agent gets it only after your click under the task
@@ -196,7 +220,7 @@ With the worktree goes its local branch, if its changes are in the main branch o
 
 **Review a document.** An agent can ask you about a plan, a diff or a draft. The task then has a card "Needs your review" with the button Open document.
 
-- The document covers the page. Click a paragraph or a line to write a note, or "Whole file" at the top for a note on all of it. With the keyboard: ↑ and ↓ move, Enter writes a note, Cmd+Enter saves it, and Esc goes back to the task. While you write a note, Esc cancels what you typed.
+- The document covers the page. Click a paragraph or a line to write a note, or "Whole file" at the top for a note on all of it. With the keyboard: `j` and `k` move, Enter writes a note, Tab or Cmd+Enter keeps it, and Esc goes back to the task. While you write a note, Esc cancels what you typed.
 - The agent can also ask about certain lines. Such a question is a card below them: pick an answer, click it again to take it back, or write your own. The card in the task says how many you have answered. You can send with questions still open; the agent is told which ones. Autopilot answers a document only if each question in it has a recommended answer.
 - Send notes, or Send answers if the document has questions, sends only what you wrote in the document. To add an answer, go back to the task: the notes go with every answer that you give there, with one that you pick, your own text, or an approval from Chat. The agent gets them in one message, with the line numbers.
 - The notes stay when you go back to the task or load the page again. After the first note autopilot does not answer this question any more, also if you delete the note.

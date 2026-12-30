@@ -107,29 +107,49 @@ export function reader(on) {
     }
   }
 
-  /** Handles a key in the card of a question. */
-  function pressInCard(event, card) {
-    const block = blocks[logic.blockOf(blocks.map(linesOf), questionOf(card))];
-    if (event.key === 'Escape' || event.key === 'Enter' && event.metaKey) {
+  /** Handles a key in the card of a question. Returns false if it is for the whole document. */
+  function pressInCard(event, key, card) {
+    const inText = event.target.nodeName === 'TEXTAREA';
+    if (key === 'Escape' || key === 'Tab' && inText || event.key === 'Enter' && event.metaKey) {
       event.preventDefault();
-      focusBlock(blocks.indexOf(block));
-      return;
+      focusBlock(logic.blockOf(blocks.map(linesOf), questionOf(card)));
+      return true;
     }
     const radio = event.target.closest('[role=radio]');
-    if (!radio || event.ctrlKey || event.metaKey || event.altKey) {
-      return;
+    if (radio && key === 'Enter') { // the answers go to the agent together
+      event.preventDefault();
+      const index = Number(radio.dataset.index);
+      if (edit && logic.enterOn(event.repeat, index, logic.answerAt(review.notes, questionOf(card)).picked) === 'pick') {
+        pick(card, index);
+      }
+      return true;
     }
-    const { options, ...question } = questionOf(card);
-    const { picked } = logic.answerAt(review.notes, { options, ...question });
-    const does = logic.optionKey(event, { at: Number(radio.dataset.index), picked, count: options.length });
-    if (!does) {
-      return;
+    return inText;
+  }
+
+  /** Moves through the paragraphs and answers. */
+  function move(event, key) {
+    const stops = [...body.querySelectorAll('[data-from], .review-question [role=radio]:not(:disabled)')];
+    const at = stops.indexOf(event.target);
+    const to = stops[logic.documentMove(key, at < 0 ? stops.indexOf(blocks[review.at]) : at, stops.length)];
+    if (!to) {
+      return false;
     }
-    event.preventDefault();
-    if (does.at !== undefined) {
-      card.querySelectorAll('[role=radio]')[does.at].focus();
-    } else if (does.pick !== undefined) {
-      pick(card, does.pick);
+    if (to.matches('[role=radio]')) {
+      to.focus({ preventScroll: true });
+      to.scrollIntoView({ block: 'nearest' });
+    } else {
+      focusBlock(blocks.indexOf(to));
+    }
+    return true;
+  }
+
+  /** Goes to the field for an answer in own words: that of the card with the focus, or of the next one. */
+  function write(target) {
+    const cards = [...body.querySelectorAll('.review-question')];
+    const card = target.closest('.review-question') ?? cards.find((one) => blocks[review.at].compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING) ?? cards[0];
+    if (card && edit) {
+      areaOf(card).focus();
     }
   }
 
@@ -277,34 +297,39 @@ export function reader(on) {
       pane.hidden = true;
       body.replaceChildren();
     },
-    press(event) {
+    /** Handles a key. key is its name from logic.keyOf. */
+    press(event, key) {
       const inField = field?.node.contains(event.target) ?? false;
-      if (!inField && event.target.closest('input')) {
-        return; // the search above the document
-      }
-      if (pane.contains(event.target) && !['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) {
+      if (pane.contains(event.target) && !logic.isLeaving(key)) {
         on.touch(review.question);
       }
       const card = event.target.closest('.review-question');
-      if (card) {
-        pressInCard(event, card);
+      if (card && pressInCard(event, key, card)) {
         return;
       }
-      const does = logic.documentKey(event, { inField, at: blocks.indexOf(event.target), count: blocks.length });
-      if (!does) {
+      if (inField) {
+        const isKept = event.key === 'Enter' && event.metaKey || key === 'Tab' && event.target.nodeName === 'TEXTAREA';
+        if (isKept || key === 'Escape') {
+          event.preventDefault();
+          const { block } = field;
+          (isKept ? finish : cancel)();
+          focusBlock(blocks.indexOf(block));
+        }
         return;
       }
-      event.preventDefault();
-      if (does.back) {
+      if (key === 'Escape' || key === 'ArrowLeft') {
+        event.preventDefault();
         on.back();
-      } else if (does.at !== undefined) {
-        focusBlock(does.at);
-      } else if (does.edit) {
-        open(event.target);
-      } else {
-        const { block } = field;
-        (does.save ? finish : cancel)();
-        focusBlock(blocks.indexOf(block));
+      } else if (key === 'i') {
+        event.preventDefault();
+        write(event.target);
+      } else if (key === 'Enter' && blocks.includes(event.target)) {
+        if (!event.repeat) {
+          event.preventDefault();
+          open(event.target);
+        }
+      } else if (move(event, key)) {
+        event.preventDefault();
       }
     },
   };

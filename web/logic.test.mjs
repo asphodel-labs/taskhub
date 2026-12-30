@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { again, byLeader, commands, leader } from './commands.js';
 import * as logic from './logic.js';
 
 const minute = 60_000;
@@ -181,15 +182,105 @@ test('summary', () => {
   assert.equal(logic.summary(state(tasks), now), '2 at work · 1 waiting · 2 need you · 1 without a session · 1 finished');
 });
 
-test('keys of the options', () => {
-  const at = { at: 0, picked: 2, count: 3 };
-  for (const [key, change, want] of [
-    ['ArrowDown', {}, { at: 1 }], ['ArrowUp', {}, { at: 2 }], ['ArrowDown', { at: 2 }, { at: 0 }], ['ArrowRight', {}, { at: 1 }], ['ArrowLeft', { at: 1 }, { at: 0 }],
-    [' ', {}, { pick: 0 }], ['Enter', {}, { pick: 0 }], ['Enter', { at: 2 }, { send: true }], ['a', {}, null], ['Tab', {}, null],
+const press = (code, key, change = {}) => ({ code, key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...change });
+const shift = { shiftKey: true };
+
+test('names of keys', () => {
+  for (const [event, want] of [
+    [press('KeyJ', 'j'), 'ArrowDown'], [press('KeyJ', 'о'), 'ArrowDown'], [press('KeyH', 'р'), 'ArrowLeft'], [press('ArrowDown', 'ArrowDown'), 'ArrowDown'],
+    [press('KeyG', 'п'), 'g'], [press('KeyG', 'П', shift), 'G'], [press('KeyT', 'T', shift), 'T'], [press('KeyJ', 'J', shift), 'J'],
+    [press('Space', ' '), ' '], [press('Space', ' ', shift), ''], [press('Space', ' ', { ctrlKey: true }), ''],
+    [press('Semicolon', ':', shift), ':'], [press('Semicolon', 'Ж', shift), ':'], [press('Semicolon', 'ж'), ''], [press('Digit6', ':', shift), ':'],
+    [press('Slash', '/'), '/'], [press('Slash', '.'), '/'], [press('Slash', ',', shift), '?'],
+    [press('BracketRight', 'ъ'), ']'], [press('BracketLeft', '['), '['], [press('Digit5', '[', { altKey: true }), '['],
+    [press('KeyD', 'в', { ctrlKey: true }), '^d'], [press('KeyD', 'd', { ctrlKey: true, shiftKey: true }), ''], [press('KeyC', 'c', { metaKey: true }), ''],
+    [press('Digit1', '¡', { altKey: true }), ''], [press('Tab', 'Tab', shift), 'Shift+Tab'], [press('ArrowDown', 'ArrowDown', shift), ''], [press('F5', 'F5'), ''],
   ]) {
-    assert.deepEqual(logic.optionKey({ key, repeat: false }, { ...at, ...change }), want, `${key} ${JSON.stringify(change)}`);
+    assert.equal(logic.keyOf(event, false), want, JSON.stringify(event));
   }
-  assert.deepEqual(logic.optionKey({ key: 'Enter', repeat: true }, { ...at, at: 2 }), {}); // a held key does not send what it has picked
+  for (const [event, want] of [
+    [press('KeyJ', 'j'), ''], [press('Space', ' '), ''], [press('Semicolon', ':', shift), ''], [press('ArrowDown', 'ArrowDown'), ''], [press('Enter', 'Enter'), ''],
+    [press('Tab', 'Tab'), 'Tab'], [press('Tab', 'Tab', shift), 'Shift+Tab'], [press('Tab', 'Tab', { ctrlKey: true }), ''], [press('Escape', 'Escape'), 'Escape'],
+  ]) {
+    assert.equal(logic.keyOf(event, true), want, `in a field: ${JSON.stringify(event)}`);
+  }
+});
+
+test('which keys leave a question to autopilot', () => {
+  assert.deepEqual(['ArrowLeft', '[', ']', 'Tab', 'Escape', ' ', ':', '?'].filter((key) => !logic.isLeaving(key)), []);
+  assert.deepEqual(['ArrowDown', 'ArrowUp', 'Enter', '^d', 'g', ''].filter(logic.isLeaving), []);
+});
+
+test('Enter on an answer', () => {
+  assert.equal(logic.enterOn(false, 0, 2), 'pick');
+  assert.equal(logic.enterOn(false, 2, 2), 'send');
+  assert.equal(logic.enterOn(true, 2, 2), ''); // a held key does not send what it has picked
+});
+
+test('the next row to open', () => {
+  const rows = ['f1', 't4', 't7', 't4']; // a task can have two pull requests
+  assert.deepEqual([logic.nextRow(rows, 't4', 1), logic.nextRow(rows, 't4', -1)], ['t7', 'f1']);
+  assert.deepEqual([logic.nextRow(rows, 't7', 1), logic.nextRow(rows, 'f1', -1)], ['f1', 't7']);
+  assert.deepEqual([logic.nextRow(rows, 't9', 1), logic.nextRow(rows, null, -1)], ['f1', 't7']); // the filter hides the open one
+  assert.equal(logic.nextRow([], 't4', 1), null);
+});
+
+test('the row with the focus after the list has changed', () => {
+  assert.equal(logic.keepRow(['a', 'b', 'c'], 'b', 0), 1);
+  assert.equal(logic.keepRow(['a', 'c'], 'b', 1), 1);
+  assert.equal(logic.keepRow(['a'], 'b', 1), 0);
+  assert.equal(logic.keepRow([], 'b', 1), -1);
+});
+
+test('the next thing that needs the user', () => {
+  const tasks = [task({ id: 5, project: 'a', needs_you: true }), task({ id: 3, project: 'b', needs_you: true }), task({ id: 4, project: 'a' })];
+  const forms = [{ id: 9 }];
+  assert.deepEqual(logic.nextNeed(tasks, forms, { task: 0, form: 0 }), { form: 9 });
+  assert.deepEqual(logic.nextNeed(tasks, forms, { task: 0, form: 9 }), { task: 5 });
+  assert.deepEqual(logic.nextNeed(tasks, forms, { task: 3, form: 0 }), { form: 9 });
+  assert.equal(logic.nextNeed([task()], [], { task: 1, form: 0 }), null);
+});
+
+const hubIs = { tab: 'tasks', older: false, autopilot: false };
+const namesOf = (on, hub = {}, own = null) => commands(on, { ...hubIs, ...hub }, own).map(({ name }) => name);
+const ofHub = ['new', 'autopilot all', 'help'];
+
+test('the commands of a task', () => {
+  const run = { id: 'r', turn: 'busy', turn_no: 2, state: 'active', session: true };
+  assert.deepEqual(namesOf({ task: task({ run }) }), ['session', 'autopilot', 'stop', 'close', ...ofHub]);
+  assert.deepEqual(namesOf({ task: task({ run, state: 'done', to_check: true, needs_you: true }) }).slice(0, 2), ['done', 'session']);
+  assert.ok(namesOf({ task: task({ run, questions: [question({ document: 'plan.md' })] }) }).includes('document'));
+  assert.ok(!namesOf({ task: task({ run }) }, { autopilot: true }).includes('autopilot'));
+  const [stop] = commands({ task: task({ run }) }, hubIs).filter(({ name }) => name === 'stop');
+  assert.deepEqual(stop.data, { do: 'stop', task: '1', run: 'r', turnNo: '2' }); // as the data of the button
+});
+
+test('the commands of pull requests and of the inbox', () => {
+  const pull = { id: 3, url: 'https://github.com/acme/shop/pull/7', task: 1, state: 'OPEN', draft: false, mergeable: 'CONFLICTING', checks: '', review: '' };
+  assert.deepEqual(namesOf({ pulls: [pull] }), ['changes', 'copy', 'draft', 'resolve conflicts', ...ofHub]);
+  assert.deepEqual(namesOf({ pulls: [{ ...pull, state: 'MERGED' }] }), ['copy', ...ofHub]);
+  assert.deepEqual(namesOf({ pulls: [pull, { ...pull, state: 'MERGED', url: 'https://github.com/acme/shop/pull/8' }] }).filter((name) => name.startsWith('copy')), ['copy shop#7', 'copy shop#8']);
+  const item = { id: 2, kind: 'pull', reason: 'review', url: pull.url, draft: true, task: 0 };
+  assert.deepEqual(namesOf({ item }, { tab: 'inbox' }), ['start', 'changes', 'revdiff', 'approve', 'merge', 'copy', 'ready', 'hide', 'new', 'refresh', 'autopilot all', 'help']);
+  assert.deepEqual(namesOf({ item: { ...item, kind: 'issue', task: 4 } }), ['hide', ...ofHub]);
+});
+
+test('commands of a view over the page, and one that is over', () => {
+  const back = { name: 'back', about: '', data: { do: 'close-document' } };
+  assert.deepEqual(namesOf({ task: task({ run: {} }) }, {}, [back]), ['back', ...ofHub]);
+  const run = { id: 'r', turn: 'busy', turn_no: 2, state: 'active', session: true };
+  const now = commands({ task: task({ run }) }, hubIs);
+  const stop = now.find(({ name }) => name === 'stop');
+  assert.equal(again(now, stop), stop);
+  assert.equal(again(commands({ task: task({ run: { ...run, turn_no: 3 } }) }, hubIs), stop), null); // it was for another turn
+  assert.equal(byLeader(now, ['document', 'changes']), null);
+  assert.equal(byLeader([{ name: 'copy shop#7' }, { name: 'copy shop#8' }], ['copy']).name, 'copy shop#7');
+});
+
+test('no key has two meanings after Space', () => {
+  const all = leader.map(({ key }) => key);
+  assert.equal(new Set(all).size, all.length);
+  assert.deepEqual(all.filter((key) => logic.keyOf(press(`Key${key.toUpperCase()}`, key), false) !== key), []); // hjkl would be arrows
 });
 
 test('⌥1 to ⌥9', () => {
@@ -733,28 +824,11 @@ test('a refused save after which nothing is to be sent', () => {
   }
 });
 
-test('keys while a document is open', () => {
-  const none = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false };
-  const does = (key, place, change = {}) => logic.documentKey({ ...none, key, ...change }, { inField: false, at: 4, count: 30, ...place });
-  for (const [key, at] of [['ArrowDown', 5], ['ArrowUp', 3], ['PageDown', 14], ['PageUp', 0], ['Home', 0], ['End', 29]]) {
-    assert.deepEqual(does(key), { at }, key);
+test('movement in a document', () => {
+  for (const [key, to] of [['ArrowDown', 5], ['ArrowUp', 3], ['PageDown', 14], ['PageUp', 0], ['^d', 14], ['^u', 0], ['Home', 0], ['End', 29], ['Enter', -1], ['', -1]]) {
+    assert.equal(logic.documentMove(key, 4, 30), to, key);
   }
-  assert.deepEqual(does('ArrowDown', { at: 29 }), { at: 29 });
-  assert.deepEqual(does('Enter'), { edit: true });
-  assert.equal(does('Enter', {}, { repeat: true }), null);
-  assert.equal(does('ArrowDown', {}, { shiftKey: true }), null); // selects text
-  assert.equal(does('Enter', { at: -1 }), null); // a button has the focus
-  assert.deepEqual(does('Escape', { at: -1 }), { back: true });
-  const inField = { inField: true, at: -1 };
-  assert.deepEqual(does('Escape', inField), { cancel: true });
-  assert.deepEqual(does('Enter', inField, { metaKey: true }), { save: true });
-  assert.equal(does('Enter', inField), null);
-  assert.equal(does('ArrowDown', inField), null);
-  // the keys of the task behind the document
-  assert.equal(does('¡', {}, { code: 'Digit1', altKey: true }), null);
-  for (const key of ['n', 'f']) {
-    assert.equal(does(key, {}, { ctrlKey: true }), null);
-  }
+  assert.equal(logic.documentMove('ArrowDown', 29, 30), 29);
 });
 
 test('what the user can do with a document', () => {

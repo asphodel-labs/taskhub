@@ -35,6 +35,9 @@ export function changesView(on, folds) {
   let view = null; // {path, url, data, files, problem, info}
   let field = null; // of the note that the user writes: {note, node, before}
   let from = null; // where the last note was opened: {file, hunk, row}
+  let mark = null; // the line that the user has marked with a key
+  let last = null; // the line, head, thread or note that had the focus last
+  let next = null; // the file whose lines the user waits for, to go on to the first of them
 
   const watch = new IntersectionObserver((entries) => entries.filter(({ isIntersecting }) => isIntersecting).forEach(({ target }) => load(fileOf(target))),
     { root: body, rootMargin: ahead });
@@ -147,7 +150,7 @@ export function changesView(on, folds) {
         data?.files.length > 0 ? button(all ? 'Expand all' : 'Collapse all', 'all', { 'data-key': 'all' }) : null,
         open > 0 ? button(busy ? 'Working…' : `Send ${logic.several(open, 'note')}…`, 'send', { 'data-key': 'send', class: 'reply', disabled: busy }) : null,
         button('Close', 'close', { 'data-key': 'close', title: 'Back to the list (Esc)' })),
-      h('p', { class: 'help', role: 'status', 'data-key': 'info' }, ...(info ?? (data ? ['Click a line to write a note.', h('span', { class: 'keys' }, ' Shift-click another line for all lines between them. Esc goes back.')] : []))),
+      h('p', { class: 'help', role: 'status', 'data-key': 'info' }, ...(info ?? (data ? ['Click a line to write a note.', h('span', { class: 'keys' }, ' Shift-click another line for all lines between them. Keys: j k move · ↵ writes a note · ? shows all.')] : []))),
       data?.pending ? h('p', { class: 'help', 'data-key': 'pending' }, 'You have a review on GitHub that is not finished. Replies and notes can be sent when you have submitted or discarded it ',
         h('a', { href: data.pending, target: '_blank', rel: 'noopener noreferrer' }, 'there'), '.') : null,
       h('p', { class: 'problem', role: 'alert', 'data-key': 'problem' }, problem || ([...failed.values()][0] ?? '')),
@@ -178,6 +181,7 @@ export function changesView(on, folds) {
   /** Draws the threads and notes again, of one file or of all. The field stays. */
   function drawTalk(only = null) {
     const inside = only ? only.node : body;
+    const had = body.contains(document.activeElement);
     [...inside.querySelectorAll('.thread, .review-note')].filter((node) => node !== field?.node).forEach((node) => node.remove());
     const { data } = view;
     const isHere = ({ path }) => !only || path === only.path;
@@ -193,6 +197,9 @@ export function changesView(on, folds) {
       file.node.querySelector('.about').textContent = [threads && logic.several(threads, 'open thread'), notes && logic.several(notes, 'note')].filter(Boolean).join(', ');
     }
     body.querySelectorAll('.thread textarea').forEach(grow);
+    if (had && !field && !body.contains(document.activeElement)) { // it was in a thread or note that is another element now, or gone
+      focusAt(current());
+    }
   }
 
   /** Loads the lines of a file. */
@@ -218,6 +225,9 @@ export function changesView(on, folds) {
       lines.style.minHeight = '';
       lines.replaceChildren(...(tooLarge ? [h('p', { class: 'help' }, 'This file has too many lines for the page.')] : hunks.map((hunk, index) => hunkNode(file, hunk, index))));
       drawTalk(file);
+      if (next === file && document.activeElement === file.node.querySelector('.file-head')) {
+        move('ArrowDown');
+      }
     } catch (error) {
       if (view === opened && file.node.isConnected) {
         lines.replaceChildren(h('p', { class: 'problem' }, `The lines could not be read: ${error.message} `, button('Try again', 'load')));
@@ -472,6 +482,144 @@ export function changesView(on, folds) {
     }
   }
 
+  // --- the keyboard ---
+
+  const stops = '.file-head, .hunk-head, .code-line, .thread > summary, .review-note:not(.field)';
+
+  /** Returns the stop that has the focus or had it last. A thread or note that was drawn again is another element. */
+  function current() {
+    const { activeElement: focused } = document;
+    const at = body.contains(focused) ? focused.closest('.thread')?.querySelector('summary') ?? focused.closest(stops) : null;
+    if (at || !last || last.node.isConnected) {
+      return at ?? last?.node ?? null;
+    }
+    const same = last.thread ? `[data-thread="${CSS.escape(last.thread)}"] > summary` : last.id ? `[data-id="${CSS.escape(last.id)}"]` : null;
+    return same && body.querySelector(same) || (last.before?.isConnected ? last.before : null);
+  }
+
+  function focusAt(node) {
+    if (node && node.tabIndex < 0) {
+      node.setAttribute('tabindex', '-1');
+    }
+    node?.focus({ preventScroll: true });
+  }
+
+  function focusStop(node) {
+    focusAt(node);
+    node.scrollIntoView({ block: 'nearest' });
+    const covered = node.closest('.changed-file')?.querySelector('.file-head');
+    const hidden = covered && covered !== node ? covered.getBoundingClientRect().bottom - node.getBoundingClientRect().top : 0;
+    if (hidden > 0) { // the head of a file stays at the top
+      body.scrollTop -= hidden;
+    }
+  }
+
+  body.addEventListener('focusin', ({ target }) => {
+    const node = target.closest('.thread')?.querySelector('summary') ?? target.closest(stops);
+    if (node) {
+      const { thread, id } = node.closest('.thread, .review-note')?.dataset ?? {};
+      let before = thread || id ? node.closest('.thread, .review-note').previousElementSibling : null;
+      while (before && !before.matches('.code-line')) {
+        before = before.previousElementSibling;
+      }
+      last = { node, thread, id, before };
+    }
+  });
+
+  /** Moves to another stop. Returns false if the key does not move. */
+  function move(key) {
+    const isStep = key === 'ArrowDown' || key === 'ArrowUp';
+    if (!isStep && !['^d', '^u', 'Home', 'End', '[', ']'].includes(key)) {
+      return false;
+    }
+    next = null;
+    const all = [...body.querySelectorAll(key === '[' || key === ']' ? '.file-head' : stops)].filter((node) => node.checkVisibility());
+    if (all.length === 0) {
+      return true;
+    }
+    const node = current();
+    if (!node) {
+      focusStop(all[key === 'End' ? all.length - 1 : 0]);
+      return true;
+    }
+    if (key === '[' || key === ']') {
+      const head = node.closest('.changed-file')?.querySelector('.file-head');
+      const at = all.indexOf(head);
+      focusStop(key === '[' && node !== head && head ? head : all[Math.min(Math.max(at + (key === ']' ? 1 : -1), 0), all.length - 1)]);
+      return true;
+    }
+    const file = node.matches('.file-head') ? fileOf(node) : null;
+    if (key === 'ArrowDown' && file && !file.hunks && !file.binary && file.added + file.removed > 0 && !isFolded(file)) {
+      next = file; // see load
+      load(file);
+      return true;
+    }
+    const at = all.indexOf(node);
+    if (isStep || key === 'Home' || key === 'End') {
+      const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 }[key];
+      focusStop(all[Math.min(Math.max(to, 0), all.length - 1)]);
+      return true;
+    }
+    const down = key === '^d';
+    const edge = node.getBoundingClientRect().top + (down ? 1 : -1) * body.clientHeight / 2;
+    const top = (one) => one.getBoundingClientRect().top;
+    focusStop((down ? all.slice(at + 1).find((one) => top(one) >= edge) : all.slice(0, Math.max(at, 0)).findLast((one) => top(one) <= edge)) ?? all[down ? all.length - 1 : 0]);
+    return true;
+  }
+
+  function setMark(line) {
+    mark?.classList.remove('marked');
+    mark = line;
+    mark?.classList.add('marked');
+  }
+
+  /** Opens the field for the line with the focus, or for all lines from the marked one to it. */
+  function writeAt(line) {
+    const marked = mark?.isConnected && mark !== line ? mark : null;
+    if (marked && marked.closest('.hunk') !== line.closest('.hunk')) {
+      view.problem = 'A note is for lines of one change. Mark a line of the same change.';
+      drawHead();
+      return;
+    }
+    if (marked) {
+      from = { file: fileOf(marked), hunk: Number(marked.closest('[data-hunk]').dataset.hunk), row: [...marked.closest('[data-hunk]').querySelectorAll('.code-line')].indexOf(marked) };
+    }
+    openAt(line, marked !== null);
+    if (field) {
+      setMark(null);
+    }
+  }
+
+  /** Leaves a field, and goes back to where it was opened. */
+  function leaveField(ends) {
+    ends();
+    const node = current();
+    if (node) {
+      focusStop(node);
+    }
+  }
+
+  /** Returns the commands for the view, and for the thread or note with the focus. */
+  function commands() {
+    const make = (name, about, run, id = '') => ({ name, about, run, data: { id } });
+    const { data, busy } = view;
+    const node = current()?.closest('.thread, .review-note');
+    const thread = node?.dataset.thread && data ? find(data.threads, node.dataset.thread) : null;
+    const note = node?.dataset.id && data ? find(data.notes, node.dataset.id) : null;
+    const open = data ? logic.noteGroups(data.notes).open.length : 0;
+    return [
+      thread?.can_reply && make('reply', 'Answer this thread', () => actions.reply(node), thread.id),
+      thread?.can_switch && make(thread.resolved ? 'reopen' : 'resolve', thread.resolved ? 'Reopen this thread' : 'Resolve this thread', () => actions.resolve(node), thread.id),
+      note && !note.attempt && make('change', 'Change this note', () => actions['note-change'](node), note.id),
+      note && !note.attempt && make('delete', 'Delete this note', () => actions['note-delete'](node), note.id),
+      open > 0 && !busy && make('send', `Send ${logic.several(open, 'note')} to GitHub`, () => actions.send()),
+      !busy && make('refresh', 'Read the pull request again', () => actions.refresh()),
+      data?.files.length > 0 && make(view.files.every(isFolded) ? 'expand' : 'collapse', 'All files', () => actions.all()),
+      { name: 'copy', about: 'Copy the link', data: { do: 'copy-link', url: view.url } },
+      make('back', 'Back to the list', () => actions.close()),
+    ].filter(Boolean);
+  }
+
   const actions = {
     close: () => on.back(),
     refresh: () => refresh(),
@@ -576,6 +724,13 @@ export function changesView(on, folds) {
   return {
     /** Says whether the view is open. */
     shown: () => view !== null,
+    name: () => logic.pullName(view.url),
+    commands,
+    /** Tells the user something in the head. */
+    tell(text) {
+      view.info = [text];
+      drawHead();
+    },
     /** Opens the changes of a pull request. path is that of its actions in the hub. */
     show(path, url) {
       view = { path, url, data: null, files: [], problem: '', info: null, busy: false };
@@ -589,6 +744,9 @@ export function changesView(on, folds) {
         finish();
       }
       watch.disconnect();
+      mark = null;
+      last = null;
+      next = null;
       view = null;
       pane.hidden = true;
       body.replaceChildren();
@@ -625,23 +783,47 @@ export function changesView(on, folds) {
       drawTalk();
       drawHead();
     },
-    press(event) {
-      const inText = event.target.closest('textarea');
-      const mine = field?.node.contains(event.target);
+    /** Handles a key. key is its name from logic.keyOf. */
+    press(event, key) {
+      const { target } = event;
+      const inText = target.closest('textarea');
+      const mine = field?.node.contains(target);
       const isSend = event.key === 'Enter' && (event.metaKey || event.ctrlKey);
-      if (mine && (isSend || event.key === 'Escape')) {
+      const line = target.closest('.code-line');
+      if (mine && (isSend || key === 'Escape' || key === 'Tab' && inText)) {
         event.preventDefault();
-        (isSend ? finish : cancel)();
+        leaveField(key === 'Escape' ? cancel : finish);
       } else if (inText && isSend) {
         event.preventDefault();
         actions['reply-send'](inText);
-      } else if (event.key === 'Escape') {
+      } else if (inText && (key === 'Escape' || key === 'Tab')) {
         event.preventDefault();
-        if (inText) {
-          inText.blur(); // the text of a reply stays
-        } else {
-          on.back();
+        focusStop(inText.closest('.thread').querySelector('summary')); // the text of a reply stays
+      } else if (inText) {
+        return;
+      } else if (key === 'Escape' && mark) {
+        event.preventDefault();
+        setMark(null);
+      } else if (key === 'Escape' || key === 'ArrowLeft') {
+        event.preventDefault();
+        on.back();
+      } else if (view.busy) {
+        return; // its lines cannot be used now
+      } else if (key === 'v' && line) {
+        event.preventDefault();
+        setMark(mark === line ? null : line);
+      } else if (key === 'Enter' && line) {
+        event.preventDefault();
+        if (!event.repeat) {
+          writeAt(line);
         }
+      } else if (key === 'Enter' && target.matches('.review-note[data-id]')) {
+        event.preventDefault();
+        if (target.querySelector('[data-change=note-change]')) {
+          actions['note-change'](target);
+        }
+      } else if (move(key)) {
+        event.preventDefault();
       }
     },
   };

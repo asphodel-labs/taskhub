@@ -379,20 +379,65 @@ export function request(text) {
   return end < 0 ? { head: text, detail: '' } : { head: text.slice(0, end), detail: text.slice(end + 1) };
 }
 
-/** Returns what a key does in the options of a question: {at} moves to an option, {pick} picks it, {send} sends the
- * picked answer. null means that the key is not for the options. */
-export function optionKey({ key, repeat }, { at, picked, count }) {
-  switch (key) {
-    case 'ArrowDown': case 'ArrowRight':
-      return { at: (at + 1) % count };
-    case 'ArrowUp': case 'ArrowLeft':
-      return { at: (at + count - 1) % count };
-    case ' ':
-      return { pick: at };
-    case 'Enter': // a key that is held down must not pick and send
-      return repeat ? {} : at === picked ? { send: true } : { pick: at };
+// --- keys ---
+
+const arrows = { KeyH: 'ArrowLeft', KeyJ: 'ArrowDown', KeyK: 'ArrowUp', KeyL: 'ArrowRight' };
+const special = ['Enter', 'Escape', 'Tab', 'Home', 'End', 'PageUp', 'PageDown', ...Object.values(arrows)];
+const signs = { 'Semicolon+': ':', 'Slash+': '?', Slash: '/', BracketLeft: '[', BracketRight: ']' };
+
+/** Names a key by its place on a US keyboard, so that the letters are the same with each layout. hjkl are the arrows, "^d"
+ * is Ctrl+D, and a sign is also where the layout types it. In a field only the keys that can leave it have a name. '' is
+ * a key that means nothing to the page. */
+export function keyOf({ key, code, ctrlKey, metaKey, altKey, shiftKey }, inField) {
+  if (inField) {
+    return ctrlKey || metaKey || altKey ? '' : key === 'Tab' && shiftKey ? 'Shift+Tab' : ['Tab', 'Escape'].includes(key) ? key : '';
   }
-  return null;
+  const isSign = Object.values(signs).includes(key);
+  if (metaKey || altKey && !isSign) {
+    return '';
+  }
+  const [, letter] = /^Key([A-Z])$/.exec(code) ?? [];
+  if (ctrlKey) {
+    return letter && !shiftKey ? `^${letter.toLowerCase()}` : '';
+  }
+  if (isSign) {
+    return key;
+  }
+  if (special.includes(key)) {
+    return !shiftKey ? key : key === 'Tab' ? 'Shift+Tab' : '';
+  }
+  if (letter) {
+    return shiftKey ? letter : arrows[code] ?? letter.toLowerCase();
+  }
+  return key === ' ' && !shiftKey ? ' ' : signs[shiftKey ? `${code}+` : code] ?? '';
+}
+
+/** Says whether a key goes away from a question. Autopilot may go on with it then. */
+export const isLeaving = (key) => ['ArrowLeft', '[', ']', 'Tab', 'Shift+Tab', 'Escape', ' ', ':', '?', '/', 'i'].includes(key);
+
+/** Returns what Enter does on an answer: 'pick', 'send' if it is picked already, or '' while the key is held down: it must
+ * not pick and send. */
+export const enterOn = (repeat, at, picked) => (repeat ? '' : at === picked ? 'send' : 'pick');
+
+/** Returns the row that ] (step 1) or [ (step -1) opens. rows has a name for what each row of the list opens, and the same
+ * thing can have several. An open thing that the list does not show has no place in it. */
+export function nextRow(rows, open, step) {
+  const names = [...new Set(rows)];
+  const at = names.indexOf(open);
+  return names.at(at < 0 ? (step > 0 ? 0 : -1) : (at + step) % names.length) ?? null;
+}
+
+/** Returns the place of a row after the list was drawn again: its own, or the one of the row that is there now. */
+export function keepRow(keys, key, at) {
+  const found = keys.indexOf(key);
+  return found >= 0 ? found : Math.min(at, keys.length - 1);
+}
+
+/** Returns the next thing that waits for the user after the open one, as {form} or {task}, or null. */
+export function nextNeed(tasks, forms, open) {
+  const all = [...forms.map(({ id }) => ({ form: id })), ...groups(tasks.filter((task) => task.needs_you)).flatMap((group) => group.tasks.map(({ id }) => ({ task: id })))];
+  const at = all.findIndex(({ form, task }) => (form ? open.form === form : open.task === task));
+  return all[(at + 1) % all.length] ?? null;
 }
 
 /** Returns the position of the option that ⌥1 to ⌥9 names, or -1. The typed character depends on the keyboard. */
@@ -653,24 +698,10 @@ export function documentState({ open, notes, unsaved, unsent, answered, asked = 
 
 const pageOfBlocks = 10;
 
-/** Returns what a key does while a document is open, or null: {back}, {cancel} and {save} for the field of a note, {edit}
- * opens the field of a block, {at} moves to another block. inField says that the focus is in the field, at is the block
- * that has the focus, or -1. */
-export function documentKey({ key, repeat, metaKey, ctrlKey, altKey, shiftKey }, { inField, at, count }) {
-  if (key === 'Escape') {
-    return inField ? { cancel: true } : { back: true };
-  }
-  if (inField) {
-    return key === 'Enter' && metaKey ? { save: true } : null;
-  }
-  if (at < 0 || metaKey || ctrlKey || altKey || shiftKey) {
-    return null;
-  }
-  const to = { ArrowDown: at + 1, ArrowUp: at - 1, PageDown: at + pageOfBlocks, PageUp: at - pageOfBlocks, Home: 0, End: count - 1 }[key];
-  if (to !== undefined) {
-    return { at: Math.min(Math.max(to, 0), count - 1) };
-  }
-  return key === 'Enter' && !repeat ? { edit: true } : null;
+/** Returns the place that a key moves to in a document, or -1. at is the paragraph or answer with the focus. */
+export function documentMove(key, at, count) {
+  const to = { ArrowDown: at + 1, ArrowUp: at - 1, PageDown: at + pageOfBlocks, '^d': at + pageOfBlocks, PageUp: at - pageOfBlocks, '^u': at - pageOfBlocks, Home: 0, End: count - 1 }[key];
+  return to === undefined ? -1 : Math.min(Math.max(to, 0), count - 1);
 }
 
 /** Saves the notes on the document of a question. An answer takes them from the hub, so this fails if the hub does not

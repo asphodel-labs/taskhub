@@ -708,3 +708,19 @@ Run on 2026-12-29 with git and gh, and with the page of `serve --demo` in WebKit
 
 - **Not checked:** real threads, and a real reply, resolve and review from the page. Tests with a fake `gh` cover them.
 - **Not checked:** the page in the iPhone app of agterm.
+
+### Keyboard: pass in a browser
+
+Run on 2026-12-30 with the page of `serve --demo` and real key events of Playwright, in Chrome and in WebKit, at 1280 and at 420 pixels.
+
+| Check | Observed |
+|---|---|
+| List: movement, open, back, `]` `[`, search, a row that Hide removes, a collapsed project | Worked. The focus stayed in the list after the row was gone |
+| Events with the letters of a Russian layout for `j` and `:` | Worked as with the US layout |
+| Space on a button | The button was not pressed |
+| Question with autopilot on: `h`, `l`, Tab, Space, `:`, then `j` | Only `j` kept the question from autopilot |
+| Document: note, answers, a second Enter | Nothing was sent |
+| Changes: note, range with `v`, a mark in another change, reply, resolve, delete | Worked against the sample data. The focus stayed at the line or thread |
+| `:` and Enter without a name | Nothing was sent |
+
+- **Not checked:** the keys in the page inside agterm. `agtermctl` can type into a field of a page, but cannot press keys there. `agtermctl keymap list` was read for keys that agterm keeps for itself.

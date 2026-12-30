@@ -51,7 +51,7 @@
 <p id="offline" role="status" hidden></p>
 <main>
   <section class="list" aria-label="Tasks">
-    <label class="search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" placeholder="Search tasks" aria-label="Search tasks" aria-keyshortcuts="Control+F" autocomplete="off"><kbd>^F</kbd></label>
+    <label class="search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" placeholder="Search tasks" aria-label="Search tasks" aria-keyshortcuts="/ Control+F" autocomplete="off"><kbd>/</kbd></label>
     <div id="filters" role="group" aria-label="Show only"></div>
     <div id="tasks" class="scroll" tabindex="0" role="region" aria-label="Tasks by project"></div>
   </section>
@@ -98,6 +98,12 @@
   </section>
 </main>
 <div id="menu" role="menu" tabindex="-1" hidden></div>
+<div id="leader" role="status" hidden></div>
+<div id="palette" role="dialog" aria-label="Commands" hidden>
+  <p id="command-for"></p>
+  <label>: <input type="text" id="command" role="combobox" aria-expanded="true" aria-controls="commands" aria-autocomplete="list" aria-label="Command" autocomplete="off" spellcheck="false"></label>
+  <ul id="commands" role="listbox" aria-label="Commands"></ul>
+</div>
 <dialog id="dialog"></dialog>
 <noscript><p class="closed">This page needs JavaScript.</p></noscript>
 </body>

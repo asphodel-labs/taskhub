@@ -40,7 +40,7 @@ type Client struct {
 }
 
 // List returns the skills of the user, of the plugins and of the project in dir, in the order of Claude Code. What is
-// built into Claude Code is left out: it does not confirm all of these commands, see "Good to know" in the README.
+// built into Claude Code is left out: it does not confirm all of these commands, see "Good to know" in docs/usage.md.
 func (c Client) List(ctx context.Context, dir string) ([]Skill, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()

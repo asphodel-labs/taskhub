@@ -4,10 +4,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pelletier/go-toml/v2"
 )
 
 // testHome makes a temporary home directory with the given directories in it.
@@ -151,6 +154,38 @@ func TestLoadExamples(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestSampleOptionalKeys loads the sample config with its optional keys switched on, and checks that it has every key.
+func TestSampleOptionalKeys(t *testing.T) {
+	testHome(t, "sources/work", "sources/personal")
+	example, err := os.ReadFile(filepath.Join("..", "..", "config.example.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := regexp.MustCompile(`(?m)^# (\[\[|[A-Za-z_]+ = )`).ReplaceAllString(string(example), "$1")
+	if _, err := load(t, body); err != nil {
+		t.Fatal(err)
+	}
+	var file fileConfig
+	if err := toml.Unmarshal([]byte(body), &file); err != nil {
+		t.Fatal(err)
+	}
+	work := file.Hubs["work"]
+	if len(work.Projects) != 1 {
+		t.Fatalf("got %d projects, want 1", len(work.Projects))
+	}
+	for _, part := range []any{work, work.Router, work.Agent, work.Projects[0]} {
+		v := reflect.ValueOf(part)
+		for i := range v.NumField() {
+			if v.Field(i).IsZero() {
+				t.Errorf("the sample has no key %q", v.Type().Field(i).Tag.Get("toml"))
+			}
+		}
+	}
+	if work.Env["GH_CONFIG_DIR"] == "" {
+		t.Error("the sample has no example for env")
 	}
 }
 

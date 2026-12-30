@@ -1,7 +1,7 @@
 # taskhub
 
 taskhub runs task hubs for coding agents inside the agterm terminal. The module path is `github.com/asphodel-labs/taskhub`.
-See `README.md` for its use, `docs/plans/` for the design, `docs/checks.md` for what was observed with the real agterm and Claude Code, and `docs/backlog/` for what is not built yet.
+See `README.md` for the install and the config, `docs/usage.md` for the daily use, `docs/plans/` for the design, `docs/checks.md` for what was observed with the real agterm and Claude Code, and `docs/backlog/` for what is not built yet.
 
 ## Commands
 

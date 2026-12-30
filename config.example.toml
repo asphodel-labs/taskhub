@@ -1,38 +1,51 @@
-# Copy to ~/.config/taskhub/config.toml. An unknown key is an error.
-# Each hub needs its own root, window and port. A root must exist. It and the root of
-# another hub, or ~/.local/share/taskhub, must not contain each other.
+# Sample config of taskhub. Copy it to ~/.config/taskhub/config.toml, change it, then check it with: taskhub status
+#
+# Each hub has its own root, window and port. Two hubs may name the same github_user.
+# A line that starts with "# key =" is an optional key. It shows the default, or an example if there is none.
+# An unknown key is an error. The README explains each key.
 
+# "work" is the name for --hub. A name may have only a-z, 0-9 and -.
 [hubs.work]
-title = "Work"
-root = "~/sources/work"
-window = "work"            # agterm window name, created if missing
-port = 7801
-# review_skill = "pr"      # skill for "Start review" in the Inbox, without a slash
-# brainstorm_skill = "brainstorm:brainstorm"  # skills for the options in the form of a new task
-# plan_skill = "make"
-# peer_chat_skill = "mailbox-chat"
-# peer_review_skill = "revmux"  # for the final review
-github_user = "octocat-work"  # account of gh for the hub and its agents, see: gh auth status
-scan_depth = 1             # look for git repos this deep under root
-# close_after_hours = 24   # when the session of a done task closes by itself, 0 for never
-# exclude = ["old-repo"]   # paths relative to root
+title = "Work"                 # name on the page
+root = "~/sources/work"        # folder with the projects; it must exist
+window = "work"                # agterm window, created if missing
+port = 7801                    # local port of the page
+github_user = "octocat-work"   # account that gh is logged in to, see: gh auth status
 
-[hubs.work.router]         # after the program only --model and --effort
-command = ["claude", "--model", "opus", "--effort", "low"]
+# Optional, with the default:
+# scan_depth = 1               # how many folders deep to look for git repositories
+# close_after_hours = 24       # when the session of a done task closes by itself, 0 for never
 
+# Optional, examples:
+# exclude = ["old-repo"]       # folders to leave out, relative to root
+
+# Optional, examples: skills that your Claude Code has, without a slash. Without one, the agent gets a plain instruction.
+# review_skill = "pr"                          # "Start review" in the Inbox
+# brainstorm_skill = "brainstorm:brainstorm"   # "Brainstorm first" in the form of a new task
+# plan_skill = "make"                          # "Write a plan first"
+# peer_chat_skill = "mailbox-chat"             # "Peer chat"
+# peer_review_skill = "revmux"                 # "Final review"
+
+# The router chooses the project of a new task. Only --model and --effort may follow the program.
+[hubs.work.router]
+# command = ["claude", "--model", "opus", "--effort", "low"]
+
+# The agents that do the tasks.
 [hubs.work.agent]
-command = ["claude"]
-# second = ["codex", "--no-daemon"]   # optional right pane
+# command = ["claude"]         # any options may follow
+# second = ["codex"]           # a second agent in the right pane; default: none
 
-[hubs.work.env]            # extra environment for this hub's sessions; not HOME, TASKHUB_* or AGTERM_*
+# Extra environment of the router and the agents. Not HOME, TASKHUB_* or AGTERM_*.
+[hubs.work.env]
 # GH_CONFIG_DIR = "~/.config/gh-work"
 
-# Optional, only to override what the scan finds.
+# Settings of one project. taskhub finds the projects by itself, so this is only for a project that needs them.
 # [[hubs.work.projects]]
-# path = "backend"         # relative to root
-# workspace = "services"   # agterm workspace, default "projects"
-# description = "API and jobs"
+# path = "backend"             # relative to root
+# workspace = "services"       # agterm workspace, default "projects"
+# description = "API and jobs" # tells the router what the project is
 
+# A second hub, with only the required keys.
 [hubs.personal]
 title = "Personal"
 root = "~/sources/personal"

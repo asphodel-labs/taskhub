@@ -737,7 +737,7 @@ Run on 2026-12-30 with Claude Code 2.1.358 and the installed agterm, in minimize
 | Ctrl-S with `first` set aside and `second` in the line | `first` was lost. The hub therefore does not press it when a text is set aside |
 | `$`, Ctrl-S, paste of another text, Return | `$` was in the input line again right after Return |
 | `!ls`, the same steps, turn interrupted or complete | It did not come back, and was still set aside. The hub leaves such a text |
-| `first`, Ctrl-S, then `/`, in both renderers | The menu took the place of `draft stashed`. The next Ctrl-S lost `first`. The hub leaves a text with a word that starts with `/` or `@` |
+| `first`, Ctrl-S, then `/` or `:smi`, in both renderers | The menu took the place of `draft stashed`. The next Ctrl-S lost `first`. The hub leaves a text with a word that starts with `/`, `@` or `:` |
 | `Leftover` and `InputEmpty` for `$`, after Ctrl-S, and with a second text; classic and fullscreen, one pane and two | Right in all six sessions. `draft stashed` is at the end of the line above the input line in fullscreen, and below it in the classic renderer |
 
 - The page of `serve --demo` in headless Chromium at 1280 and 400 pixels: the warning is at the top of Chat, and the tab is marked.

@@ -183,6 +183,8 @@ func TestNotSetAside(t *testing.T) {
 			leftover("!ls", "The hub does not set a shell command aside."+byHand), nil},
 		{"menu", func(w *world, run store.Run) { w.inputs[run.PaneID] = "see @" },
 			leftover("see @", "Its menu can hide that another text is set aside there, so the hub leaves it."+byHand), nil},
+		{"emoji list", func(w *world, run store.Run) { w.inputs[run.PaneID] = ":smi" },
+			leftover(":smi", "Its menu can hide that another text is set aside there, so the hub leaves it."+byHand), nil},
 		{"no effect", func(w *world, _ store.Run) { w.stuck = true },
 			leftover("$", "The hub could not set it aside."+byHand), []string{"session type"}}, // pressed only once
 		{"dialog", func(w *world, run store.Run) {

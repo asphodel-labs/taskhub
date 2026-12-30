@@ -160,10 +160,10 @@ func (e *Engine) setAside(ctx context.Context, run store.Run, screen agterm.Scre
 	return "", nil
 }
 
-// opensMenu says whether Claude Code can show a list of commands or files for the text. The list takes the place of the
+// opensMenu says whether Claude Code can show a list of commands, files or emoji for the text. The list takes the place of the
 // hint that a text is set aside.
 func opensMenu(text string) bool {
-	return slices.ContainsFunc(strings.Fields(text), func(word string) bool { return word[0] == '/' || word[0] == '@' })
+	return slices.ContainsFunc(strings.Fields(text), func(word string) bool { return strings.ContainsRune("/@:", rune(word[0])) })
 }
 
 // leftover is why a message waits for an input line with this text.

@@ -56,9 +56,12 @@ func TestPasteWaits(t *testing.T) {
 		reason string
 		fails  bool
 	}{
-		{"draft", func(w *world, run store.Run) { w.inputs[run.PaneID] = "draft" }, waitsInput, false},
-		{"leftover space", func(w *world, run store.Run) { w.inputs[run.PaneID] = " " }, waitsInput, false},
-		{"hint after an API error", func(w *world, run store.Run) { w.inputs[run.PaneID] = "Send a message to try again" }, waitsInput, false},
+		{"draft", func(w *world, run store.Run) { w.inputs[run.PaneID] = "draft" }, waitsFor("draft"), false},
+		{"leftover space", func(w *world, run store.Run) { w.inputs[run.PaneID] = " " }, waitsFor(""), false},
+		{"hint after an API error", func(w *world, run store.Run) { w.inputs[run.PaneID] = "Send a message to try again" }, waitsFor("Send a message to try again"), false},
+		{"dialog", func(w *world, run store.Run) {
+			w.screens = map[string]string{run.PaneID: "────────\n Do you want to proceed?\n ❯ 1. Yes\n────────\n"}
+		}, waitsInput, false},
 		{"another program", func(w *world, _ store.Run) { w.groups = "7 8\n" }, waitsTerminal, false},
 		{"ps fails", func(w *world, _ store.Run) { w.groups = "" }, waitsUnknown, true},
 		{"no pane", func(w *world, _ store.Run) { w.sessions[0].Surfaces = nil }, waitsPane, false},
@@ -122,11 +125,80 @@ func TestPasteAfterDraftIsGone(t *testing.T) {
 	if got := w.looks(); got != 0 {
 		t.Errorf("soon after = %d programs, want none", got)
 	}
-	w.wantMessage(text, store.MessageQueued, waitsInput)
+	w.wantMessage(text, store.MessageQueued, waitsFor("draft"))
 	w.inputs[run.PaneID] = ""
 	w.clock += 2 * time.Second
 	w.pass()
 	w.wantMessage(text, store.MessageSending, "")
+}
+
+// waitsFor is why a message waits for a text that was found in the input line a moment ago.
+func waitsFor(text string) string {
+	return leftover(text, "If it stays the same for 30 seconds, the hub sets it aside. It comes back after this message.")
+}
+
+func TestSetAside(t *testing.T) {
+	for _, router := range []bool{false, true} {
+		w := newWorld(t, "")
+		var id int64
+		if !router {
+			id = w.newTask("Fix it")
+		}
+		run := w.active(id)
+		first := w.send(id, "do it")
+		w.inputs[run.PaneID] = "$"
+		w.pass()
+		w.clock += asideAfter - time.Second
+		w.pass()
+		w.wantCalls()
+		w.wantMessage(first, store.MessageQueued, waitsFor("$"))
+		w.clock += lookAgain
+		w.pass()
+		w.wantCalls("session type", "session paste", "session type")
+		w.prompt(run, "do it")
+		w.stop(run)
+		if got := w.inputs[run.PaneID]; got != "$" {
+			t.Fatalf("input line = %q, want the text back", got)
+		}
+		w.send(id, "next") // the same text holds up no later message
+		w.pass()
+		if want := []string{"do it", "next"}; !slices.Equal(w.returned, want) {
+			t.Errorf("sent %q, want %q", w.returned, want)
+		}
+	}
+}
+
+func TestNotSetAside(t *testing.T) {
+	const byHand = " Open the session, and send or delete it."
+	for _, tt := range []struct {
+		name   string
+		change func(*world, store.Run) // before each look
+		reason string
+		calls  []string
+	}{
+		{"the user types", func(w *world, run store.Run) { w.inputs[run.PaneID] += "a" }, waitsFor("$aaaaaa"), nil},
+		{"another text is set aside", func(w *world, _ store.Run) { w.aside = "older" },
+			leftover("$", "Another text is already set aside there, so the hub leaves this one."+byHand), nil},
+		{"no effect", func(w *world, _ store.Run) { w.stuck = true },
+			leftover("$", "The hub could not set it aside."+byHand), []string{"session type"}}, // pressed only once
+		{"dialog", func(w *world, run store.Run) {
+			w.screens = map[string]string{run.PaneID: "────────\n Do you want to proceed?\n ❯ 1. Yes\n────────\n"}
+		}, waitsInput, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t, "")
+			run := w.active(0)
+			text := w.send(0, "do it")
+			w.inputs[run.PaneID] = "$"
+			for range 6 {
+				tt.change(w, run)
+				w.pass()
+				w.clock += lookAgain
+			}
+			w.wantCalls(tt.calls...)
+			w.wantMessage(text, store.MessageQueued, tt.reason)
+		})
+	}
 }
 
 // The input line was occupied a moment ago. Each of these changes asks for a new look at once.
@@ -294,7 +366,7 @@ func TestResendWaitsForEmptyInput(t *testing.T) {
 	d, err := w.store.Unresolved(t.Context(), run.ID)
 	w.must(err, w.store.Resend(t.Context(), text, d.ID))
 	w.pass()
-	w.wantMessage(text, store.MessageUncertain, waitsInput)
+	w.wantMessage(text, store.MessageUncertain, waitsFor("do itx"))
 	w.inputs[run.PaneID] = ""
 	w.must(w.store.Resend(t.Context(), text, d.ID)) // a second click looks at once
 	w.pass()

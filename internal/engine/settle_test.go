@@ -279,7 +279,7 @@ func TestAnswerAfterOtherTurn(t *testing.T) {
 		answer, _, err := w.store.NextText(t.Context(), run.ID)
 		w.must(err)
 		w.pass()
-		w.wantMessage(answer.ID, store.MessageQueued, waitsInput)
+		w.wantMessage(answer.ID, store.MessageQueued, waitsFor("draft"))
 		w.inputs[run.PaneID] = ""
 		w.prompt(run, "draft")
 		w.must(w.store.EndTurn(t.Context(), callerOf(run), "Delete it?", 0))

@@ -185,7 +185,8 @@ function drawHeader() {
   setText($('autopilot').querySelector('b'), state.autopilot ? 'on' : 'off');
   const done = state.tasks.filter(logic.isDone);
   const { fresh, stuck } = logic.chatCount(state);
-  const counts = { tasks: state.forms.length + state.tasks.length - done.length, done: done.filter((task) => logic.isRecent(task, now())).length, pulls: state.pulls.filter(logic.isOpenPull).length, inbox: logic.inboxCount(state.inbox), chat: fresh + stuck };
+  const blocked = logic.routerBlocked(state.chat) !== '';
+  const counts = { tasks: state.forms.length + state.tasks.length - done.length, done: done.filter((task) => logic.isRecent(task, now())).length, pulls: state.pulls.filter(logic.isOpenPull).length, inbox: logic.inboxCount(state.inbox), chat: fresh + stuck + (blocked ? 1 : 0) };
   for (const node of $('tabs').children) {
     const name = node.dataset.tab;
     if (name === tab) {
@@ -200,8 +201,8 @@ function drawHeader() {
   }
   const chat = $('tabs').querySelector('[data-tab=chat]');
   chat.classList.toggle('new', fresh > 0);
-  chat.classList.toggle('stuck', stuck > 0);
-  chat.title = [fresh > 0 && `${fresh} new`, stuck > 0 && `${stuck} ${stuck === 1 ? 'waits' : 'wait'} for your decision`].filter(Boolean).join(', ');
+  chat.classList.toggle('stuck', stuck > 0 || blocked);
+  chat.title = [fresh > 0 && `${fresh} new`, stuck > 0 && `${stuck} ${stuck === 1 ? 'waits' : 'wait'} for your decision`, blocked && 'the router cannot get messages now'].filter(Boolean).join(', ');
 }
 
 /** Chooses which tasks the lists show, also after a reload. */
@@ -340,6 +341,10 @@ function bar(task, time) {
 function drawSide(onlyTimes = false) {
   const time = now();
   const head = (name, line) => [h('h2', { id: 'side-title', tabindex: '-1' }, name), h('p', { id: 'summary' }, line)];
+  const blockedLine = () => {
+    const reason = logic.routerBlocked(state.chat);
+    return reason ? [h('p', { class: 'mark bad', 'data-key': 'blocked' }, h('b', {}, 'The router cannot get messages now'), ` · ${reason}`)] : [];
+  };
   document.body.classList.toggle('has-task', taskID !== 0);
   document.body.classList.toggle('has-chat', tab === 'chat' && taskID === 0);
   const isDay = quiet() && lastDay !== null && lastDay.ended_at > 0;
@@ -381,7 +386,7 @@ function drawSide(onlyTimes = false) {
     return;
   }
   const chat = tab === 'chat';
-  patchChildren($('side-head'), chat ? head('Chat', 'What you wrote to the hub, and its answers') : head('Last 24 hours', logic.summary(state, time)));
+  patchChildren($('side-head'), chat ? [...head('Chat', 'What you wrote to the hub, and its answers'), ...blockedLine()] : head('Last 24 hours', logic.summary(state, time)));
   const heldUp = logic.heldUp(state.chat);
   const lines = chat ? state.chat.map((entry) => view.chatLine(entry, heldUp.get(entry.id))) : logic.journal(state, time).map(view.journalLine);
   drawInto($('side'), lines.length === 0 && chat ? [h('p', { class: 'empty', 'data-key': 'empty' }, 'Ask what is going on, or write what should be done.')]

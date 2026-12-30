@@ -771,8 +771,24 @@ export function mark(entry, held) {
 export function heldUp(entries, lost = false) {
   const stopped = new Set(entries.filter((entry) => entry.state === 'uncertain' && !entry.resending).map(({ recipient }) => recipient));
   const why = lost ? 'The agent has ended. Start again opens a new session, and this text goes there.' : 'It goes after you decide about the text that may not have been read.';
-  return new Map(entries.filter((entry) => entry.state === 'queued' && (lost || stopped.has(entry.recipient))).map(({ id }) => [id, why]));
+  const held = new Map();
+  const blocked = new Set(); // the readers for whom an earlier text waits, and says why
+  for (const entry of entries) {
+    if (entry.state === 'queued' && (lost || stopped.has(entry.recipient))) {
+      held.set(entry.id, why);
+    } else if (entry.state === 'queued' && blocked.has(entry.recipient) && !entry.reason) {
+      held.set(entry.id, 'It goes after your earlier text, which waits too.');
+    } else if (isBlocked(entry)) {
+      blocked.add(entry.recipient);
+    }
+  }
+  return held;
 }
+
+const isBlocked = (entry) => Boolean(entry.reason) && (entry.state === 'queued' || entry.resending);
+
+/** Returns why the router cannot get the user's texts now, or ''. */
+export const routerBlocked = (chat) => chat.find((entry) => entry.recipient === 'router' && isBlocked(entry))?.reason ?? '';
 
 function routed(entry) {
   const dismiss = (help) => ({ do: 'dismiss', label: 'Dismiss', help });

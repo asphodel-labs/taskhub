@@ -2,6 +2,7 @@ package agterm
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -15,6 +16,9 @@ const (
 	rule       = "────" // the lines above and below Claude's input line start with it
 	prompt     = "❯"
 	emptyInput = prompt + "\u00a0" // with a no-break space
+	shellInput = "!\u00a0"         // starts the input line of a shell command
+	// asideHint ends the line above or below the input line while Claude Code keeps a text that was set aside.
+	asideHint = "draft stashed"
 	// emptyColumn is the cursor column of an empty input line.
 	emptyColumn = 2
 	indent      = "  " // starts each further line of the input
@@ -55,6 +59,25 @@ type Screen struct {
 func (s Screen) InputEmpty() bool {
 	b, ok := s.inputBox()
 	return ok && !b.cut && len(b.lines) == 1 && b.lines[0] == emptyInput && s.Column == emptyColumn
+}
+
+// Leftover returns the text of an input line that is not empty, and whether Claude Code already keeps another text that
+// was set aside. found is false for a dialog and every other screen without an input line. A hint of Claude Code in the
+// input line looks like a text.
+func (s Screen) Leftover() (text string, aside, found bool) {
+	b, ok := s.inputBox()
+	if !ok || s.InputEmpty() {
+		return "", false, false
+	}
+	first, shell := strings.CutPrefix(b.lines[0], shellInput)
+	if shell {
+		first = "!" + first
+	} else if first, ok = strings.CutPrefix(first, emptyInput); !ok && !b.cut {
+		return "", false, false
+	}
+	text = strings.TrimSpace(strings.Join(append([]string{first}, b.lines[1:]...), "\n"))
+	hint := func(line string) bool { return strings.HasSuffix(strings.TrimRight(line, " "), asideHint) }
+	return text, len(b.above) > 0 && hint(b.above[len(b.above)-1]) || slices.ContainsFunc(b.below, hint), true
 }
 
 // InputShows reports whether Return would send this text, as far as the screen tells: the input

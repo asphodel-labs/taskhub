@@ -448,6 +448,15 @@ test('what the router did', () => {
   assert.deepEqual(logic.did({ action: 'answer' }), { text: 'Answered', task: 0 });
 });
 
+test('a router that cannot get messages', () => {
+  const chat = [text({ id: 1, recipient: 'router', reason: 'old' }), text({ id: 2, recipient: 'router', state: 'queued', reason: 'It has “$”.' }),
+    text({ id: 3, recipient: 'router', state: 'queued' }), text({ id: 4, recipient: 'task', state: 'queued' })];
+  assert.equal(logic.routerBlocked(chat), 'It has “$”.');
+  assert.deepEqual([...logic.heldUp(chat).keys()], [3]);
+  assert.equal(logic.routerBlocked(chat.map((entry) => ({ ...entry, reason: '' }))), '');
+  assert.equal(logic.routerBlocked([text({ recipient: 'router', state: 'uncertain', resending: true, reason: 'Why.' })]), 'Why.');
+});
+
 test('count of Chat', () => {
   const chat = [text({ id: 1, recipient: 'user', author: 'router' }), text({ id: 5, recipient: 'user', author: 'router' }), text({ id: 6, recipient: 'router' }),
     text({ id: 7, recipient: 'router', unfinished: true }), text({ id: 8, recipient: 'router', may_resend: true })];

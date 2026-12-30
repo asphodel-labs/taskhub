@@ -69,6 +69,8 @@ type world struct {
 
 	sessions []*session
 	inputs   map[string]string // by pane
+	aside    string            // the text that Ctrl-S has set aside, of the only session
+	stuck    bool              // Ctrl-S does nothing
 	screens  map[string]string // by pane, instead of one with an input line
 	closed   []string          // sessions
 	returned []string          // what was in the input line at each Return
@@ -228,18 +230,29 @@ func (w *world) do(command string, value func(string) string, stdin string) any 
 		if screen, ok := w.screens[id]; ok {
 			return map[string]string{"text": screen}
 		}
-		return map[string]string{"text": "────────\n❯\u00a0" + strings.ReplaceAll(w.inputs[id], "\n", "\n  ") +
+		hint := ""
+		if w.aside != "" {
+			hint = "      draft stashed\n"
+		}
+		return map[string]string{"text": hint + "────────\n❯\u00a0" + strings.ReplaceAll(w.inputs[id], "\n", "\n  ") +
 			"\n" + strings.Repeat("─", 80) + "\n  auto mode"}
 	case "surface cursor":
 		return map[string]any{"cursor": map[string]int{"column": 2 + len(w.inputs[id])}}
 	case "session paste":
 		w.inputs[id] += stdin
 	case "session type":
-		if stdin != "\r" {
+		switch {
+		case stdin == "\x13" && w.stuck:
+		case stdin == "\x13" && w.inputs[id] == "": // as Claude Code does
+			w.inputs[id], w.aside = w.aside, ""
+		case stdin == "\x13":
+			w.inputs[id], w.aside = "", w.inputs[id]
+		case stdin == "\r":
+			w.returned = append(w.returned, w.inputs[id])
+			w.inputs[id], w.aside = w.aside, ""
+		default:
 			w.t.Errorf("typed %q", stdin)
 		}
-		w.returned = append(w.returned, w.inputs[id])
-		w.inputs[id] = ""
 	default:
 		w.t.Errorf("unknown command %q", command)
 	}

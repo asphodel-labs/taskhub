@@ -724,3 +724,21 @@ Run on 2026-12-30 with the page of `serve --demo` and real key events of Playwri
 | `:` and Enter without a name | Nothing was sent |
 
 - **Not checked:** the keys in the page inside agterm. `agtermctl` can type into a field of a page, but cannot press keys there. `agtermctl keymap list` was read for keys that agterm keeps for itself.
+
+### Leftover text in the input line: pass
+
+Run on 2026-12-30 with Claude Code 2.1.358 and the installed agterm, in minimized windows of their own, without access to the API. Keys were bytes of `session type --stdin`.
+
+| Check | Observed |
+|---|---|
+| Ctrl-S (`0x13`) with `$`, words, three lines, the cursor at the start or in the middle, a collapsed paste, `!` mode with and without text, `/`, `@`, a space, 150 words | The input line was empty. A second Ctrl-S brought the same text back |
+| Ctrl-U (`0x15`) in the same cases | Emptied only the part of the line before the cursor. Not used |
+| Ctrl-S while `/model`, `/config` or `/help` was open | No change was seen, and the input line was empty after Esc |
+| Ctrl-S with `first` set aside and `second` in the line | `first` was lost. The hub therefore does not press it when a text is set aside |
+| `$`, Ctrl-S, paste of another text, Return | `$` was in the input line again right after Return |
+| `!ls`, the same steps | It was still set aside after the turn was interrupted |
+| `Leftover` and `InputEmpty` for `$`, after Ctrl-S, and with a second text; classic and fullscreen, one pane and two | Right in all six sessions. `draft stashed` is at the end of the line above the input line in fullscreen, and below it in the classic renderer |
+
+- The page of `serve --demo` in headless Chromium at 1280 and 400 pixels: the warning is at the top of Chat, and the tab is marked.
+- **Not checked:** the whole way of a text with a running hub and an agent that answers. Tests with a fake agterm cover it.
+- **Unknown:** where the `$` came from that held up the texts for a router for 90 minutes. The hub's database had no unfinished paste to that router.

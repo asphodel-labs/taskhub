@@ -312,7 +312,7 @@ A right-click on a task in the list shows the same buttons in a menu, without op
 
 **Good to know:**
 
-- taskhub pastes your text into Claude's input line when the agent is idle. It waits while there is a draft or a dialog. A key that you press in that terminal at the same moment can still mix with the text. The hub then shows "May not have been read" instead of sending it again.
+- taskhub pastes your text into Claude's input line when the agent is idle. It waits while there is a dialog. If other text is in the input line and stays the same for 30 seconds, the hub presses Ctrl-S there: Claude Code sets the text aside, and puts it back after your message. It keeps only one such text, so the hub leaves the input line alone if one is set aside already. While a text for the router waits for a reason like this, Chat says so at the top and its tab is marked. A key that you press in that terminal at the same moment can still mix with the text. The hub then shows "May not have been read" instead of sending it again.
 - Commands that are built into Claude Code, such as `/compact` and `/clear`, end with "May not have been read" when the hub pastes them into the idle agent, because Claude Code does not confirm them. Open session and look whether the command had its effect. One that you send while the agent works can reach it as text: then it is not run, although the hub shows it as read. Your own skills, such as `/my-skill`, are confirmed.
 - After `/clear` the hub no longer follows that session. Use Start again.
 - A text that starts with `!` is refused: Claude Code would run it as a shell command.
@@ -411,7 +411,7 @@ The other files there are written again by taskhub. Do not delete `binding.json`
 | The page is gone | `taskhub --hub NAME up` |
 | Chat says that the router has not started | Run `claude` in the root of the hub in another terminal and answer the trust question. The hub then tries again by itself |
 | A new task becomes "Session closed" after a minute | Open session, answer the trust question, then Start again. If your text is marked "May not have been read", click Resend |
-| A text waits because the input line is not empty | Open session, and send or delete the draft there, or close the dialog. The text can take about 10 more seconds |
+| A text waits because the input line is not empty | Usually it goes after about 30 seconds by itself. If the page says that the hub could not set the text aside, or that a dialog is open, open the session, and send or delete the text there, or close the dialog. Your text can take about 10 more seconds |
 | "May not have been read" | Open session and look. If the text is in the conversation, or a command had its effect, click "It arrived". If it is only in the input line, it was not sent: press Return there once, look again, then click "It arrived". Otherwise delete what is left of it in the input line and click Resend. Later texts wait for your decision |
 | "The agent is not listening" | Open session and write something to the agent there |
 | `port … is used by …` | Stop the other program, or choose another port |

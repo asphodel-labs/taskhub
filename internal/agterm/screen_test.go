@@ -12,6 +12,33 @@ const (
 	bottom = "\n─────────────────────────────────────\n  ? for shortcuts\n"
 )
 
+func TestLeftover(t *testing.T) {
+	hint := "● Done.\n\n                 draft stashed\n─────────────────────────────────────\n"
+	for _, tt := range []struct {
+		name, screen string
+		column       int
+		text         string
+		aside, found bool
+	}{
+		{"empty", top + "❯\u00a0" + bottom, 2, "", false, false},
+		{"text", top + "❯\u00a0$" + bottom, 3, "$", false, true},
+		{"lines", top + "❯\u00a0one\n  two" + bottom, 5, "one\n  two", false, true},
+		{"shell mode", top + "!\u00a0ls" + bottom, 4, "!ls", false, true},
+		{"space", top + "❯\u00a0" + bottom, 3, "", false, true},
+		{"first lines hidden", "─── ↑ 2 more ───\n  three" + bottom, 7, "three", false, true},
+		{"another text set aside", hint + "❯\u00a0$" + bottom, 3, "$", true, true},
+		{"another text set aside, hint below", top + "❯\u00a0$" + bottom + "      draft stashed\n", 3, "$", true, true},
+		{"the words in the conversation", "● draft stashed\n\n" + top + "❯\u00a0$" + bottom, 3, "$", false, true},
+		{"dialog", top + " Do you want to proceed?\n ❯ 1. Yes\n   2. No" + bottom, 2, "", false, false},
+		{"choice in the first line", top + "❯ 1. Yes\n  2. No" + bottom, 2, "", false, false},
+	} {
+		text, aside, found := Screen{Text: tt.screen, Column: tt.column}.Leftover()
+		if text != tt.text || aside != tt.aside || found != tt.found {
+			t.Errorf("%s: got %q, %t, %t", tt.name, text, aside, found)
+		}
+	}
+}
+
 func TestInputEmpty(t *testing.T) {
 	tests := []struct {
 		name   string

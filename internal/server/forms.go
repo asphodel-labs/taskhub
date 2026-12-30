@@ -22,6 +22,7 @@ type formFields struct {
 
 type formJSON struct {
 	ID        int64       `json:"id"`
+	From      int64       `json:"from"` // the task whose agent proposed it, or 0
 	CreatedAt int64       `json:"created_at"`
 	Images    []imageJSON `json:"images"`
 	formFields
@@ -30,7 +31,7 @@ type formJSON struct {
 func (s *Server) formsJSON(forms []store.Form) []formJSON {
 	out := []formJSON{}
 	for _, f := range forms {
-		form := formJSON{ID: f.ID, CreatedAt: f.CreatedAt, Images: []imageJSON{}, formFields: formFields{Project: s.project(f.ProjectPath), Title: f.Title,
+		form := formJSON{ID: f.ID, From: f.From, CreatedAt: f.CreatedAt, Images: []imageJSON{}, formFields: formFields{Project: s.project(f.ProjectPath), Title: f.Title,
 			Description: f.Description, Brainstorm: f.Brainstorm, Plan: f.Plan, PeerChat: f.PeerChat, PeerReview: f.PeerReview}}
 		for _, image := range f.Images {
 			form.Images = append(form.Images, s.imageJSON(image.ID, image.Name))

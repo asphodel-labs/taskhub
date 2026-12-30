@@ -438,6 +438,9 @@ test('what the router did', () => {
   assert.deepEqual(logic.did({ action: 'start', target: '4', result: { form: 7, state: 'submitted', task: 4 } }), { text: 'Started', task: 4 });
   assert.equal(logic.did({ action: 'start', target: 'web', result: { form: 7, state: 'open' } }).form, 7);
   assert.deepEqual(logic.did({ action: 'start', target: 'web', result: { form: 7, state: 'discarded' } }), { text: 'Prepared a new task, which you discarded', task: 0 });
+  assert.deepEqual(logic.did({ action: 'propose', target: 'web', result: { form: 7, state: 'open', task: null } }), { text: 'It waits for you to submit it:', task: 0, form: 7 });
+  assert.deepEqual(logic.did({ action: 'propose', target: 'web', result: { form: 7, state: 'submitted', task: 9 } }), { text: 'You submitted it as', task: 9 });
+  assert.deepEqual(logic.did({ action: 'propose', target: 'web', result: { form: 7, state: 'discarded', task: null } }), { text: 'You discarded it', task: 0 });
   assert.deepEqual(logic.did({ action: 'forward', target: '4' }), { text: 'Passed on to', task: 4 });
   assert.match(logic.did({ action: 'offer', target: '4', lost: true }).text, /over/);
   assert.deepEqual(logic.did({ action: 'answer' }), { text: 'Answered', task: 0 });
@@ -1176,4 +1179,12 @@ test('the text box says where its text goes', () => {
   assert.deepEqual(logic.boxTarget(8, { title: 'Restore a file' }, null), { where: 'To task #8', name: 'Restore a file' });
   assert.deepEqual(logic.boxTarget(8, { title: 'Restore a file' }, { id: 3 }), { where: 'Answer to task #8', name: 'Restore a file' });
   assert.deepEqual(logic.boxTarget(8, undefined, null), { where: 'To task #8', name: '' }, 'a task that is not loaded yet');
+});
+
+test('a form that an agent proposed does not take the place of what the user reads', () => {
+  const own = { id: 1, from: 0 };
+  const proposed = { id: 2, from: 36 };
+  assert.equal(logic.formToOpen([proposed, own], true), own);
+  assert.equal(logic.formToOpen([proposed], true), undefined);
+  assert.equal(logic.formToOpen([proposed], false), proposed);
 });

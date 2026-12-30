@@ -34,6 +34,7 @@ type Env struct {
 	ConversationID string
 	Stdout         io.Writer
 	Git            execx.Runner
+	Config         func() (config.Hub, error) // reads the hub's config
 }
 
 // Call is one use of a command.
@@ -67,6 +68,7 @@ var commands = map[string]Command{
 	"reply":    {"reply NUMBER 'text'", nil, Call.reply},
 	"pr":       {"pr URL", nil, Call.pr},
 	"worktree": {"worktree PATH", nil, Call.worktree},
+	"propose":  {"propose PROJECT 'title' 'description'", nil, Call.propose},
 	"history":  {"history [TASK]", nil, Call.history},
 }
 
@@ -444,6 +446,52 @@ func (c Call) worktree(ctx context.Context) (string, error) {
 		return "Saved. The hub removes this worktree when the user has confirmed the result and its work is merged.", c.Store.AddWorktree(ctx, c.Caller, w.Path, origin)
 	}
 	return "", fmt.Errorf("%s is not the folder of a worktree of %s, so nothing was saved", c.Args.Texts[0], task.ProjectPath)
+}
+
+// propose asks the user for a new task. Only the user can start it.
+func (c Call) propose(ctx context.Context) (string, error) {
+	if err := c.Args.Count(3, 3); err != nil {
+		return "", err
+	}
+	name, title, description := c.Args.Texts[0], c.Args.Texts[1], c.Args.Texts[2]
+	projects, err := c.Projects(ctx)
+	if err != nil {
+		return "", err
+	}
+	i := FindProject(projects, name)
+	if i < 0 {
+		var names []string
+		for _, p := range projects {
+			names = append(names, p.Name)
+		}
+		return "", fmt.Errorf("this hub has no project %q, so nothing was proposed. Its projects: %s", name, strings.Join(names, ", "))
+	}
+	id, err := c.Store.Propose(ctx, c.Caller, projects[i].Name, projects[i].Path, title, description)
+	return fmt.Sprintf("Proposal %d waits for the user, who can change it, submit it or discard it. Do not wait for that: go on with your own task. "+
+		"If your task is still running then, you get a note with the decision.", id), err
+}
+
+// FindProject returns the position of a project by its name or its path, or -1.
+func FindProject(projects []config.Project, name string) int {
+	return slices.IndexFunc(projects, func(p config.Project) bool { return p.Name == name || p.Path == name })
+}
+
+// Projects finds the hub's projects. The config can be newer than the database: then its root may
+// already belong to another hub.
+func (c Call) Projects(ctx context.Context) ([]config.Project, error) {
+	hub, err := c.Config()
+	if err != nil {
+		return nil, err
+	}
+	root, err := c.Store.Root(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if hub.Root != root {
+		return nil, fmt.Errorf("%w: root is %q, the database has %q. Tell the user to restore the root or run taskhub up --rebind",
+			store.ErrMismatch, hub.Root, root)
+	}
+	return hub.Projects()
 }
 
 // history prints the caller's own task, or for the router the one that it names.

@@ -28,7 +28,7 @@ type session struct {
 	*testing.T
 	store *store.Store
 	hub   config.Hub
-	env   Env
+	env   report.Env
 }
 
 func newSession(t *testing.T) session {
@@ -55,7 +55,7 @@ func newSession(t *testing.T) session {
 	t.Cleanup(func() { _ = db.Close() })
 	s := session{T: t, store: db, hub: cfg.Hubs["work"]}
 	s.must(db.Bind(t.Context(), s.hub.Root, "w1"))
-	s.env = Env{Env: report.Env{Hub: "work", DataDir: dir, Command: program},
+	s.env = report.Env{Hub: "work", DataDir: dir, Command: program,
 		Config: func() (config.Hub, error) { return s.hub, nil }}
 	return s.as(s.startRun(0))
 }

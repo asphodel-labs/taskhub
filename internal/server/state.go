@@ -285,7 +285,7 @@ func (s *Server) entriesJSON(entries []store.Entry, path string) ([]entryJSON, e
 		}
 		for _, a := range e.Actions {
 			target := a.Target
-			if a.Action == "start" {
+			if a.Action == "start" || a.Action == "propose" {
 				target = s.project(target)
 			}
 			out.Actions = append(out.Actions, actionJSON{Action: a.Action, Target: target, Text: a.Text, Result: json.RawMessage(a.Result), Lost: a.Lost})

@@ -86,8 +86,9 @@ type Entry struct {
 	Asked int
 	// Answered says that the user answered this question about a document, so the agent gets the saved notes.
 	Answered bool
+	// Actions are what the router did for a message of the user, or the form that an agent proposed with this entry.
+	Actions []Action
 	// The rest is only for a message of the user to the router.
-	Actions  []Action
 	WaitsFor []int64 // the tasks whose reply is missing
 }
 
@@ -168,7 +169,7 @@ func (s *Store) Page(ctx context.Context, all bool) (p Page, revision int64, err
 		}
 		// older texts stay as long as the user can do something about them; a notice of the hub to the router
 		// is shown only if it holds up the texts behind it
-		const inChat = `(recipient = 'router' OR task_id IS NULL) AND state <> 'checking'
+		const inChat = `(recipient = 'router' OR task_id IS NULL OR id IN (SELECT message_id FROM forms)) AND state <> 'checking'
 			AND (recipient <> 'router' OR author <> 'system' OR state = 'uncertain')`
 		p.Chat, err = entries(ctx, tx, `SELECT id FROM messages WHERE `+inChat+` AND (state IN ('queued', 'sending', 'uncertain')
 			OR recipient = 'router' AND handled = 'no'
@@ -304,6 +305,9 @@ func entryOf(ctx context.Context, tx *sql.Tx, id int64) (e Entry, err error) {
 	if e.Recipient == ToUser {
 		if e.Document != "" {
 			e.UnsentNotes, e.Asked, e.Answered, err = notesOfEntry(ctx, tx, e.QuestionID)
+		}
+		if e.Author == AuthorAgent && e.Kind == KindNote {
+			e.Actions, err = proposalOf(ctx, tx, id)
 		}
 		return e, err
 	}

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/asphodel-labs/taskhub/internal/claudelog"
+	"github.com/asphodel-labs/taskhub/internal/config"
 	"github.com/asphodel-labs/taskhub/internal/images"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
@@ -37,13 +38,18 @@ type session struct {
 // newSession starts a run of a new task, or of the router.
 func newSession(t *testing.T, router bool) session {
 	t.Helper()
+	return newSessionIn(t, router, "/root")
+}
+
+func newSessionIn(t *testing.T, router bool, root string) session {
+	t.Helper()
 	dir := filepath.Join(t.TempDir(), "work") // the folders next to it belong to other hubs
 	db, err := store.Open(t.Context(), dir, "work")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	if err := db.Bind(t.Context(), "/root", "w1"); err != nil {
+	if err := db.Bind(t.Context(), root, "w1"); err != nil {
 		t.Fatal(err)
 	}
 	s := session{T: t, store: db, env: Env{Hub: "work", DataDir: dir, Command: program, PaneID: "p", ConversationID: "c"}}
@@ -58,7 +64,7 @@ func newSession(t *testing.T, router bool) session {
 		t.Fatal(err)
 	}
 	s.env.RunID = run.ID
-	if err := errors.Join(db.SetRunSession(t.Context(), run.ID, "s", "p"), db.LaunchRun(t.Context(), run.ID, "p", "/root", store.Process{PID: 42}),
+	if err := errors.Join(db.SetRunSession(t.Context(), run.ID, "s", "p"), db.LaunchRun(t.Context(), run.ID, "p", root, store.Process{PID: 42}),
 		db.BindRun(t.Context(), s.caller(), "/log")); err != nil {
 		t.Fatal(err)
 	}
@@ -826,4 +832,53 @@ func TestWorktree(t *testing.T) {
 		t.Errorf("worktrees = %+v, %v, %v", list, err, listErr)
 	}
 	newSession(t, true).refused("Only the agent of a task", "worktree", dir)
+}
+
+func TestPropose(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"api", "web"} {
+		if err := os.MkdirAll(filepath.Join(root, name, ".git"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := filepath.Join(t.TempDir(), "config.toml")
+	text := fmt.Sprintf("[hubs.work]\ntitle = \"Work\"\nroot = %q\nwindow = \"work\"\nport = 7801\ngithub_user = \"me\"\n", root)
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := cfg.Hubs["work"]
+	s := newSessionIn(t, false, root)
+	s.env.Config = func() (config.Hub, error) { return hub, nil }
+	s.refused("Its projects: api, web", "propose", "shop", "Dark mode", "Do it")
+	s.refused("something is missing", "propose", "web", "Dark mode")
+	for _, project := range []string{"web", filepath.Join(root, "web")} {
+		if out := s.ok("propose", project, " Dark\nmode ", hardText); !strings.Contains(out, "waits for the user") {
+			t.Errorf("answer = %q", out)
+		}
+	}
+	forms, err := s.store.Forms(t.Context())
+	if err != nil || len(forms) != 2 {
+		t.Fatalf("forms = %+v, %v, want two", forms, err)
+	}
+	for _, f := range forms {
+		if f.From != 1 || f.ProjectPath != filepath.Join(root, "web") || f.Title != "Dark mode" || f.Description != hardText {
+			t.Errorf("form = %+v", f)
+		}
+	}
+	if out := s.ok("history"); !strings.Contains(out, "Proposed a new task for web: Dark mode") {
+		t.Errorf("history = %q", out)
+	}
+
+	router := newSessionIn(t, true, root)
+	router.env.Config = s.env.Config
+	router.refused("Only the agent of a task", "propose", "web", "Dark mode", "Do it")
+	hub.Root = "/other"
+	s.refused("does not match", "propose", "web", "Dark mode", "Do it")
 }

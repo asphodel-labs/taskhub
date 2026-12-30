@@ -174,6 +174,7 @@ var steps = []step{
 		"Yes", "Yes, and always allow Bash(npm run test:payments *) (this session)", "Yes, and always allow Bash(npm run test:payments *) (this repository)", store.AnswerNo),
 	form(2, "web/shop", "Remember the last delivery address", "the checkout should remember where I sent my last order",
 		"**Goal:** A customer who orders again does not type the delivery address a second time.\n\n**Expected:**\n- The checkout starts with the address of the last order.\n- The customer can change it before the order is sent.\n\n**Open:** Is the address also remembered for a customer without an account?"),
+	propose(2, 9, "web/shop", "Show the packing time on the product page", "The order page now knows that the warehouse packs until 18:00. Show the same on the product page: \"Order by 18:00, it leaves today.\"\n\nThis is optional. The date itself comes from the same function as on the order page."),
 	unfinished(1, "web/docs", "Dark mode for the code examples", "code examples are too bright in dark mode, see the picture", ". And the footer has last year in it"),
 	waits(0, 0, "what did we finish today?", "The input line of the session is not empty, or a dialog is open there."),
 }

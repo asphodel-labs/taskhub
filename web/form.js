@@ -41,7 +41,7 @@ export function taskForm(on) {
     shown: () => shown,
     fields,
     /** Opens a form. values are its fields as the user has left them. */
-    show(id, values, images) {
+    show(id, values, { from, images }) {
       shown = id;
       form.projects([]);
       project.append(h('option', { value: values.project }, values.project));
@@ -52,6 +52,7 @@ export function taskForm(on) {
         node.elements[name].checked = values[name];
       }
       document.getElementById('form-images').replaceChildren(...[view.pictures(images)].filter(Boolean));
+      document.getElementById('form-from').replaceChildren(...(from ? ['Proposed by the agent of ', view.show(from, `task #${from}`)] : []));
       form.state(false, '');
       node.hidden = false;
       node.scrollTop = 0;

@@ -11,7 +11,7 @@ export const projectName = (tag, project, attributes = {}) => h(tag, { class: `p
 const number = (id) => h('span', { class: 'number' }, `#${id}`);
 
 /** Makes a button that opens a task. */
-const show = (id, ...children) => h('button', { type: 'button', class: 'link', 'data-do': 'show', 'data-task': id, 'data-key': `show${id}` }, ...children);
+export const show = (id, ...children) => h('button', { type: 'button', class: 'link', 'data-do': 'show', 'data-task': id, 'data-key': `show${id}` }, ...children);
 
 const button = (label, action, data = {}, attributes = {}) => h('button', { type: 'button', 'data-do': action, 'data-key': action,
   ...Object.fromEntries(Object.entries(data).map(([name, value]) => [`data-${name}`, value])), ...attributes }, label);
@@ -50,7 +50,7 @@ export const formRow = (form, { time, selected }) => h('li', { tabindex: '-1', c
   h('div', { class: 'what' },
     h('div', { class: 'line' }, h('h3', { title: form.title }, h('button', { type: 'button', class: 'link', 'data-do': 'form', 'data-id': form.id, 'aria-current': selected ? 'true' : null }, form.title || 'Without a title')),
       projectName('span', form.project), h('span', { class: 'time' }, logic.duration(time - form.created_at))),
-    h('div', { class: 'line' }, h('span', { class: 'chip' }, 'New task'), h('span', { class: 'text' }, 'Check it and submit it'))));
+    h('div', { class: 'line' }, h('span', { class: 'chip' }, 'New task'), h('span', { class: 'text' }, form.from ? `Proposed by task #${form.from}` : 'Check it and submit it'))));
 
 const reviewChip = (task) => (task.review ? h('span', { class: 'chip plain', title: 'Started as the review of a pull request' }, 'Review') : null);
 
@@ -346,7 +346,7 @@ function marks(entry, session, held) {
 
 const actionList = (actions, whole) => (actions.length === 0 ? null : h('ul', { class: 'did' }, ...actions.map((action) => {
   const { text, task, form } = logic.did(action);
-  return h('li', {}, text, ' ', form ? h('button', { type: 'button', class: 'link', 'data-do': 'form', 'data-id': form }, 'open the form') : null, task ? show(task, `#${task}`) : null, action.text && action.text !== whole ? h('span', { class: 'quote' }, action.text) : null);
+  return h('li', {}, text, ' ', form ? h('button', { type: 'button', class: 'link', 'data-do': 'form', 'data-id': form }, 'open the form') : null, form && action.action === 'propose' ? [' · ', h('button', { type: 'button', class: 'link', 'data-do': 'discard-form', 'data-id': form }, 'discard it')] : null, task ? show(task, `#${task}`) : null, action.text && action.text !== whole ? h('span', { class: 'quote' }, action.text) : null);
 })));
 
 /** Makes the button that opens the document of a question. notes says something about the notes on it, or is empty. */
@@ -428,7 +428,7 @@ export const noteField = (lines) => h('div', { class: 'review-note field' },
 const speakers = { user: 'You', router: 'Hub', agent: 'Agent', system: 'Hub' };
 
 export function chatLine(entry, held) {
-  const by = entry.author === 'agent' && entry.task ? `Task ${entry.task} replied` : speakers[entry.author];
+  const by = entry.author !== 'agent' || !entry.task ? speakers[entry.author] : entry.kind === 'note' ? show(entry.task, `Task ${entry.task}`) : `Task ${entry.task} replied`;
   return { at: entry.at, line: h('li', { class: entry.author, 'data-key': `m${entry.id}` }, timeOf(entry.at),
     h('div', { class: 'entry' }, h('span', { class: 'label' }, by), body(entry.text, entry.html), pictures(entry.images), marks(entry, false, held))) };
 }

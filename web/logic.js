@@ -786,6 +786,10 @@ function routed(entry) {
   return entry.handled === '' ? { tone: 'wait', title: 'The router works on it', text: '', buttons: [], session: false } : null;
 }
 
+/** Returns the new form that opens by itself, if the user is not busy. One that an agent proposed can come at any time, so
+ * it never takes the place of something that the user reads. */
+export const formToOpen = (fresh, reading) => fresh.find(({ from }) => !from || !reading);
+
 /** Says what the router did for a message, and for which task. */
 export function did({ action, target, result, lost }) {
   const task = Number(result?.task ?? target) || 0;
@@ -795,6 +799,8 @@ export function did({ action, target, result, lost }) {
         return result.state === 'discarded' ? { text: 'Prepared a new task, which you discarded', task } : { text: 'Prepared a new task for you to submit:', task, form: result.form };
       }
       return { text: 'Started', task };
+    case 'propose':
+      return task ? { text: 'You submitted it as', task } : result.state === 'discarded' ? { text: 'You discarded it', task } : { text: 'It waits for you to submit it:', task, form: result.form };
     case 'forward':
       return { text: 'Passed on to', task };
     case 'offer':

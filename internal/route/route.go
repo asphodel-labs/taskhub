@@ -9,19 +9,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/asphodel-labs/taskhub/internal/config"
 	"github.com/asphodel-labs/taskhub/internal/report"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
 // maxClosed is how many closed tasks the list shows.
 const maxClosed = 30
-
-// Env is what a command gets from its process.
-type Env struct {
-	report.Env
-	Config func() (config.Hub, error) // reads the hub's config
-}
 
 type command struct {
 	usage string
@@ -30,10 +23,7 @@ type command struct {
 }
 
 // call is one use of a command.
-type call struct {
-	report.Call
-	config func() (config.Hub, error)
-}
+type call struct{ report.Call }
 
 var commands = map[string]command{
 	"tasks":    {"tasks", nil, call.tasks},
@@ -50,15 +40,15 @@ var commands = map[string]command{
 }
 
 // Run handles one command of the router and prints what the router must know.
-func Run(ctx context.Context, name string, args []string, env Env) error {
+func Run(ctx context.Context, name string, args []string, env report.Env) error {
 	cmd := commands[name]
 	return report.Execute(ctx, report.Command{Usage: cmd.usage, Flags: cmd.flags, Run: func(c report.Call, ctx context.Context) (string, error) {
 		if err := c.Store.CheckRouter(ctx, c.Caller); err != nil {
 			return "", err
 		}
-		text, err := cmd.run(call{c, env.Config}, ctx)
+		text, err := cmd.run(call{c}, ctx)
 		return text, explain(err)
-	}}, args, env.Env)
+	}}, args, env)
 }
 
 // explain adds what the router should do to an error that it can correct.
@@ -109,7 +99,11 @@ func (c call) tasks(ctx context.Context) (string, error) {
 	closed := 0
 	var lines []string
 	for _, f := range forms {
-		lines = append(lines, fmt.Sprintf("Form %d %q in %s: no task yet, waits for the user to submit it", f.ID, f.Title, f.ProjectPath))
+		line := fmt.Sprintf("Form %d %q in %s: no task yet, waits for the user to submit it", f.ID, f.Title, f.ProjectPath)
+		if f.From != 0 {
+			line += fmt.Sprintf(", proposed by the agent of task #%d", f.From)
+		}
+		lines = append(lines, line)
 	}
 	for _, info := range infos {
 		t := info.Task
@@ -138,7 +132,7 @@ func (c call) projects(ctx context.Context) (string, error) {
 	if err := c.Args.Count(0, 0); err != nil {
 		return "", err
 	}
-	projects, err := c.hubProjects(ctx)
+	projects, err := c.Projects(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -154,24 +148,6 @@ func (c call) projects(ctx context.Context) (string, error) {
 		lines = append(lines, line)
 	}
 	return strings.Join(lines, "\n"), nil
-}
-
-// hubProjects finds the hub's projects. The config can be newer than the database: then its root may
-// already belong to another hub.
-func (c call) hubProjects(ctx context.Context) ([]config.Project, error) {
-	hub, err := c.config()
-	if err != nil {
-		return nil, err
-	}
-	root, err := c.Store.Root(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if hub.Root != root {
-		return nil, fmt.Errorf("%w: root is %q, the database has %q. Tell the user to restore the root or run taskhub up --rebind",
-			store.ErrMismatch, hub.Root, root)
-	}
-	return hub.Projects()
 }
 
 func (c call) show(ctx context.Context) (string, error) {
@@ -230,12 +206,12 @@ func (c call) start(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	projects, err := c.hubProjects(ctx)
+	projects, err := c.Projects(ctx)
 	if err != nil {
 		return "", err
 	}
 	name := c.Args.Texts[1]
-	i := slices.IndexFunc(projects, func(p config.Project) bool { return p.Name == name || p.Path == name })
+	i := report.FindProject(projects, name)
 	if i < 0 {
 		return "", fmt.Errorf("this hub has no project %q. Run `%s projects` to see their names", name, c.Command)
 	}

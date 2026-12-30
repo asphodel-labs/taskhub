@@ -179,6 +179,14 @@ The whole page works without a mouse. `?` shows all keys. While a text box has t
 - Autopilot never submits a form. Submitting does not allow a push or a merge.
 - **Start review** and **Start task** in the Inbox start at once, without a form.
 
+**A task that an agent proposes.** The agent of a task can propose a new one: a part of its work, work for another project of the hub, an optional fix, or something for later. It comes as the same form, and nothing starts until you submit it.
+
+- Chat shows the proposal with its text and the links "open the form" and "discard it". The form also waits at the top of the list, and says which task it comes from.
+- It opens by itself only if no task and no changes of a pull request are open, and you are not typing.
+- The agent does not wait for you. If its task is still running when you decide, it gets a note: submitted, with the number of the new task, or discarded. Otherwise the decision is only in the conversation of its task.
+- Something for the backlog is an ordinary form: leave it in the list until you want it, or discard it.
+- Sessions that an older version has started do not know the command.
+
 **Follow a task.** The list shows the stage, the steps and the estimated time. Click a task for its conversation. A text that you write there goes to its agent, also while it works or after the task is finished.
 
 **Reviews in the list.** A task that you started with **Start review** in the Inbox has the mark "Review", also one from before this version. As soon as there is one, the lists Tasks and Done have a choice: all tasks, only reviews, or no reviews. The page remembers it after a reload. New tasks to submit are always shown. The button "need you" at the top sets it back to all tasks, so that you see every task that it counts.

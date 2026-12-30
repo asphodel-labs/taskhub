@@ -469,7 +469,7 @@ td :is(.review-note, .review-questions) { min-width: 320px; }
 #task-form fieldset label { display: flex; align-items: baseline; gap: 9px; cursor: pointer; }
 #task-form fieldset b { font-weight: 600; }
 #task-form fieldset .help { margin-left: 6px; }
-#form-images:empty { display: none; }
+:is(#form-from, #form-images):empty { display: none; }
 
 /* the box */
 #box { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 6px; margin: 8px 10px 10px; padding: 7px 7px 7px 12px; border-radius: 9px; border: 1px solid var(--line); border-left: 4px solid var(--hub); background: var(--card); }

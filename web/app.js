@@ -700,12 +700,14 @@ const actions = {
   },
   form: ({ id }) => openForm(Number(id)),
   'close-form': closeForm,
-  'discard-form': async () => {
-    const id = form.shown();
-    if (await confirm('Discard this new task?', 'No task starts, and your changes here are lost. Your message stays in Chat.', 'Discard', 'Keep it')) {
+  'discard-form': async ({ id: named }) => {
+    const id = Number(named ?? form.shown());
+    if (await confirm('Discard this new task?', 'No task starts, and your changes to it are lost. The message that it comes from stays in Chat.', 'Discard', 'Keep it')) {
       await post(`/api/forms/${id}/discard`);
       formDrafts.forget(id);
-      closeForm();
+      if (form.shown() === id) {
+        closeForm();
+      }
     }
   },
   older: () => {
@@ -1297,7 +1299,7 @@ async function openForm(id) {
     return;
   }
   go(tab);
-  form.show(id, formDrafts.get(id)?.text ?? found, found.images);
+  form.show(id, formDrafts.get(id)?.text ?? found, found);
   document.body.classList.add('has-form');
   drawTasks();
   try {
@@ -1333,8 +1335,9 @@ function followForms() {
     say('This new task was submitted or discarded in another page.');
   }
   const busy = review.shown() || form.shown() || $('dialog').open || !menu.hidden || area.value.trim() !== '' || document.activeElement?.closest('input, select, .card');
-  if (fresh.length > 0 && !busy) {
-    openForm(fresh[0].id);
+  const next = busy ? null : logic.formToOpen(fresh, taskID !== 0 || changes.shown());
+  if (next) {
+    openForm(next.id);
   }
 }
 

@@ -28,7 +28,8 @@ type FormInput struct {
 // Form is new work that waits for the user to submit it.
 type Form struct {
 	ID        int64
-	MessageID int64 // the user's message that it comes from
+	MessageID int64 // the user's message that it comes from, or the entry with which an agent proposed it
+	From      int64 // the task whose agent proposed it, 0 if the router made it
 	CreatedAt int64
 	Images    []Attachment // of the message
 	FormInput
@@ -50,6 +51,49 @@ func (s *Store) AddForm(ctx context.Context, c Caller, messageID int64, title, p
 	})
 }
 
+// Propose makes a form that the agent of a task asks for, and shows it in Chat and in the task's conversation. project is
+// the name of the project. It does not reopen a closed task: a proposal is no work on it.
+func (s *Store) Propose(ctx context.Context, c Caller, project, projectPath, title, description string) (id int64, err error) {
+	title = strings.Join(strings.Fields(title), " ")
+	err = s.write(ctx, func(tx *sql.Tx) error {
+		run, err := taskRun(ctx, tx, c)
+		if err != nil {
+			return err
+		}
+		messageID, err := addMessage(ctx, tx, Message{TaskID: run.TaskID, Recipient: ToUser, Author: AuthorAgent, Kind: KindNote,
+			Body: fmt.Sprintf("Proposed a new task for %s: %s\n\n%s", project, title, description), State: MessageShown})
+		if err != nil {
+			return err
+		}
+		err = tx.QueryRowContext(ctx, `INSERT INTO forms (message_id, project_path, title, description, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id`,
+			messageID, projectPath, title, description, nowMS()).Scan(&id)
+		if err != nil {
+			return fmt.Errorf("save form: %w", err)
+		}
+		return nil
+	})
+	return id, err
+}
+
+// tellProposer tells the agent that proposed a form what the user did with it. Without a running task nobody is woken:
+// the conversation says it.
+func tellProposer(ctx context.Context, tx *sql.Tx, f formRecord, outcome string) error {
+	if f.From == 0 {
+		return nil
+	}
+	task, err := getTask(ctx, tx, f.From)
+	if err != nil {
+		return err
+	}
+	m := Message{TaskID: task.ID, Recipient: ToUser, Author: AuthorSystem, Kind: KindNote, State: MessageShown,
+		Body: fmt.Sprintf("The user %s (proposal %d, %q).", outcome, f.ID, f.Title)}
+	if task.State == TaskRunning { // as a text, because the page takes a note for the start of another task
+		m.Recipient, m.Kind, m.State = ToTask, KindText, MessageQueued
+	}
+	_, err = addMessage(ctx, tx, m)
+	return err
+}
+
 // Forms returns the forms that wait for the user, the oldest first.
 func (s *Store) Forms(ctx context.Context) (forms []Form, err error) {
 	_, err = s.Read(ctx, func(tx *sql.Tx) error {
@@ -62,7 +106,7 @@ func (s *Store) Forms(ctx context.Context) (forms []Form, err error) {
 // SaveForm keeps what the user has changed in an open form.
 func (s *Store) SaveForm(ctx context.Context, id int64, in FormInput) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		if _, _, err := formState(ctx, tx, id, true); err != nil {
+		if _, err := formState(ctx, tx, id, true); err != nil {
 			return err
 		}
 		return saveForm(ctx, tx, id, in)
@@ -72,11 +116,14 @@ func (s *Store) SaveForm(ctx context.Context, id int64, in FormInput) error {
 // DiscardForm closes a form without a task.
 func (s *Store) DiscardForm(ctx context.Context, id int64) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		if _, _, err := formState(ctx, tx, id, true); err != nil {
+		f, err := formState(ctx, tx, id, true)
+		if err != nil {
 			return err
 		}
-		_, err := change(ctx, tx, "discard form", `UPDATE forms SET state = 'discarded' WHERE id = ?`, id)
-		return err
+		if _, err := change(ctx, tx, "discard form", `UPDATE forms SET state = 'discarded' WHERE id = ?`, id); err != nil {
+			return err
+		}
+		return tellProposer(ctx, tx, f, "discarded the task that you proposed, so it does not start")
 	})
 }
 
@@ -84,8 +131,8 @@ func (s *Store) DiscardForm(ctx context.Context, id int64) error {
 // form has a task already, it changes nothing.
 func (s *Store) SubmitForm(ctx context.Context, id int64, in FormInput, text string) (taskID int64, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
-		var messageID int64
-		if messageID, taskID, err = formState(ctx, tx, id, false); err != nil || taskID != 0 {
+		f, err := formState(ctx, tx, id, false)
+		if taskID = f.TaskID; err != nil || taskID != 0 {
 			return err
 		}
 		in.Title = strings.Join(strings.Fields(in.Title), " ")
@@ -101,11 +148,17 @@ func (s *Store) SubmitForm(ctx context.Context, id int64, in FormInput, text str
 		if taskID, err = createTask(ctx, tx, in.Title, in.ProjectPath); err != nil {
 			return err
 		}
-		if _, err := addMessage(ctx, tx, copyFor(taskID, messageID, text)); err != nil {
+		source := f.MessageID
+		if f.From != 0 { // words of an agent, which are the user's only as he submits them now
+			source = 0
+		}
+		if _, err := addMessage(ctx, tx, copyFor(taskID, source, text)); err != nil {
 			return err
 		}
-		_, err := change(ctx, tx, "submit form", `UPDATE forms SET state = 'submitted', task_id = ? WHERE id = ?`, taskID, id)
-		return err
+		if _, err := change(ctx, tx, "submit form", `UPDATE forms SET state = 'submitted', task_id = ? WHERE id = ?`, taskID, id); err != nil {
+			return err
+		}
+		return tellProposer(ctx, tx, f, fmt.Sprintf("submitted the task that you proposed, perhaps with changes: it is task #%d", taskID))
 	})
 	if err != nil {
 		return 0, err
@@ -113,20 +166,32 @@ func (s *Store) SubmitForm(ctx context.Context, id int64, in FormInput, text str
 	return taskID, nil
 }
 
-// formState returns the message of a form, and its task if it was submitted. It returns ErrFormClosed for a discarded one,
-// and with open also for a submitted one.
-func formState(ctx context.Context, tx *sql.Tx, id int64, open bool) (messageID, taskID int64, err error) {
+// formRecord is a form in any state.
+type formRecord struct {
+	ID, MessageID int64
+	From          int64 // as in Form
+	TaskID        int64 // 0 if it was not submitted
+	Title         string
+}
+
+// fromTask is the task whose agent proposed a form, or NULL. The router makes a form only from a message of the user.
+const fromTask = `(SELECT messages.task_id FROM messages WHERE messages.id = message_id AND author = 'agent')`
+
+// formState returns a form. It returns ErrFormClosed for a discarded one, and with open also for a submitted one.
+func formState(ctx context.Context, tx *sql.Tx, id int64, open bool) (formRecord, error) {
+	f := formRecord{ID: id}
 	var state string
-	err = tx.QueryRowContext(ctx, `SELECT message_id, coalesce(task_id, 0), state FROM forms WHERE id = ?`, id).Scan(&messageID, &taskID, &state)
+	err := tx.QueryRowContext(ctx, `SELECT message_id, coalesce(`+fromTask+`, 0), coalesce(task_id, 0), title, state FROM forms WHERE id = ?`, id).
+		Scan(&f.MessageID, &f.From, &f.TaskID, &f.Title, &state)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return 0, 0, fmt.Errorf("form %d: %w", id, ErrNotFound)
+		return formRecord{}, fmt.Errorf("form %d: %w", id, ErrNotFound)
 	case err != nil:
-		return 0, 0, fmt.Errorf("read form %d: %w", id, err)
+		return formRecord{}, fmt.Errorf("read form %d: %w", id, err)
 	case state == "discarded" || open && state != "open":
-		return 0, 0, ErrFormClosed
+		return formRecord{}, ErrFormClosed
 	}
-	return messageID, taskID, nil
+	return f, nil
 }
 
 func saveForm(ctx context.Context, tx *sql.Tx, id int64, in FormInput) error {
@@ -142,8 +207,8 @@ func openForms(ctx context.Context, tx *sql.Tx) (forms []Form, err error) {
 	}
 	for _, id := range ids {
 		f := Form{ID: id}
-		err := tx.QueryRowContext(ctx, `SELECT message_id, project_path, title, description, brainstorm, plan, peer_chat, peer_review, created_at FROM forms WHERE id = ?`, id).
-			Scan(&f.MessageID, &f.ProjectPath, &f.Title, &f.Description, &f.Brainstorm, &f.Plan, &f.PeerChat, &f.PeerReview, &f.CreatedAt)
+		err := tx.QueryRowContext(ctx, `SELECT message_id, coalesce(`+fromTask+`, 0), project_path, title, description, brainstorm, plan, peer_chat, peer_review, created_at FROM forms WHERE id = ?`, id).
+			Scan(&f.MessageID, &f.From, &f.ProjectPath, &f.Title, &f.Description, &f.Brainstorm, &f.Plan, &f.PeerChat, &f.PeerReview, &f.CreatedAt)
 		if err != nil {
 			return nil, fmt.Errorf("read form %d: %w", id, err)
 		}
@@ -153,4 +218,18 @@ func openForms(ctx context.Context, tx *sql.Tx) (forms []Form, err error) {
 		forms = append(forms, f)
 	}
 	return forms, nil
+}
+
+// proposalOf returns the form that an agent proposed with an entry, as an action with what the user did with it.
+func proposalOf(ctx context.Context, tx *sql.Tx, messageID int64) ([]Action, error) {
+	a := Action{Action: "propose"}
+	err := tx.QueryRowContext(ctx, `SELECT project_path, json_object('form', id, 'state', state, 'task', task_id) FROM forms WHERE message_id = ?`, messageID).
+		Scan(&a.Target, &a.Result)
+	if errors.Is(err, sql.ErrNoRows) { // another note of the agent
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the form of message %d: %w", messageID, err)
+	}
+	return []Action{a}, nil
 }

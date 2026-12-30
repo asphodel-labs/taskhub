@@ -73,6 +73,7 @@ var commands = map[string]command{
 	"reply":    {run: runReport("reply")},
 	"pr":       {run: runReport("pr")},
 	"worktree": {run: runReport("worktree")},
+	"propose":  {run: runReport("propose")},
 	"history":  {run: runReport("history")}, // also the router's
 
 	// router

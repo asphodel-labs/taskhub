@@ -101,3 +101,57 @@ func TestFormRefuses(t *testing.T) {
 		t.Errorf("state = %+v, want nothing", s)
 	}
 }
+
+// propose lets the agent of a task propose a new one for the project web.
+func (h *hub) propose(agent store.Caller) formJSON {
+	h.Helper()
+	_, err := h.store.Propose(h.Context(), agent, "web", filepath.Join(h.server.Hub.Root, "web"), "Dark mode", "Add a dark mode.")
+	h.must(err)
+	forms := h.state().Forms
+	return forms[len(forms)-1]
+}
+
+func TestProposal(t *testing.T) {
+	h := newFormHub(t)
+	agent := h.active(h.newTask())
+	form := h.propose(agent)
+	if form.From != 1 || form.Project != "web" || form.Title != "Dark mode" || form.Description != "Add a dark mode." {
+		t.Errorf("form = %+v", form)
+	}
+	s := h.state()
+	if len(s.Chat) != 1 || s.Counts.NeedYou != 1 {
+		t.Fatalf("chat = %+v, counts = %+v, want the proposal", s.Chat, s.Counts)
+	}
+	if e := s.Chat[0]; e.Task != 1 || e.Author != store.AuthorAgent || len(e.Actions) != 1 || e.Actions[0].Action != "propose" || e.Actions[0].Target != "web" ||
+		string(e.Actions[0].Result) != `{"form":1,"state":"open","task":null}` {
+		t.Errorf("entry = %+v", e)
+	}
+
+	h.post(http.StatusOK, "/api/forms/1/submit", `{"project":"api","title":"Dark colors","description":"Only the header"}`)
+	if e := h.state().Chat[0]; string(e.Actions[0].Result) != `{"form":1,"state":"submitted","task":2}` {
+		t.Errorf("result in Chat = %s", e.Actions[0].Result)
+	}
+	// the new agent gets what the user has submitted, and the page does not call the proposal a message of the user
+	if m := h.task(2).Messages[0]; m.Author != store.AuthorUser || m.Text != "Task: Dark colors\n\nOnly the header" || m.Source != 0 || m.Whole != "" {
+		t.Errorf("message = %+v", m)
+	}
+	messages := h.task(1).Messages
+	note := messages[len(messages)-1]
+	if note.Author != store.AuthorSystem || note.Recipient != store.ToTask || note.State != store.MessageQueued || !strings.Contains(note.Text, "it is task #2 (proposal 1, \"Dark mode\")") {
+		t.Errorf("note = %+v", note)
+	}
+
+	// a finished agent is not woken, and its task stays finished
+	h.propose(agent)
+	h.must(h.store.Finish(h.Context(), agent, "Done", store.ResultGood))
+	h.propose(agent)
+	h.post(http.StatusNoContent, "/api/forms/2/discard", "")
+	got := h.task(1)
+	note = got.Messages[len(got.Messages)-1]
+	if got.Task.State != store.TaskDone || note.Recipient != store.ToUser || note.State != store.MessageShown || !strings.Contains(note.Text, "discarded") {
+		t.Errorf("task is %s, note = %+v", got.Task.State, note)
+	}
+	if a := h.state().Chat[1].Actions[0]; string(a.Result) != `{"form":2,"state":"discarded","task":null}` {
+		t.Errorf("result in Chat = %s", a.Result)
+	}
+}

@@ -383,7 +383,7 @@ func TestSettings(t *testing.T) {
 	}
 	const command = "Bash('/opt/bin dir/taskhub' --hub work "
 	if want := map[string][]string{"allow": {command + "stage *)", command + "plan *)", command + "need *)", command + "review *)", command + "finish *)",
-		command + "moved *)", command + "reply *)", command + "pr *)", command + "history)", "Read(/" + dir + "/images/**)"}}; !reflect.DeepEqual(got.Permissions, want) {
+		command + "moved *)", command + "reply *)", command + "pr *)", command + "propose *)", command + "history)", "Read(/" + dir + "/images/**)"}}; !reflect.DeepEqual(got.Permissions, want) {
 		t.Errorf("permissions = %q, want %q", got.Permissions, want)
 	}
 	calls := map[string][]string{}

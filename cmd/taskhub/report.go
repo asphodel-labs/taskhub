@@ -23,7 +23,7 @@ func runReport(name string) func(invocation) int {
 // runRoute returns the handler of a command that the router uses.
 func runRoute(name string) func(invocation) int {
 	return runInSession(name, func(ctx context.Context, inv invocation, env report.Env) error {
-		return route.Run(ctx, name, inv.args, route.Env{Env: env, Config: func() (config.Hub, error) { return loadHub(inv.hub) }})
+		return route.Run(ctx, name, inv.args, env)
 	})
 }
 
@@ -55,5 +55,6 @@ func sessionEnv(inv invocation) (report.Env, error) {
 		Hub: inv.hub, DataDir: dir, Command: prompts.QuotedCommand(binary, inv.hub),
 		RunID: os.Getenv("TASKHUB_RUN"), PaneID: os.Getenv("AGTERM_PANE_ID"),
 		ConversationID: os.Getenv("CLAUDE_CODE_SESSION_ID"), Stdout: inv.stdout, Git: execx.Exec{},
+		Config: func() (config.Hub, error) { return loadHub(inv.hub) },
 	}, nil
 }

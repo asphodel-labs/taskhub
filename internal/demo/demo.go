@@ -219,6 +219,14 @@ func form(ago int, project, title, text, detail string) step {
 	}}
 }
 
+// propose lets the agent of a task propose a new one, which waits for the user.
+func propose(ago int, task int64, project, title, description string) step {
+	return step{ago, func(f *filler) error {
+		_, err := f.store.Propose(f.ctx, f.agents[task], project, filepath.Join(f.root, project), title, description)
+		return err
+	}}
+}
+
 // picture saves an image with a page before and after a change, and returns it.
 func (f *filler) picture(name string) (store.Attachment, error) {
 	var b bytes.Buffer

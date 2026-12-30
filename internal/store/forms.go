@@ -94,8 +94,13 @@ func tellProposer(ctx context.Context, tx *sql.Tx, f formRecord, outcome string)
 	return err
 }
 
-// keepOutcomes leaves what tellProposer has queued only in the conversation, because the task is closed now: it would wake
-// an agent that has finished. No other text of the hub to a task is of this kind and not idle_only.
+// isOutcome says whether tellProposer has written the message for an agent. It goes only to one that works.
+func (m Message) isOutcome() bool {
+	return m.Recipient == ToTask && m.Author == AuthorSystem && m.Kind == KindText && !m.IdleOnly
+}
+
+// keepOutcomes leaves what tellProposer has queued only in the conversation, because the task is closed now.
+// The query selects what isOutcome does.
 func keepOutcomes(ctx context.Context, tx *sql.Tx, taskID int64) error {
 	_, err := change(ctx, tx, "keep outcomes of proposals", `UPDATE messages SET recipient = 'user', state = 'shown'
 		WHERE task_id = ? AND recipient = 'task' AND author = 'system' AND kind = 'text' AND idle_only = 0 AND state = 'queued'`, taskID)

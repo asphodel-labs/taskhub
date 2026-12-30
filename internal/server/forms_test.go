@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -139,6 +140,12 @@ func TestProposal(t *testing.T) {
 	note := messages[len(messages)-1]
 	if note.Author != store.AuthorSystem || note.Recipient != store.ToTask || note.State != store.MessageQueued || !strings.Contains(note.Text, "it is task #2 (proposal 1, \"Dark mode\")") {
 		t.Errorf("note = %+v", note)
+	}
+
+	compose := func(m store.Message, _ string) (string, bool) { return m.Body, true }
+	h.must(h.store.EndTurn(h.Context(), agent, "", 0))
+	if d, err := h.store.ClaimWake(h.Context(), agent, compose); !errors.Is(err, store.ErrNoMessage) {
+		t.Errorf("the note wakes an idle agent: %+v, %v", d, err)
 	}
 
 	// a finished agent is not woken, also by a decision from before, and its task stays finished

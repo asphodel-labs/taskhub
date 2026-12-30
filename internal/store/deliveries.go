@@ -341,8 +341,8 @@ func (m Message) canGo(way Way) bool {
 	switch way {
 	case WayLaunch, WayPaste:
 		return m.Author == AuthorUser
-	case WayWake:
-		return m.Author != AuthorUser
+	case WayWake: // an outcome asks for no work, and would hold up the answer that an idle agent waits for
+		return m.Author != AuthorUser && !m.isOutcome()
 	default: // the user's text is sent again only by paste, also one that the router did not finish:
 		// only a prompt gets the actions already done for it
 		return !m.IdleOnly && (m.Author != AuthorUser || m.State == MessageQueued && m.Handled != "no")

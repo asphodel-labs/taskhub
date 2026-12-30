@@ -792,7 +792,7 @@ export const formToOpen = (fresh, reading) => fresh.find(({ from }) => !from || 
 
 /** Says what the router did for a message, and for which task. */
 export function did({ action, target, result, lost }) {
-  const task = Number(result?.task ?? target) || 0;
+  const task = Number(action === 'propose' ? result.task : result?.task ?? target) || 0; // a project can have a number as its name
   switch (action) {
     case 'start':
       if (result?.form && !task) {

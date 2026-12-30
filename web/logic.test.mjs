@@ -438,7 +438,7 @@ test('what the router did', () => {
   assert.deepEqual(logic.did({ action: 'start', target: '4', result: { form: 7, state: 'submitted', task: 4 } }), { text: 'Started', task: 4 });
   assert.equal(logic.did({ action: 'start', target: 'web', result: { form: 7, state: 'open' } }).form, 7);
   assert.deepEqual(logic.did({ action: 'start', target: 'web', result: { form: 7, state: 'discarded' } }), { text: 'Prepared a new task, which you discarded', task: 0 });
-  assert.deepEqual(logic.did({ action: 'propose', target: 'web', result: { form: 7, state: 'open', task: null } }), { text: 'It waits for you to submit it:', task: 0, form: 7 });
+  assert.deepEqual(logic.did({ action: 'propose', target: '123', result: { form: 7, state: 'open', task: null } }), { text: 'It waits for you to submit it:', task: 0, form: 7 });
   assert.deepEqual(logic.did({ action: 'propose', target: 'web', result: { form: 7, state: 'submitted', task: 9 } }), { text: 'You submitted it as', task: 9 });
   assert.deepEqual(logic.did({ action: 'propose', target: 'web', result: { form: 7, state: 'discarded', task: null } }), { text: 'You discarded it', task: 0 });
   assert.deepEqual(logic.did({ action: 'forward', target: '4' }), { text: 'Passed on to', task: 4 });

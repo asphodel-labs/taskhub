@@ -183,7 +183,7 @@ The whole page works without a mouse. `?` shows all keys. While a text box has t
 
 - Chat shows the proposal with its text and the links "open the form" and "discard it". The form also waits at the top of the list, and says which task it comes from.
 - It opens by itself only if no task and no changes of a pull request are open, and you are not typing.
-- The agent does not wait for you. If its task is still running when you decide, it gets a note: submitted, with the number of the new task, or discarded. Otherwise the decision is only in the conversation of its task.
+- The agent does not wait for you. If its task is still running when you decide, it gets a note with its next step: submitted, with the number of the new task, or discarded. The note never wakes it. Otherwise the decision is only in the conversation of its task.
 - Something for the backlog is an ordinary form: leave it in the list until you want it, or discard it.
 - Sessions that an older version has started do not know the command.
 

@@ -32,7 +32,7 @@ taskhub runs only on macOS: it controls the agterm app, and it uses macOS system
 | agterm, in Live sessions mode, with its command line tool `agtermctl` | 0.49.1 |
 | Claude Code, logged in | 2.1.358 |
 | fish as login shell | 4.9.3 |
-| Go, only to build | 1.27.3, the oldest that works |
+| Go, only to build from source | 1.27.3, the oldest that works |
 | `gh`, logged in | 2.106.0 |
 | `git`. To find a squash merge it needs 2.38 or later | 2.56.0 |
 | [revdiff](https://github.com/umputun/revdiff), only for the button **Revdiff** | 1.15.0 |
@@ -44,6 +44,12 @@ taskhub runs only on macOS: it controls the agterm app, and it uses macOS system
 ## Install
 
 ```fish
+brew install asphodel-labs/tap/taskhub
+```
+
+Or build it from source:
+
+```fish
 git clone https://github.com/asphodel-labs/taskhub.git
 cd taskhub
 mkdir -p ~/.local/bin
@@ -51,23 +57,25 @@ go build -o ~/.local/bin/taskhub ./cmd/taskhub
 fish_add_path ~/.local/bin
 ```
 
-Without a clone: `go install github.com/asphodel-labs/taskhub/cmd/taskhub@latest`. This puts it into `~/go/bin`, unless Go is set up differently. Then use that path below instead of `~/.local/bin`.
+Without a clone: `go install github.com/asphodel-labs/taskhub/cmd/taskhub@latest`. This puts it into `~/go/bin`, unless Go is set up differently.
 
 Keep the program at one place: running agents call it by its full path. The path may not contain a quote, `$`, a backtick, a backslash or `*`.
 
-For a new version, stop each hub with `taskhub --hub NAME down`, build again, then run `taskhub up --all`.
+For a new version, stop each hub with `taskhub --hub NAME down`, run `brew upgrade taskhub` or build again, then run `taskhub up --all`.
 
-- A new version can upgrade the database of a hub when it opens it. Your tasks and conversations stay, but an older taskhub refuses the upgraded database. If you may want to go back, copy `~/.local/share/taskhub` after `down` and before you build.
+- A new version can upgrade the database of a hub when it opens it. Your tasks and conversations stay, but an older taskhub refuses the upgraded database. If you may want to go back, copy `~/.local/share/taskhub` after `down` and before you update.
 - An agent that runs already does not learn new commands, such as `review`. Agents that start after the update know them.
 
 ## Config
 
-The config is `~/.config/taskhub/config.toml`. Start with the sample, [config.example.toml](config.example.toml), which has every key:
+The config is `~/.config/taskhub/config.toml`. Start with the sample, [config.example.toml](config.example.toml), which has every key. After an installation with Homebrew:
 
 ```fish
 mkdir -p ~/.config/taskhub
-cp -i config.example.toml ~/.config/taskhub/config.toml
+cp -i (brew --caskroom)/taskhub/*/config.example.toml ~/.config/taskhub/config.toml
 ```
+
+In a clone, copy `config.example.toml` from there instead.
 
 This is a complete config for two hubs:
 
@@ -141,17 +149,17 @@ github_user = "octocat"
 **Start with agterm.** Add this line to `~/.config/agterm/hooks.conf`, then run `agtermctl hooks reload`. It works from the next start of agterm on.
 
 ```
-on app.launched PATH="/opt/homebrew/bin:$PATH" "$HOME/.local/bin/taskhub" up --all
+on app.launched PATH="/opt/homebrew/bin:$PATH" taskhub up --all
 ```
 
 **Keys.** Add these lines to `~/.config/agterm/keymap.conf`, then run `agtermctl keymap reload`. Choose keys that you do not use yet.
 
 ```
-command "Work hub" ctrl+a>w PATH="/opt/homebrew/bin:$PATH" "$HOME/.local/bin/taskhub" --hub work up
-command "Personal hub" ctrl+a>p PATH="/opt/homebrew/bin:$PATH" "$HOME/.local/bin/taskhub" --hub personal up
+command "Work hub" ctrl+a>w PATH="/opt/homebrew/bin:$PATH" taskhub --hub work up
+command "Personal hub" ctrl+a>p PATH="/opt/homebrew/bin:$PATH" taskhub --hub personal up
 ```
 
-agterm can run these lines with a shorter `PATH` than your shell. The folder before `:$PATH` must be the one with `agtermctl`: `command -s agtermctl` shows it.
+agterm can run these lines with a shorter `PATH` than your shell. The folder before `:$PATH` must be the one with `agtermctl`: `command -s agtermctl` shows it. If `command -s taskhub` shows another folder, as after a build from source, write the full path instead of `taskhub`, such as `"$HOME/.local/bin/taskhub"`.
 
 ## Daily use
 
@@ -262,6 +270,8 @@ The other files there are written again by taskhub. Do not delete `binding.json`
 ## Development
 
 `make build`, `make test` and `make lint`. See [CLAUDE.md](CLAUDE.md) for the parts of the code and its rules, [docs/checks.md](docs/checks.md) for what was checked with the real agterm and Claude Code, and [docs/plans](docs/plans/completed) for the design.
+
+To release a version, push a tag such as `v0.2.0` for a commit on main. The [release workflow](.github/workflows/release.yml) tests it, publishes it at once with GoReleaser, and writes the cask to [asphodel-labs/homebrew-tap](https://github.com/asphodel-labs/homebrew-tap). It pushes there with a deploy key, whose private part is the secret `HOMEBREW_TAP_SSH_KEY` in the environment `release` of this repository.
 
 ## License
 

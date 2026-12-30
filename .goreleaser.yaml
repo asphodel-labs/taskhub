@@ -1,0 +1,47 @@
+version: 2
+
+builds:
+  - main: ./cmd/taskhub
+    binary: taskhub
+    env:
+      - CGO_ENABLED=0
+    goos: [darwin]
+    goarch: [amd64, arm64]
+    ldflags:
+      - -s -w
+
+archives:
+  - formats: [tar.gz]
+    files:
+      - LICENSE
+      - README.md
+      - config.example.toml
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  use: github
+  sort: asc
+
+release:
+  draft: false
+
+homebrew_casks:
+  - name: taskhub
+    description: Task hubs for coding agents in the agterm terminal.
+    homepage: https://github.com/asphodel-labs/taskhub
+    binaries: [taskhub]
+    repository:
+      owner: asphodel-labs
+      name: homebrew-tap
+      git:
+        url: git@github.com:asphodel-labs/homebrew-tap.git
+        private_key: "{{ .Env.HOMEBREW_TAP_SSH_KEY }}"
+    commit_msg_template: "taskhub {{ .Tag }}"
+    hooks:
+      post:
+        # The binary is not signed. Remove the quarantine attribute so that
+        # macOS starts it.
+        install_steps: |
+          run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/taskhub"]

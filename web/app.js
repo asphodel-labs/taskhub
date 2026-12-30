@@ -1459,12 +1459,15 @@ function drawBox() {
     area.value = box.text;
   }
   area.readOnly = isFixed(box);
-  $('box').classList.toggle('answer', question !== null);
   const task = openTask();
+  const to = logic.boxTarget(taskID, task, question);
+  $('box').classList.toggle('answer', question !== null);
+  $('box').classList.toggle('to-task', taskID !== 0);
+  patchChildren($('to'), [icon(taskID ? 'to-task' : 'to-hub'), h('b', {}, to.where), ...(to.name ? [h('span', { title: to.name }, to.name)] : [])]);
   let hint = tab === 'chat' ? 'Ask about your tasks, or write what should be done…' : `New task in ${title}: what should be done?`;
   let label = tab === 'chat' ? 'Message to the hub' : `New task for ${title}`;
   if (taskID) {
-    label = question ? 'Your answer in your own words' : `Text for task ${taskID}`;
+    label = question ? `Your answer to task ${taskID} in your own words` : `Text for task ${taskID}`;
     hint = question ? (question.options.length > 0 ? 'Or write it in your words…' : 'Write your answer…')
       : task?.to_check ? 'What is missing? Or click Done above…' : ['done', 'moved', 'lost'].includes(task?.state) ? 'Continue this task…' : 'Tell this task…';
   }

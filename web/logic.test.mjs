@@ -1093,3 +1093,10 @@ test('lines that go to the hub with a note', () => {
   assert.deepEqual([{ seen: 0, quote: null }, { seen: 0, quote: '' }, { seen: 2, quote: long }].map(logic.quoteToSend), [null, '', null]);
   assert.equal(logic.quoteToSend({ seen: 0, quote: long }).length, 10_000);
 });
+
+test('the text box says where its text goes', () => {
+  assert.deepEqual(logic.boxTarget(0, undefined, null), { where: 'To the hub', name: '' });
+  assert.deepEqual(logic.boxTarget(8, { title: 'Restore a file' }, null), { where: 'To task #8', name: 'Restore a file' });
+  assert.deepEqual(logic.boxTarget(8, { title: 'Restore a file' }, { id: 3 }), { where: 'Answer to task #8', name: 'Restore a file' });
+  assert.deepEqual(logic.boxTarget(8, undefined, null), { where: 'To task #8', name: '' }, 'a task that is not loaded yet');
+});

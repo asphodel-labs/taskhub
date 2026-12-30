@@ -774,6 +774,14 @@ export function did({ action, target, result, lost }) {
   return { text: 'Answered', task: 0 };
 }
 
+/** Says above the text box where its text goes: to one task, or to the hub. */
+export function boxTarget(taskID, task, question) {
+  if (taskID) {
+    return { where: `${question ? 'Answer to' : 'To'} task #${taskID}`, name: task?.title ?? '' };
+  }
+  return { where: 'To the hub', name: '' };
+}
+
 /** Counts what is new in Chat and what needs a decision of the user there. */
 export function chatCount(state) {
   const fresh = state.chat.filter((entry) => entry.recipient === 'user' && entry.id > state.chat_read).length;

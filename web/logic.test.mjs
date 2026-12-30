@@ -985,6 +985,14 @@ test('labels, number and search of the inbox', () => {
   }
 });
 
+test('groups of the labels', () => {
+  const { labels } = logic.inboxChoices([item({ labels: ['kind/bug', 'ui', 'Area/shop', 'area/cart', 'docs', '/odd', 'open/', 'kind/a/b'].map((name) => ({ name, color: 1 })) })], { author: '', label: '' });
+  const groups = logic.labelGroups(labels);
+  assert.deepEqual(groups.map(({ name }) => name.toLowerCase()), ['', 'area', 'kind']);
+  assert.deepEqual(groups.map((group) => group.labels), [['/odd', 'docs', 'open/', 'ui'], ['area/cart', 'Area/shop'], ['kind/a/b', 'kind/bug']]);
+  assert.deepEqual(logic.labelGroups([]), []);
+});
+
 test('filters of the inbox', () => {
   const items = [item({ id: 1 }), item({ id: 2, author: 'Renovate', bot: true, labels: [{ name: 'bug', color: 3 }, { name: 'deps', color: 4 }] }), item({ id: 3, author: '', labels: [] })];
   const all = { by: '', author: '', label: '', draft: '' };

@@ -1048,6 +1048,20 @@ export function inboxChoices(items, { author, label }) {
   return { authors: once([author, ...items.map((item) => item.author)]), labels: once([label, ...items.flatMap((item) => item.labels.map(({ name }) => name))]) };
 }
 
+/** Groups sorted labels by the part before the first slash, by name. Those without a group come first, with an empty name. */
+export function labelGroups(labels) {
+  const groups = new Map([['', { name: '', labels: [] }]]);
+  for (const label of labels) {
+    const name = label.match(/^([^/]+)\/./)?.[1].trim() ?? '';
+    const key = name.toLowerCase();
+    if (!groups.has(key)) {
+      groups.set(key, { name, labels: [] });
+    }
+    groups.get(key).labels.push(label);
+  }
+  return [...groups.values()].filter((group) => group.labels.length > 0).sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** Groups the items of the inbox by project, by name. In a project requested reviews come first, then what is assigned. */
 export function inboxGroups(items) {
   const found = new Map();

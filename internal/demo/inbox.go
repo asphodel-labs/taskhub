@@ -30,9 +30,9 @@ func (f *filler) inbox() error {
 		status(own, "MERGEABLE", "REVIEW_REQUIRED", "SUCCESS"),
 		status(draft, "MERGEABLE", "REVIEW_REQUIRED", "PENDING"),
 		queued,
-		status(item(20*time.Minute, "web/shop", "shop/pull/221", store.InboxPull, store.InboxReview, "mira", "Show the delivery date in the cart", "feature", "checkout"), "MERGEABLE", "REVIEW_REQUIRED", "SUCCESS"),
-		item(3*time.Hour, "web/shop", "shop/issues/198", store.InboxIssue, store.InboxAssigned, "jonas", "The search forgets the filter after going back", "bug", "search"),
-		status(item(5*time.Hour, "web/shop", "shop/pull/219", store.InboxPull, store.InboxReview, "renovate", "Update the payment library to version 4", "dependencies", "checkout"), "CONFLICTING", "APPROVED", "FAILURE"),
+		status(item(20*time.Minute, "web/shop", "shop/pull/221", store.InboxPull, store.InboxReview, "mira", "Show the delivery date in the cart", "feature", "area/checkout"), "MERGEABLE", "REVIEW_REQUIRED", "SUCCESS"),
+		item(3*time.Hour, "web/shop", "shop/issues/198", store.InboxIssue, store.InboxAssigned, "jonas", "The search forgets the filter after going back", "bug", "area/search"),
+		status(item(5*time.Hour, "web/shop", "shop/pull/219", store.InboxPull, store.InboxReview, "renovate", "Update the payment library to version 4", "dependencies", "area/checkout"), "CONFLICTING", "APPROVED", "FAILURE"),
 		item(26*time.Hour, "web/docs", "docs/discussions/40", store.InboxDiscussion, store.InboxMentioned, "lena", "Should the guide cover the old API?", "question"),
 	}, "")
 }

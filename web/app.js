@@ -286,7 +286,8 @@ function inboxFilters(items) {
     draft || items.some((item) => item.draft) ? choice('draft', 'Ready or draft', draft, 'Ready and drafts', counted('ready', 'Ready', { draft: 'ready' }), counted('draft', 'Drafts', { draft: 'draft' })) : null,
     by || authors.length > 0 ? choice('author', 'Author', by || author, 'All authors', counted('by:people', 'People', { by: 'people' }), counted('by:bots', 'Bots', { by: 'bots' }),
       authors.length > 0 ? h('optgroup', { label: 'One author' }, ...authors.map(option)) : null) : null,
-    labels.length > 0 ? choice('label', 'Label', label, 'All labels', ...labels.map(option)) : null);
+    labels.length > 0 ? choice('label', 'Label', label, 'All labels',
+      ...logic.labelGroups(labels).flatMap(({ name, labels: names }) => (name ? h('optgroup', { label: name, 'data-key': `group ${name}` }, ...names.map(option)) : names.map(option)))) : null);
 }
 
 /** Draws what waits for the user on GitHub on the left, or the other pull requests. */

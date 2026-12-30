@@ -54,6 +54,9 @@ type Command struct {
 
 const maxDocument = store.MaxDocument
 
+// maxTitle is as in the form, see web/index.html.
+const maxTitle = 200
+
 // endTurn is what the agent reads after a question to the user.
 const endTurn = "End your turn now, without a guess: the answer comes as a new prompt or through a hook."
 
@@ -454,6 +457,9 @@ func (c Call) propose(ctx context.Context) (string, error) {
 		return "", err
 	}
 	name, title, description := c.Args.Texts[0], c.Args.Texts[1], c.Args.Texts[2]
+	if n := utf8.RuneCountInString(title); n > maxTitle {
+		return "", fmt.Errorf("the title has %d characters, but at most %d fit into the form: nothing was proposed", n, maxTitle)
+	}
 	projects, err := c.Projects(ctx)
 	if err != nil {
 		return "", err

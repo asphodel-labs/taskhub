@@ -341,8 +341,8 @@ func (m Message) canGo(way Way) bool {
 	switch way {
 	case WayLaunch, WayPaste:
 		return m.Author == AuthorUser
-	case WayWake: // an outcome asks for no work, and would hold up the answer that an idle agent waits for
-		return m.Author != AuthorUser && !m.isOutcome()
+	case WayWake:
+		return m.Author != AuthorUser
 	default: // the user's text is sent again only by paste, also one that the router did not finish:
 		// only a prompt gets the actions already done for it
 		return !m.IdleOnly && (m.Author != AuthorUser || m.State == MessageQueued && m.Handled != "no")
@@ -396,7 +396,8 @@ const (
 
 // nextMessage returns the run's uncertain message after Resend, otherwise the oldest that waits and need not wait
 // for words of the user, see isInstruction. A note of the hub to a task goes last: without a live waiter it would hold
-// up the user's texts. The one of noteContinue is the first of them.
+// up the user's texts. The one of noteContinue is the first of them. What tellProposer wrote waits until the agent
+// works: it asks for no work, and would hold up the answer that an idle agent waits for.
 func nextMessage(ctx context.Context, tx *sql.Tx, run Run) (Message, error) {
 	d, err := unresolvedOf(ctx, tx, run.ID)
 	if err != nil {
@@ -431,8 +432,8 @@ func nextMessage(ctx context.Context, tx *sql.Tx, run Run) (Message, error) {
 	}
 	var id int64
 	err = tx.QueryRowContext(ctx, `SELECT id FROM messages WHERE `+waitsForRun+`
-		AND NOT `+mustWait+`
-		ORDER BY recipient = 'task' AND author = 'system', `+isContinueNote+` DESC, id LIMIT 1`, recipient, run.TaskID).Scan(&id)
+		AND NOT `+mustWait+` AND NOT (?3 AND `+isOutcome+`)
+		ORDER BY recipient = 'task' AND author = 'system', `+isContinueNote+` DESC, id LIMIT 1`, recipient, run.TaskID, run.Turn == TurnIdle).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Message{}, ErrNoMessage
 	}

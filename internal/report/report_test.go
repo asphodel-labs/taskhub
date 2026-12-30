@@ -858,6 +858,7 @@ func TestPropose(t *testing.T) {
 	s.env.Config = func() (config.Hub, error) { return hub, nil }
 	s.refused("Its projects: api, web", "propose", "shop", "Dark mode", "Do it")
 	s.refused("something is missing", "propose", "web", "Dark mode")
+	s.refused("at most 200", "propose", "web", strings.Repeat("ä", 201), "Do it")
 	for _, project := range []string{"web", filepath.Join(root, "web")} {
 		if out := s.ok("propose", project, " Dark\nmode ", hardText); !strings.Contains(out, "waits for the user") {
 			t.Errorf("answer = %q", out)

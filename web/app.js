@@ -392,6 +392,7 @@ const receipts = logic.receipts((_, upTo) => post('/api/chat/read', { message: u
 
 /** Marks Chat as read if the user sees it now. If that fails, the next drawing or focus tries again. */
 async function markRead() {
+  await null; // a form that has come with this state opens after the drawing, and covers Chat
   if (!document.hasFocus() || closed || review.shown() || changes.shown() || form.shown()) { // they cover Chat
     return;
   }

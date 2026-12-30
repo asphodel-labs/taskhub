@@ -147,15 +147,34 @@ func TestProposal(t *testing.T) {
 	if d, err := h.store.ClaimWake(h.Context(), agent, compose); !errors.Is(err, store.ErrNoMessage) {
 		t.Errorf("the note wakes an idle agent: %+v, %v", d, err)
 	}
+	// it holds up no other text, and goes to an agent that works
+	other := h.message(note.ID)
+	other.Kind, other.Body = store.KindNote, "Task #2 has started"
+	_, err := h.store.AddMessage(h.Context(), other)
+	h.must(err)
+	if d, err := h.store.ClaimWake(h.Context(), agent, compose); err != nil || d.Text != other.Body {
+		t.Errorf("the next note = %+v, %v", d, err)
+	} else {
+		h.must(h.store.RecordLog(h.Context(), agent.RunID, store.LogRead{HookTexts: []string{d.Text}}))
+	}
+	h.turn(agent, "go on")
+	if d, err := h.store.ClaimTool(h.Context(), agent, compose); err != nil || d.MessageID != note.ID {
+		t.Errorf("a working agent gets %+v, %v, want the decision", d, err)
+	} else {
+		h.must(h.store.RecordLog(h.Context(), agent.RunID, store.LogRead{HookTexts: []string{d.Text}}))
+	}
 
 	// a finished agent is not woken, also by a decision from before, and its task stays finished
 	h.propose(agent)
+	h.propose(agent)
+	h.post(http.StatusNoContent, "/api/forms/2/discard", "")
+	messages = h.task(1).Messages
+	note = messages[len(messages)-1]
 	h.must(h.store.Finish(h.Context(), agent, "Done", store.ResultGood))
 	if m := h.message(note.ID); m.Recipient != store.ToUser || m.State != store.MessageShown {
 		t.Errorf("note after the end = %+v", m)
 	}
-	h.propose(agent)
-	h.post(http.StatusNoContent, "/api/forms/2/discard", "")
+	h.post(http.StatusNoContent, "/api/forms/3/discard", "")
 	got := h.task(1)
 	note = got.Messages[len(got.Messages)-1]
 	if got.Task.State != store.TaskDone || note.Recipient != store.ToUser || note.State != store.MessageShown || !strings.Contains(note.Text, "discarded") {

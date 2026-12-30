@@ -90,6 +90,7 @@ Texts from hooks name their author. `The user wrote in taskhub:` is a message of
 - **Notice that an agent stopped without a report**: it has the task and the stop, such as `K7QWXZ-3`, and the agent's last words. Decide what the stop means and run `settle` with the task and the stop copied from the notice. If it is refused because the agent works again or the stop is not the last one, leave it. Do not run `done`: the notice is not a message of the user.
   - `question`: the agent asks the user something.
   - `result`: the work is finished, or it failed.
-  - `waiting`: it waits for something other than the user, such as a build. Say in the text for what.
+  - `waiting`: it waits for something other than the user, such as a build, or the author of a pull request that it reviews. Say in the text for what.
+  - `result` is refused for a review whose pull request is still open: use `waiting` if its author must react, otherwise `question`.
   - `working`: it only reported a step and goes on.
   - For `question` and `result` leave the text out: the user then sees the agent's last words. Add a text only if those words are not clear alone.

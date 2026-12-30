@@ -229,6 +229,22 @@ func startPause(ctx context.Context, tx *sql.Tx, id, now int64) error {
 	return err
 }
 
+// pauseReview starts a pause for a review that waits for the author, unless one is open. StartTurn ends it.
+func pauseReview(ctx context.Context, tx *sql.Tx, id int64) error {
+	reviews, err := isInReview(ctx, tx, id)
+	if err != nil || !reviews {
+		return err
+	}
+	var paused bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pauses WHERE task_id = ? AND ended_at IS NULL)`, id).Scan(&paused); err != nil {
+		return fmt.Errorf("read the pauses of task %d: %w", id, err)
+	}
+	if paused {
+		return nil
+	}
+	return startPause(ctx, tx, id, nowMS())
+}
+
 // reopenClosed gives a done, lost or moved task back to the queue of new work. It returns false
 // if the task is open.
 func reopenClosed(ctx context.Context, tx *sql.Tx, id int64) (bool, error) {

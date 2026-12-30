@@ -70,7 +70,7 @@ func (c Client) Activity(ctx context.Context, env map[string]string, address str
 	if pull == nil {
 		return a, errors.New("GitHub did not return the pull request")
 	}
-	a.Merged = pull.State == "MERGED"
+	a.Merged, a.Closed = pull.State == "MERGED", pull.State == "CLOSED"
 	a.Wrote = pull.ViewerLatestReview != nil && pull.ViewerLatestReview.State != "PENDING"
 	for _, node := range pull.Commits.Nodes {
 		commit := store.PullCommit{ID: node.Commit.OID}

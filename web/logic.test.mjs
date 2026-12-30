@@ -76,6 +76,15 @@ test('headline of a task that waits until a time', () => {
   }
 });
 
+test('headline of a review that waits for the author', () => {
+  const waits = { stage: 'waiting', phrase: 'for the author', review: true, reviewed: { state: 'OPEN' }, follow: true };
+  assert.equal(logic.headline(task(waits), 0, now), 'for the author. You need to do nothing: the hub wakes the agent when there is something new in the pull request.');
+  assert.match(logic.headline(task({ ...waits, follow: false }), 0, now), /Follow PR is off, so nothing wakes the agent/);
+  for (const change of [{ needs_you: true }, { run: { turn: 'busy' } }, { reviewed: { state: 'MERGED' } }, { review: false, reviewed: null }]) {
+    assert.doesNotMatch(logic.headline(task({ ...waits, ...change }), 0, now), /wakes the agent/);
+  }
+});
+
 test('countdown', () => {
   assert.equal(logic.countdown(question(), now), '');
   assert.equal(logic.countdown(question({ auto_at: now + 9001 }), now), 'Autopilot answers in 10s');

@@ -192,6 +192,38 @@ func TestStageUntil(t *testing.T) {
 	s.wantEntries("stage: waiting: for the check (until 2999-01-01 09:00)", "stage: waiting: for the check (until 2999-01-02 09:00)", "stage: planning: the next part")
 }
 
+func TestReviewOfPull(t *testing.T) {
+	s := newSession(t, false)
+	if got := s.ok("stage", "waiting", "for the build"); !strings.Contains(got, "Nothing wakes you") {
+		t.Errorf("outside a review: %q", got)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(s.env.DataDir, "hub.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO follows (task_id, url, review) VALUES (1, 'https://github.com/o/r/pull/7', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	s.refused("run finish again with --review-over", "finish", "2 findings", "--good", "--no-branch")
+	if got := s.ok("stage", "waiting", "for the author"); !strings.Contains(got, "something new in the pull request") {
+		t.Errorf("in a review: %q", got)
+	}
+	if err := s.store.SetFollow(t.Context(), 1, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.ok("stage", "waiting", "for the author"); !strings.Contains(got, "nothing wakes you") {
+		t.Errorf("without following: %q", got)
+	}
+	if err := s.store.SetFollow(t.Context(), 1, true); err != nil {
+		t.Fatal(err)
+	}
+	s.ok("finish", "approved", "--good", "--no-branch", "--review-over")
+	if got := s.task(); got.State != store.TaskDone {
+		t.Errorf("task = %+v", got)
+	}
+}
+
 func TestPlanAndFinish(t *testing.T) {
 	s := newSession(t, false)
 	s.ok("plan", "0", "test", hardText, "test")

@@ -1,6 +1,8 @@
 package store
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"testing"
 )
@@ -312,4 +314,106 @@ func TestUpgradeFollowsReviews(t *testing.T) {
 			t.Errorf("task %d: review = %v, follows = %v, want %v", id, got.Review, got.Follows, want)
 		}
 	}
+}
+
+func TestReviewWaits(t *testing.T) {
+	ctx := t.Context()
+	f := followReview(t)
+	router := activeRun(t, f.s, 0)
+	f.check(PullActivity{Commits: commits("a")}, "")
+	startTurn(t, f.s, f.c, "x")
+	if err := f.s.Finish(ctx, f.c, "2 findings", ResultGood); !errors.Is(err, ErrReviewOpen) {
+		t.Errorf("finish = %v, want a refusal", err)
+	}
+	silent := func(want bool) {
+		t.Helper()
+		f.must(f.s.write(ctx, func(tx *sql.Tx) error {
+			_, err := silentRun(ctx, tx, 1, nowMS()+1_000_000_000)
+			if errors.Is(err, ErrNotSilent) == want {
+				t.Errorf("silentRun = %v, want silent %v", err, want)
+			}
+			return nil
+		}))
+	}
+	paused := func(want int) {
+		t.Helper()
+		var n int
+		f.must(f.s.db.QueryRow(`SELECT count(*) FROM pauses WHERE ended_at IS NULL`).Scan(&n))
+		if n != want {
+			t.Errorf("%d open pauses, want %d", n, want)
+		}
+	}
+	f.idle() // without a report
+	silent(true)
+	paused(0)
+	run, err := f.s.Run(ctx, f.c.RunID)
+	f.must(err)
+	if err := f.s.Settle(ctx, router, 1, run.Stop(), MeansResult, "2 findings"); !errors.Is(err, ErrReviewOpen) {
+		t.Errorf("settle as result = %v, want a refusal", err)
+	}
+	f.must(f.s.Settle(ctx, router, 1, run.Stop(), MeansWaiting, "for the author"))
+	silent(false)
+	paused(1)
+
+	startTurn(t, f.s, f.c, "go on")
+	paused(0)
+	f.must(f.s.SetStage(ctx, f.c, "waiting", "for the author", nil))
+	paused(0)
+	f.idle()
+	silent(false)
+	paused(1)
+	f.must(f.s.SetFollow(ctx, 1, false)) // the page says that nothing wakes it
+	silent(false)
+
+	startTurn(t, f.s, f.c, "finish it")
+	f.must(f.s.Finish(ctx, f.c, "ok", ResultGood)) // nobody follows it
+	f.idle()
+	paused(1)
+	startTurn(t, f.s, f.c, "a prompt that does not reopen the task")
+	paused(1)
+}
+
+func TestFinishReview(t *testing.T) {
+	f := followReview(t)
+	f.must(f.s.FinishReview(t.Context(), f.c, "approved", ResultGood, nil))
+	if got := task(t, f.s, 1); got.State != TaskDone || !got.ToCheck {
+		t.Errorf("task = %+v", got)
+	}
+}
+
+func TestClosedReview(t *testing.T) {
+	open := PullActivity{Commits: commits("a")}
+	closed := PullActivity{Commits: commits("a"), Closed: true}
+	news := func(n PullNews) string { return "state=" + n.State }
+	f := followReview(t)
+	save := func(a PullActivity, want string) {
+		t.Helper()
+		list, err := f.s.DueFollows(t.Context(), nowMS())
+		f.must(err)
+		got := ""
+		_, err = f.s.SaveActivity(t.Context(), list[0], a, func(_ Follow, n PullNews) string { got = news(n); return got })
+		f.must(err)
+		if got != want {
+			t.Errorf("note = %q, want %q", got, want)
+		}
+	}
+	delivered := func() { mustExec(t, f.s, `UPDATE messages SET state = 'delivered' WHERE state = 'queued'`) }
+	save(open, "")
+	save(closed, "state=closed")
+	f.must(f.s.SetFollow(t.Context(), 1, false)) // drops the note
+	f.must(f.s.SetFollow(t.Context(), 1, true))
+	save(closed, "state=closed")
+	delivered()
+	save(closed, "")
+	if got := card(t, f.s, 1); got.Reviewed == nil || !got.Reviewed.Closed {
+		t.Errorf("reviewed = %+v, want a closed one", got.Reviewed)
+	}
+	save(open, "state=reopened")
+	delivered()
+	if err := f.s.Finish(t.Context(), f.c, "r", ResultGood); !errors.Is(err, ErrReviewOpen) {
+		t.Errorf("finish after the reopening = %v", err)
+	}
+	save(closed, "state=closed")
+	delivered()
+	f.must(f.s.Finish(t.Context(), f.c, "closed", ResultAnswer))
 }

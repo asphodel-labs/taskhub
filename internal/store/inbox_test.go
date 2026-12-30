@@ -174,7 +174,7 @@ func TestStartReview(t *testing.T) {
 	taskOf(1)
 
 	c := activeRun(t, s, 1)
-	must(s.Finish(ctx, c, "Fine", ResultGood))
+	must(s.FinishReview(ctx, c, "Fine", ResultGood, nil))
 	start(pullB, 1, false) // the user has not checked the result
 	must(s.Confirm(ctx, 1, task(t, s, 1).FinishedAt))
 	start(strings.ToLower(pullB), 2, true)

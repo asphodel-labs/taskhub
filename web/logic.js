@@ -594,6 +594,10 @@ export function headline(task, queued, now) {
   if (task.stage === 'waiting' && task.wait_until > now && !task.needs_you) {
     return `${waitText(task, now)}. You need to do nothing: the hub wakes the agent then.`;
   }
+  if (task.stage === 'waiting' && !task.wait_until && !task.needs_you && task.run?.turn !== 'busy' && task.review && task.reviewed && task.reviewed.state !== 'MERGED') {
+    return `${task.phrase || 'The review waits'}. ${task.follow ? 'You need to do nothing: the hub wakes the agent when there is something new in the pull request.'
+      : 'Follow PR is off, so nothing wakes the agent: switch it on, or write below.'}`;
+  }
   return step(task) || 'The agent works.';
 }
 

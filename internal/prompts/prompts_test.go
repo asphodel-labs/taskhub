@@ -41,6 +41,16 @@ func TestAgentUsesReview(t *testing.T) {
 	}
 }
 
+// A finished task asks the user to confirm it, although the author of the pull request must react first.
+func TestReviewWaitsForAuthor(t *testing.T) {
+	got := Agent(command)
+	for _, want := range []string{"is not finished when comments or a request for changes are on GitHub", "`stage waiting 'for the author'` without `--until`", "Add `--review-over` when"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("agent.md does not say %q", want)
+		}
+	}
+}
+
 // A click opens a relative name in the project's folder, or for the router in the root.
 func TestFileNames(t *testing.T) {
 	for want, got := range map[string]string{"make a link with the full path": Agent(command), "has its path from this folder": Router(command)} {

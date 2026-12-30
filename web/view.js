@@ -94,7 +94,7 @@ const pullLink = ({ url }) => h('a', { href: url, target: '_blank', rel: 'noopen
 
 /** Makes the lines about the pull request that a task reviews. One that the inbox does not have has the id 0, and maybe no state. */
 const reviewedLines = (pull, time, description) => (pull.id ? pullLines(pull, time, 'side', description)
-  : [h('div', { class: 'line pull' }, pullLink(pull), pull.state === 'MERGED' ? h('span', { class: 'chip good' }, 'Merged') : null)]);
+  : [h('div', { class: 'line pull' }, pullLink(pull), ...(pull.state ? logic.pullLabels(pull) : []).map(({ text, tone }) => h('span', { class: `chip ${tone}` }, text)))]);
 
 /** Makes the lines about a pull request: its address and state, and the buttons for its agent. */
 function pullLines(pull, time, where, description, tools = []) {

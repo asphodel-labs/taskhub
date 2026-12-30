@@ -13,6 +13,9 @@ const (
 	reviewMerged     = "The pull request was merged, so this review is over."
 )
 
+// ErrReviewOpen means that a review cannot have a result yet, because its pull request is still open.
+var ErrReviewOpen = errors.New("the pull request of this review is still open")
+
 // Follow is a pull request whose changes the hub tells to the agent of a task.
 type Follow struct {
 	TaskID int64
@@ -21,6 +24,7 @@ type Follow struct {
 	head   string
 	seenAt int64
 	checks string
+	closed bool
 	tells  bool // the agent may get a note: the task is not done, and the note before has arrived
 }
 
@@ -28,13 +32,14 @@ type Follow struct {
 type ReviewedPull struct {
 	URL    string
 	Merged bool       // while the task followed it
+	Closed bool       // without a merge, as far as its agent knows
 	Item   *InboxItem // nil if the last check of the inbox did not find it
 }
 
 // reviewedPull returns nil for a task that reviews none.
 func reviewedPull(ctx context.Context, tx *sql.Tx, taskID int64) (*ReviewedPull, error) {
 	var p ReviewedPull
-	err := tx.QueryRowContext(ctx, `SELECT url, merged FROM follows WHERE task_id = ? AND review = 1`, taskID).Scan(&p.URL, &p.Merged)
+	err := tx.QueryRowContext(ctx, `SELECT url, merged, closed FROM follows WHERE task_id = ? AND review = 1`, taskID).Scan(&p.URL, &p.Merged, &p.Closed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -52,6 +57,7 @@ func reviewedPull(ctx context.Context, tx *sql.Tx, taskID int64) (*ReviewedPull,
 // the agents use too, and from bots only reviews.
 type PullActivity struct {
 	Merged  bool
+	Closed  bool         // without a merge
 	Wrote   bool         // the user's account has written a review or a comment
 	Checks  string       // as in PullStatus
 	Commits []PullCommit // the last ones, the oldest first, also those of the user and of bots
@@ -78,16 +84,19 @@ type PullNews struct {
 	Replaced bool // the last commit that the agent knows is gone; Commits has only the last one
 	Remarks  []Remark
 	Checks   string // passed or failed, if it was the other one before
+	State    string // of a review: closed without a merge, or reopened after that
 }
 
-func (n PullNews) isEmpty() bool { return len(n.Commits) == 0 && len(n.Remarks) == 0 && n.Checks == "" }
+func (n PullNews) isEmpty() bool {
+	return len(n.Commits) == 0 && len(n.Remarks) == 0 && n.Checks == "" && n.State == ""
+}
 
 const (
 	// unconfirmed says that the user has not finished with a task.
 	unconfirmed = `(tasks.state = 'running' OR tasks.state = 'done' AND tasks.unread = 1)`
 	// followed selects the pull requests whose task has an agent. The one of a review also counts after the task is done:
 	// its session closes when it is merged.
-	followed = `SELECT task_id, url, review, head, seen_at, checks, ` + unconfirmed + `
+	followed = `SELECT task_id, url, review, head, seen_at, checks, closed, ` + unconfirmed + `
 		AND NOT EXISTS (SELECT 1 FROM messages WHERE id = note_id AND state IN ('queued', 'sending', 'uncertain'))
 		FROM follows JOIN tasks ON tasks.id = task_id WHERE follow = 1 AND merged = 0 AND (review = 1 OR ` + unconfirmed + `)
 		AND EXISTS (SELECT 1 FROM runs WHERE runs.task_id = tasks.id AND runs.state = 'active')`
@@ -110,7 +119,7 @@ func readFollows(ctx context.Context, tx *sql.Tx, where string, args ...any) (li
 	defer func() { _ = rows.Close() }() // rows.Err has its failure
 	for rows.Next() {
 		var f Follow
-		if err := rows.Scan(&f.TaskID, &f.URL, &f.Review, &f.head, &f.seenAt, &f.checks, &f.tells); err != nil {
+		if err := rows.Scan(&f.TaskID, &f.URL, &f.Review, &f.head, &f.seenAt, &f.checks, &f.closed, &f.tells); err != nil {
 			return nil, fmt.Errorf("read followed pull requests: %w", err)
 		}
 		list = append(list, f)
@@ -156,8 +165,8 @@ func (s *Store) SaveActivity(ctx context.Context, read Follow, a PullActivity, n
 		}
 		old := f
 		news := f.learn(a)
-		if _, err := change(ctx, tx, "save what the agent knows", `UPDATE follows SET head = ?, seen_at = ?, checks = ? WHERE task_id = ? AND url = ?`,
-			f.head, f.seenAt, f.checks, f.TaskID, f.URL); err != nil || news.isEmpty() {
+		if _, err := change(ctx, tx, "save what the agent knows", `UPDATE follows SET head = ?, seen_at = ?, checks = ?, closed = ? WHERE task_id = ? AND url = ?`,
+			f.head, f.seenAt, f.checks, f.closed, f.TaskID, f.URL); err != nil || news.isEmpty() {
 			return err
 		}
 		id, err := addMessage(ctx, tx, Message{TaskID: f.TaskID, Recipient: ToTask, Author: AuthorSystem, Kind: KindNote, Body: note(f, news), State: MessageQueued})
@@ -165,8 +174,8 @@ func (s *Store) SaveActivity(ctx context.Context, read Follow, a PullActivity, n
 			return err
 		}
 		told = true
-		_, err = change(ctx, tx, "save note", `UPDATE follows SET note_id = ?, old_head = ?, old_seen_at = ?, old_checks = ? WHERE task_id = ? AND url = ?`,
-			id, old.head, old.seenAt, old.checks, f.TaskID, f.URL)
+		_, err = change(ctx, tx, "save note", `UPDATE follows SET note_id = ?, old_head = ?, old_seen_at = ?, old_checks = ?, old_closed = ? WHERE task_id = ? AND url = ?`,
+			id, old.head, old.seenAt, old.checks, old.closed, f.TaskID, f.URL)
 		return err
 	})
 	return told && err == nil, err
@@ -181,6 +190,13 @@ func (f *Follow) learn(a PullActivity) (news PullNews) {
 			news.Checks = checks
 		}
 		f.checks = checks
+	}
+	if f.Review && f.closed != a.Closed {
+		f.closed = a.Closed
+		news.State = "reopened"
+		if a.Closed {
+			news.State = "closed"
+		}
 	}
 	if !isFirst && f.Review && !a.Wrote {
 		return news
@@ -208,6 +224,40 @@ func (f *Follow) learn(a PullActivity) (news PullNews) {
 		f.seenAt = max(f.seenAt, r.At)
 	}
 	return news
+}
+
+// inReview selects whether a task follows the pull request of a review that is not merged. The switch of the user does not
+// count: without it nothing wakes the agent, and the page says so.
+const inReview = `SELECT EXISTS (SELECT 1 FROM follows WHERE task_id = ? AND review = 1 AND merged = 0)`
+
+func isInReview(ctx context.Context, q querier, taskID int64) (yes bool, err error) {
+	if err := q.QueryRowContext(ctx, inReview, taskID).Scan(&yes); err != nil {
+		return false, fmt.Errorf("read the review of task %d: %w", taskID, err)
+	}
+	return yes, nil
+}
+
+// InReview says whether a task is a review whose pull request is not merged, and whether its agent hears of changes there.
+func (s *Store) InReview(ctx context.Context, taskID int64) (yes, follows bool, err error) {
+	if yes, err = isInReview(ctx, s.db, taskID); err != nil || !yes {
+		return false, false, err
+	}
+	task, err := s.Task(ctx, taskID)
+	return yes, task.Follow, err
+}
+
+// checkReviewOver returns ErrReviewOpen for a review whose pull request is open and followed: its author must react first.
+func checkReviewOver(ctx context.Context, tx *sql.Tx, taskID int64) error {
+	var open bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM follows JOIN tasks ON tasks.id = task_id
+		WHERE task_id = ? AND review = 1 AND merged = 0 AND closed = 0 AND follow = 1)`, taskID).Scan(&open)
+	if err != nil {
+		return fmt.Errorf("read the review of task %d: %w", taskID, err)
+	}
+	if open {
+		return fmt.Errorf("task %d: %w", taskID, ErrReviewOpen)
+	}
+	return nil
 }
 
 // endReview closes the task of a review whose pull request was merged, as if the user had confirmed it. It returns false
@@ -272,7 +322,7 @@ func (s *Store) SetFollow(ctx context.Context, taskID int64, on bool) error {
 // dropFollowNotes stops the notes about pull requests that no agent has got yet. If the task goes on, a new note tells what
 // was in them.
 func dropFollowNotes(ctx context.Context, tx *sql.Tx, taskID int64) error {
-	if _, err := change(ctx, tx, "forget news", `UPDATE follows SET head = old_head, seen_at = old_seen_at, checks = old_checks
+	if _, err := change(ctx, tx, "forget news", `UPDATE follows SET head = old_head, seen_at = old_seen_at, checks = old_checks, closed = old_closed
 		WHERE task_id = ? AND note_id IN (SELECT id FROM messages WHERE state = 'queued')`, taskID); err != nil {
 		return err
 	}

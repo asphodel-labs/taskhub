@@ -59,7 +59,7 @@ type taskJSON struct {
 	DraftFor    int64            `json:"draft_question"` // open when the user began the draft, 0 for none
 	CreatedAt   int64            `json:"created_at"`
 	FinishedAt  int64            `json:"finished_at"`
-	ClosedAt    int64            `json:"closed_at"`      // also set for a lost task
+	ClosedAt    int64            `json:"closed_at"`      // also set for a lost task, and for a review that waits
 	WaitedMS    int64            `json:"waited_ms"`      // nobody worked on the task
 	LeftWaited  int64            `json:"left_waited_ms"` // the part of it since left_at
 	WaitingText int              `json:"waiting_texts"`

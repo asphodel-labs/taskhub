@@ -39,7 +39,7 @@ func (s *Store) SetStage(ctx context.Context, c Caller, stage, phrase string, le
 
 // SetStageUntil is SetStage with the time until which the agent waits, in Unix milliseconds, or 0. If the turn ends
 // after the stage "waiting", nobody is asked what the stop means: until that time, when HandleSilence wakes the agent,
-// or without a time as long as something runs in the background.
+// or without a time as long as something runs in the background, or in a review until its pull request is merged.
 func (s *Store) SetStageUntil(ctx context.Context, c Caller, stage, phrase string, leftMin *int64, until int64) error {
 	return s.report(ctx, c, func(tx *sql.Tx, t Task) error {
 		if leftMin != nil {
@@ -105,10 +105,25 @@ func (s *Store) Finish(ctx context.Context, c Caller, result string, kind Result
 }
 
 // FinishOn is Finish with the branch that has the work. It replaces one from an earlier result, unless it is nil.
+// It returns ErrReviewOpen for a review whose pull request is open and followed.
 func (s *Store) FinishOn(ctx context.Context, c Caller, result string, kind ResultKind, branch *Branch) error {
+	return s.finish(ctx, c, result, kind, branch, false)
+}
+
+// FinishReview is FinishOn for a review that is over although its pull request is open.
+func (s *Store) FinishReview(ctx context.Context, c Caller, result string, kind ResultKind, branch *Branch) error {
+	return s.finish(ctx, c, result, kind, branch, true)
+}
+
+func (s *Store) finish(ctx context.Context, c Caller, result string, kind ResultKind, branch *Branch, reviewOver bool) error {
 	return s.report(ctx, c, func(tx *sql.Tx, t Task) error {
 		if left := t.Steps[t.StepsDone:]; len(left) > 0 {
 			return fmt.Errorf("%w: %s", ErrStepsLeft, strings.Join(left, "; "))
+		}
+		if !reviewOver {
+			if err := checkReviewOver(ctx, tx, t.ID); err != nil {
+				return err
+			}
 		}
 		if err := saveResult(ctx, tx, t.ID, AuthorAgent, result, kind); err != nil {
 			return err

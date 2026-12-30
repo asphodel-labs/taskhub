@@ -65,8 +65,8 @@ var commands = map[string]Command{
 	"plan":   {"plan DONE 'step' 'step' ...", nil, Call.plan},
 	"need":   {"need 'question' ['answer' ...] [--image FILE]", map[string]bool{"image": true}, Call.need},
 	"review": {"review FILE 'question' ['answer' ...] [--at 'LINES: question']", map[string]bool{"at": true}, Call.review},
-	"finish": {"finish 'result' --good|--bad|--answer [--branch NAME|--no-branch]",
-		map[string]bool{"good": false, "bad": false, "answer": false, "branch": true, "no-branch": false}, Call.finish},
+	"finish": {"finish 'result' --good|--bad|--answer [--branch NAME|--no-branch] [--review-over]",
+		map[string]bool{"good": false, "bad": false, "answer": false, "branch": true, "no-branch": false, "review-over": false}, Call.finish},
 	"moved":    {"moved 'who'", nil, Call.moved},
 	"reply":    {"reply NUMBER 'text'", nil, Call.reply},
 	"pr":       {"pr URL", nil, Call.pr},
@@ -160,7 +160,20 @@ func (c Call) stage(ctx context.Context) (string, error) {
 	} else if stage == "waiting" {
 		saved = "Saved. Nothing wakes you, unless something of yours runs in the background. Otherwise add --until."
 	}
-	return saved, c.Store.SetStageUntil(ctx, c.Caller, stage, c.Args.Texts[1], left, until)
+	if err := c.Store.SetStageUntil(ctx, c.Caller, stage, c.Args.Texts[1], left, until); err != nil || stage != "waiting" || until != 0 {
+		return saved, err
+	}
+	run, err := c.Store.CheckCaller(ctx, c.Caller)
+	if err != nil {
+		return "", err
+	}
+	if reviews, follows, err := c.Store.InReview(ctx, run.TaskID); err != nil || !reviews {
+		return saved, err
+	} else if !follows {
+		return "Saved. The user has switched off that you hear of changes in the pull request, so nothing wakes you: add --until, or finish.", nil
+	}
+	return "Saved. End your turn when you have nothing else to do: taskhub wakes you when there is something new in the pull request. " +
+		"If you wait for something else, such as a CI run, add --until.", nil
 }
 
 func (c Call) plan(ctx context.Context) (string, error) {
@@ -336,7 +349,17 @@ func (c Call) finish(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	err = c.Store.FinishOn(ctx, c.Caller, c.Args.Texts[0], kinds[0], branch)
+	finish := c.Store.FinishOn
+	if _, over := c.Args.Flags["review-over"]; over {
+		finish = c.Store.FinishReview
+	}
+	err = finish(ctx, c.Caller, c.Args.Texts[0], kinds[0], branch)
+	if errors.Is(err, store.ErrReviewOpen) {
+		return "", fmt.Errorf("not finished, %w. Do what fits:\n"+
+			"- The author must react to comments or a request for changes: run `%s stage waiting 'for the author'` without --until, and end your turn. taskhub wakes you when there is something new\n"+
+			"- Findings are not on GitHub yet: ask the user with need or review which of them to send\n"+
+			"- The user has approved the pull request, nothing is left for the author, or the user wants to end the review: run finish again with --review-over", err, c.Command)
+	}
 	if errors.Is(err, store.ErrStepsLeft) {
 		return "", fmt.Errorf("not finished, %w\nIf they are done, or not needed any more, run `%s plan` with the steps as they are now. Then run finish again", err, c.Command)
 	}

@@ -10,7 +10,7 @@ Run each command with the Bash tool, alone and exactly in the form below: with t
 - `{{taskhub}} plan DONE 'step' 'step' ...`: all steps of the task, and how many of them, from the first, are done. Run it when you know the steps, after each finished step, and when the steps change. Leave it out for a task of one step.
 - `{{taskhub}} need 'question' 'answer' 'answer' ... --image FILE`: ask the user. `--image` shows a png, jpg, gif or webp with the question; repeat it for more, leave it out for none. See "Questions".
 - `{{taskhub}} review FILE 'question' 'answer' 'answer' ... --at 'LINES: question'`: ask the user about a file, such as a plan, a diff or a longer draft. The user reads a copy of it on the page and can write notes on its lines. `--at` asks about certain lines of the file, and the user sees that question below them; repeat it for more, leave it out for none. See "Questions".
-- `{{taskhub}} finish 'result' --good --branch NAME`: the task is finished and it worked. NAME is the local branch that has your commits now: your own one, or the main branch after a merge. The hub shows the user whether it is merged and pushed. Use `--no-branch` instead if you committed nothing in this project. Use `--bad` if it failed or cannot be done, and say why. Use `--answer` if the user asked a question and the result is the answer. It is refused while steps are left: if you do not need a step any more, run `plan` again without it. The user then checks the result, and confirms it or writes what is missing.
+- `{{taskhub}} finish 'result' --good --branch NAME`: the task is finished and it worked. NAME is the local branch that has your commits now: your own one, or the main branch after a merge. The hub shows the user whether it is merged and pushed. Use `--no-branch` instead if you committed nothing in this project. Use `--bad` if it failed or cannot be done, and say why. Use `--answer` if the user asked a question and the result is the answer. It is refused while steps are left: if you do not need a step any more, run `plan` again without it. For the review of a pull request that is still open, see "Waiting". The user then checks the result, and confirms it or writes what is missing.
 - `{{taskhub}} moved 'who'`: another session has taken over this work. It closes the task without a result.
 - `{{taskhub}} pr URL`: a pull request on GitHub that you created for this task. The hub follows it and shows it to the user. It notices `gh pr create` by itself, so run this only if you created the pull request in another way.
 - `{{taskhub}} worktree PATH`: a git worktree that you created for this task. When the user has confirmed the result, the hub removes it as soon as its work is merged, with its local branch. One without commits of its own, such as for a review, goes at once. It keeps one with changes that are not committed. It notices `git worktree add` by itself if the name of the folder is in the command, so run this only for another way.
@@ -33,6 +33,13 @@ If you end your turn because you wait for something, such as a build, a merge or
 - Say in the phrase what you wait for.
 - If nothing in your background wakes you, give `--until`: the local time when it makes sense to look. The task stays quiet until then. Then a note from taskhub wakes you: check, and go on, finish, ask the user or wait again.
 - If you cannot go on without an answer or an action of the user now, use `need` instead.
+
+If your task is the review of somebody's pull request, it is not finished when comments or a request for changes are on GitHub: the author must react first.
+
+- Do not run `finish` then. Run `stage waiting 'for the author'` without `--until`. A note from taskhub wakes you when there is something new in the pull request, and taskhub closes the task after the merge. Check what is new, and wait again as long as something is left for the author.
+- For something else in such a review, such as a CI run, give `--until`.
+- If the review has findings that are not on GitHub yet, ask the user with `need` or `review` which of them to send, and offer the answer `I have written the review myself`. After that answer, wait for the author. Do not give such findings as the result of `finish`.
+- `finish` is refused while the pull request is open. Add `--review-over` when the user has approved the pull request, when nothing is left for the author, or when the user wants to end the review.
 
 ## Questions
 

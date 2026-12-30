@@ -53,7 +53,7 @@ func (s *Server) itemPullJSON(i store.InboxItem) pullJSON {
 		Mergeable: i.Mergeable, Review: i.Review, Checks: i.Checks, Queued: i.Queued}
 }
 
-// reviewedJSON returns the pull request of a review. If the inbox does not have it, ID is 0, and State is empty or MERGED.
+// reviewedJSON returns the pull request of a review. If the inbox does not have it, ID is 0, and State is empty, MERGED or CLOSED.
 func (s *Server) reviewedJSON(p *store.ReviewedPull) *pullJSON {
 	if p == nil {
 		return nil
@@ -64,6 +64,8 @@ func (s *Server) reviewedJSON(p *store.ReviewedPull) *pullJSON {
 	}
 	if p.Merged {
 		out.State = "MERGED"
+	} else if p.Closed {
+		out.State = "CLOSED"
 	}
 	return &out
 }

@@ -369,6 +369,11 @@ func (s *Store) StartTurn(ctx context.Context, c Caller, prompt, promptID string
 				WHERE id = ?`, TurnBusy, run.ID); err != nil {
 				return err
 			}
+			// of a review that waited, see pauseReview; the pause of a closed task goes on until it is reopened
+			if _, err := change(ctx, tx, "end pause", `UPDATE pauses SET ended_at = ? WHERE task_id = ? AND ended_at IS NULL
+				AND EXISTS (SELECT 1 FROM tasks WHERE id = task_id AND state = 'running')`, nowMS(), run.TaskID); err != nil {
+				return err
+			}
 		}
 		d, err := unresolvedOf(ctx, tx, run.ID)
 		if err != nil {
@@ -439,6 +444,11 @@ func (s *Store) EndTurn(ctx context.Context, c Caller, lastWords string, backgro
 		}
 		if err := closePermissions(ctx, tx, run.ID, ""); err != nil {
 			return err
+		}
+		if run.TaskID != 0 && run.WaitTurn == run.TurnNo {
+			if err := pauseReview(ctx, tx, run.TaskID); err != nil {
+				return err
+			}
 		}
 		return judgeRouterMessages(ctx, tx)
 	})

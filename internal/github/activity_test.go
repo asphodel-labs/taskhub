@@ -38,6 +38,10 @@ func TestActivity(t *testing.T) {
 			t.Errorf("after a %s of the user = %+v, %v", name, got, err)
 		}
 	}
+	p.answers[""] = strings.Replace(answer("null", ""), `"OPEN"`, `"CLOSED"`, 1)
+	if got, err := (Client{Runner: p}).Activity(t.Context(), nil, address); err != nil || !got.Closed || got.Merged {
+		t.Errorf("a closed one = %+v, %v", got, err)
+	}
 	p.answers[""] = `{"data":{"repository":{"pullRequest":null}}}`
 	if _, err := (Client{Runner: p}).Activity(t.Context(), nil, address); err == nil {
 		t.Error("a pull request that is not there gave no error")

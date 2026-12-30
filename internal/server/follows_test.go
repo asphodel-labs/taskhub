@@ -67,3 +67,13 @@ func TestCheckFollows(t *testing.T) {
 		t.Error("still followed after the switch")
 	}
 }
+
+func TestReviewedState(t *testing.T) {
+	s := &Server{}
+	open := &store.InboxItem{ID: 1}
+	for want, p := range map[string]store.ReviewedPull{"": {}, "MERGED": {Merged: true}, "CLOSED": {Closed: true, Item: open}, store.PullOpen: {Item: open}} {
+		if got := s.reviewedJSON(&p); got.State != want {
+			t.Errorf("state = %q, want %q", got.State, want)
+		}
+	}
+}

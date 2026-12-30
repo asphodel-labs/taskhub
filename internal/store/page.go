@@ -52,7 +52,7 @@ type TaskCard struct {
 	Branch    *Branch        // of a finished task, if its work is not yet where it belongs
 	Worktrees []KeptWorktree // of a confirmed task
 	Texts     int            // texts of the user that no agent is proven to have read
-	ClosedAt  int64          // when the task was closed or lost, 0 if it is open
+	ClosedAt  int64          // since when nobody works on it: it is closed or lost, or a review that waits; otherwise 0
 	// Waited is the time in which nobody worked on the task, in milliseconds.
 	Waited int64
 	// LeftWaited is the part of Waited since the agent gave its estimate.

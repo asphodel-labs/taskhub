@@ -269,7 +269,7 @@ func (s *Store) Done(ctx context.Context, c Caller, messageID int64) error {
 
 // Settle records what the end of an agent's turn without a report means. stop is Run.Stop from the
 // notice that the router got. A question and a result use text, or the agent's last words if it is
-// empty. It returns ErrNotSilent if silentRun refuses the task, or if stop is not its last one: then
+// empty. It returns ErrReviewOpen for a result of a review whose pull request is open, and ErrNotSilent if silentRun refuses the task, or if stop is not its last one: then
 // the router judged an older state.
 func (s *Store) Settle(ctx context.Context, c Caller, taskID int64, stop string, means Meaning, text string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
@@ -305,10 +305,16 @@ func (s *Store) Settle(ctx context.Context, c Caller, taskID int64, stop string,
 			_, err := addQuestion(ctx, tx, run, author, Question{Source: SourceSilence, Text: words})
 			return err
 		case MeansResult:
+			if err := checkReviewOver(ctx, tx, taskID); err != nil {
+				return err
+			}
 			// nobody has said that it worked, so the user must read it
 			return saveResult(ctx, tx, taskID, author, words, ResultAnswer)
 		case MeansWaiting:
 			if _, err := change(ctx, tx, "save stage", `UPDATE tasks SET stage = 'waiting', phrase = ? WHERE id = ?`, text, taskID); err != nil {
+				return err
+			}
+			if err := pauseReview(ctx, tx, taskID); err != nil {
 				return err
 			}
 			entry := "waiting"
@@ -348,6 +354,10 @@ func silentRun(ctx context.Context, tx *sql.Tx, taskID, now int64) (Run, error) 
 	if err != nil {
 		return Run{}, fmt.Errorf("read what task %d waits for: %w", taskID, err)
 	}
+	reviews, err := isInReview(ctx, tx, taskID)
+	if err != nil {
+		return Run{}, err
+	}
 	reason := ""
 	said := run.WaitTurn == run.TurnNo // that it waits
 	switch {
@@ -367,6 +377,8 @@ func silentRun(ctx context.Context, tx *sql.Tx, taskID, now int64) (Run, error) 
 		reason = "its agent waits until a time that it gave"
 	case said && task.WaitUntil != 0:
 		return run, nil // HandleSilence wakes the agent
+	case said && reviews:
+		reason = "its agent waits for news in the pull request that it reviews"
 	case said && run.Background > 0:
 		reason = "its agent said that it waits for its work in the background"
 	case run.SettledTurn == run.TurnNo:

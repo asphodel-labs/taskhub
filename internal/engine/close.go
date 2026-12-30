@@ -15,10 +15,14 @@ import (
 // reads the log after the end of the run.
 const logTime = 5 * time.Second
 
+// secondQuiet is how long a review with a second agent stays open after its pull request was merged and nobody had it open.
+// Nothing says for sure that the second agent is idle.
+const secondQuiet = time.Hour
+
 const reasonFinished = "The task is finished, so the hub closes its session."
 
 // closeFinished closes the session of a run whose task is finished, if nobody needs it any more: soon if the
-// user has never opened it, otherwise when it is old. Only
+// user has never opened it or if it is a review whose pull request was merged, otherwise when it is old. Only
 // the session that is saved for the run is closed. Whatever is unclear keeps it open. The run ends before
 // that, in the transaction that checks the task: a text that comes later gets a new session. If the session
 // is used in the meantime or cannot be closed, or the server stops in between, it stays open for the user to close.
@@ -26,13 +30,22 @@ func (e *Engine) closeFinished(ctx context.Context, run store.Run, tree *agterm.
 	if run.TaskID == 0 || run.State != store.RunActive {
 		return nil
 	}
+	merged, err := e.Store.ReviewMerged(ctx, run.TaskID)
+	if err != nil {
+		return err
+	}
 	idleSince, old := e.now().Add(-logTime), false
 	unneeded := unusedSession
-	if !unusedSession(tree, run) {
-		if e.Hub.CloseAfter == 0 {
+	if merged || !unusedSession(tree, run) {
+		if e.Hub.CloseAfter == 0 && !merged {
 			return nil
 		}
-		idleSince, old = e.now().Add(-e.Hub.CloseAfter), true
+		old = true
+		if !merged {
+			idleSince = e.now().Add(-e.Hub.CloseAfter)
+		} else if session, _ := freeSession(tree, run); session.HasSplit || len(session.Panes) > 1 {
+			idleSince = e.now().Add(-secondQuiet)
+		}
 		unneeded = func(tree *agterm.Tree, run store.Run) bool {
 			return quietSession(tree, run, idleSince, len(e.Hub.SecondCommand) > 0)
 		}
@@ -43,7 +56,7 @@ func (e *Engine) closeFinished(ctx context.Context, run store.Run, tree *agterm.
 	if may, err := e.Store.MayClose(ctx, run.ID, idleSince, old); err != nil || !may {
 		return err
 	}
-	run, err := e.Store.Run(ctx, run.ID) // this pass has read its log
+	run, err = e.Store.Run(ctx, run.ID) // this pass has read its log
 	if err != nil {
 		return err
 	}

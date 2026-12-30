@@ -81,7 +81,7 @@ github_user = "octocat"
 | `window` | Name of the agterm window, created if missing. Each hub has its own | required |
 | `port` | Local port of the page. Each hub has its own | required |
 | `scan_depth` | How many folders deep to look for projects | `1` |
-| `close_after_hours` | Hours after which the session of a done task closes by itself, see [Daily use](#daily-use). `0` means never, except for a session that you never opened and that has no second agent | `24` |
+| `close_after_hours` | Hours after which the session of a done task closes by itself, see [Daily use](#daily-use). `0` means never, except for a session that you never opened and that has no second agent, and for a review whose pull request was merged | `24` |
 | `exclude` | Folders to leave out, relative to `root` | none |
 | `router.command` | Command of the router. Only `--model` and `--effort` may follow the program | `["claude", "--model", "opus", "--effort", "low"]` |
 | `agent.command` | Command of the agent of a task, with any options | `["claude"]` |
@@ -262,6 +262,14 @@ With the worktree goes its local branch, if its changes are in the main branch o
 - The hub notices `gh pr create` in a task's session. If an agent creates one in another way, it reports the address.
 - You see the checks, conflicts, the review and the comments. The hub asks GitHub every 2 minutes while the page is open, and when you click Refresh.
 - **Resolve conflicts**, **Address comments** and **Fix checks** send a prepared text to the agent of the task, also if the task is finished. The click allows the agent to push normal commits to the branch of that pull request. It must still ask before it force-pushes, merges or writes on GitHub.
+- **The agent follows its pull request.** Every 2 minutes, also while the page is closed, the hub tells the agent of a task about new commits, comments and reviews in the pull request that it created, or that it reviews after **Start review**. The agent then reads them on GitHub.
+  - In your own pull request it prepares local fixes for clear mistakes and proposes answers. It must ask you before it works on somebody's opinion, pushes, or writes on GitHub.
+  - In a review it checks the changes and tells you what is left. New commits and comments count as soon as you have written a review or a comment there. A change of the checks from failed to passed, or back, always counts.
+  - When the pull request of a review is merged, the hub marks the task as done and closes its session, also if you have opened it or `close_after_hours` is `0`. With a second agent, the session closes an hour after that, or after you last had it open. Then its worktree goes as usual. It waits while the agent works, a text of yours waits, or you have the session open. A question of the agent that is still open is closed. A task that has an open pull request of its own goes on.
+  - Commits, comments and reviews from the account of `github_user` do not count: your agents use it too. From bots only reviews and comments at lines count.
+  - Nothing happens after you clicked **Done**, or while the task has no session. If you go on with the task, the agent hears what it has missed.
+  - **Follow PR** at the top of a task switches this off for that task.
+  - A review that you started in another way than with **Start review** is not followed.
 - The name of a pull request, such as `shop#12`, is a link to it. agterm asks, and then opens it in the browser of the device that shows the page. **Copy link** copies its address. **Mark ready** changes that on GitHub at once, **Make draft** after a question. The new status shows as soon as GitHub has accepted it.
 - **Description** shows what the author wrote about the pull request in its place, in the tabs PRs and Inbox and at the top of a task. The hub asks GitHub for it at each click.
 - The number of open review comments counts the first 100 threads. One without a task shows no comments.

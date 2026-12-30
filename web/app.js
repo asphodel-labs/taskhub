@@ -547,6 +547,7 @@ const actions = {
     }
     return post(`/api/tasks/${task}/autopilot`, { on: on === 'true' });
   },
+  follow: ({ task, on }) => post(`/api/tasks/${task}/follow`, { on: on === 'true' }),
   refresh: async () => {
     await post('/api/github/refresh');
     say('Asking GitHub…');

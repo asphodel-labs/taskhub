@@ -45,6 +45,7 @@ function ofTask(task, autopilot) {
     question && command('document', `Read ${question.document}`, { do: 'document', task: id, question: question.id }),
     can.open && command('session', 'Open the session in agterm', { do: 'open', task: id }),
     !logic.isDone(task) && !autopilot && command('autopilot', task.autopilot ? 'Switch it off for this task' : 'Switch it on for this task', { do: 'autopilot-task', task: id, on: !task.autopilot }),
+    logic.canFollow(task) && command('follow', task.follow ? 'Do not tell the agent what is new in the pull request' : 'Tell the agent what is new in the pull request', { do: 'follow', task: id, on: !task.follow }),
     can.stop && command('stop', 'Interrupt the agent', { do: 'stop', task: id, run, turnNo }),
     can.restart && command('restart', 'Start the task again', { do: 'restart', ...seen }),
     can.close && command('close', 'Close the session', { do: 'close', ...seen, ask: can.ask }),

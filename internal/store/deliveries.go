@@ -313,7 +313,13 @@ func (s *Store) claim(ctx context.Context, way Way, compose Compose, check func(
 				return err
 			}
 		}
-		if way == WayTool && m.Author == AuthorUser {
+		asks := m.Author == AuthorUser
+		if !asks {
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM follows WHERE note_id = ?)`, m.ID).Scan(&asks); err != nil {
+				return fmt.Errorf("check message %d: %w", m.ID, err)
+			}
+		}
+		if way == WayTool && asks {
 			if err := forgetWait(ctx, tx, run.ID); err != nil {
 				return err
 			}

@@ -49,6 +49,8 @@ type taskJSON struct {
 	LeftMin     *int64           `json:"left_min"` // as the agent said, null without an estimate
 	LeftAt      int64            `json:"left_at"`
 	Autopilot   bool             `json:"autopilot"`
+	Follows     bool             `json:"follows"` // it has a pull request that its agent can follow
+	Follow      bool             `json:"follow"`  // the switch for that
 	Result      string           `json:"result"`
 	ResultHTML  string           `json:"result_html"`
 	ResultKind  store.ResultKind `json:"result_kind"`
@@ -236,7 +238,7 @@ func (s *Server) task(r *http.Request) (any, string, error) {
 func (s *Server) taskJSON(c store.TaskCard) (taskJSON, error) {
 	t := taskJSON{ID: c.ID, Title: c.Title, Project: s.project(c.ProjectPath), State: c.State, NeedsYou: c.NeedsUser(),
 		Stage: c.Stage, Phrase: c.Phrase, WaitUntil: c.WaitUntil, Steps: c.Steps, StepsDone: c.StepsDone, LeftMin: c.LeftMin, LeftAt: c.LeftAt,
-		Autopilot: c.Autopilot, Result: c.Result, ResultKind: c.ResultKind, ToCheck: c.ToCheck, Draft: c.Draft, DraftFor: c.DraftQuestion,
+		Autopilot: c.Autopilot, Follows: c.Follows, Follow: c.Follow, Result: c.Result, ResultKind: c.ResultKind, ToCheck: c.ToCheck, Draft: c.Draft, DraftFor: c.DraftQuestion,
 		CreatedAt: c.CreatedAt, FinishedAt: c.FinishedAt, ClosedAt: c.ClosedAt, WaitedMS: c.Waited, LeftWaited: c.LeftWaited, WaitingText: c.Texts,
 		Run:       runJSON{ID: c.Run.ID, State: c.Run.State, Turn: c.Run.Turn, TurnNo: c.Run.TurnNo, Session: c.Session},
 		Questions: []questionJSON{}, Offers: []offerJSON{}, Pulls: s.pullsJSON(c.Pulls), Branch: branchOf(c.Branch), Worktrees: worktreesOf(c), Review: c.Review}

@@ -87,6 +87,9 @@ function need(task, now) {
   return { label: `Check: ${resultLabel(task.result_kind).toLowerCase()}`, text: plain(task.result) };
 }
 
+/** Says whether the agent of a task can hear of changes in its pull request. After Done it does not. */
+export const canFollow = (task) => task.follows && (!isDone(task) || task.to_check);
+
 /** Says when autopilot answers a question, or '' if it does not. */
 export function countdown(question, now) {
   if (!question.auto_at) {

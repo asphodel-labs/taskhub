@@ -58,6 +58,7 @@ type Task struct {
 	CreatedAt     int64
 	FinishedAt    int64
 	Review        bool // started with "Start review" in the inbox
+	Follow        bool // the agent hears of changes in the task's pull requests
 }
 
 // Estimate is the time left that an agent reported, unchanged.
@@ -144,10 +145,10 @@ func getTask(ctx context.Context, q querier, id int64) (Task, error) {
 	var t Task
 	var steps string
 	err := q.QueryRowContext(ctx, `SELECT id, title, project_path, state, stage, phrase, steps, steps_done,
-		left_min, coalesce(left_at, 0), autopilot, result, result_kind, unread, draft, draft_question, created_at, coalesce(finished_at, 0), is_review, coalesce(wait_until, 0)
+		left_min, coalesce(left_at, 0), autopilot, result, result_kind, unread, draft, draft_question, created_at, coalesce(finished_at, 0), is_review, coalesce(wait_until, 0), follow
 		FROM tasks WHERE id = ?`, id).
 		Scan(&t.ID, &t.Title, &t.ProjectPath, &t.State, &t.Stage, &t.Phrase, &steps, &t.StepsDone,
-			&t.LeftMin, &t.LeftAt, &t.Autopilot, &t.Result, &t.ResultKind, &t.ToCheck, &t.Draft, &t.DraftQuestion, &t.CreatedAt, &t.FinishedAt, &t.Review, &t.WaitUntil)
+			&t.LeftMin, &t.LeftAt, &t.Autopilot, &t.Result, &t.ResultKind, &t.ToCheck, &t.Draft, &t.DraftQuestion, &t.CreatedAt, &t.FinishedAt, &t.Review, &t.WaitUntil, &t.Follow)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
 	}

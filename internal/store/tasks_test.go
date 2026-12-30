@@ -32,7 +32,7 @@ func TestCreateTask(t *testing.T) {
 		t.Error("no creation time")
 	}
 	got.CreatedAt = 0
-	if want := (Task{ID: id, Title: "Title", ProjectPath: "/root/api", State: TaskNew, Steps: []string{}}); !reflect.DeepEqual(got, want) {
+	if want := (Task{ID: id, Title: "Title", ProjectPath: "/root/api", State: TaskNew, Steps: []string{}, Follow: true}); !reflect.DeepEqual(got, want) {
 		t.Errorf("task = %+v, want %+v", got, want)
 	}
 	if _, err := s.Task(t.Context(), 99); !errors.Is(err, ErrNotFound) {

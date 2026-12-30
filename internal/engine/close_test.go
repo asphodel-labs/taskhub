@@ -120,6 +120,50 @@ func TestStaysOpen(t *testing.T) {
 	}
 }
 
+// A review closes as soon as its pull request is merged, also if the user has opened its session.
+func TestCloseMergedReview(t *testing.T) {
+	codex := func(w *world, run store.Run) {
+		w.engine.Hub.SecondCommand = []string{"codex"}
+		addSecond(w, run)
+	}
+	for name, tt := range map[string]struct {
+		change func(*world, store.Run)
+		closed bool
+	}{
+		"second agent":                {codex, false},
+		"second agent, an hour later": {func(w *world, run store.Run) { codex(w, run); w.clock += secondQuiet }, true},
+		"opened before": {func(w *world, run store.Run) {
+			w.session(run.SessionID).LastSelectedAt = float64(time.Now().Add(-time.Minute).Unix())
+		}, true},
+		"never opened": {func(*world, store.Run) {}, true},
+		"open now":     {func(w *world, run store.Run) { w.session(run.SessionID).Active = true }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, "")
+			ctx := t.Context()
+			w.must(w.store.SaveInbox(ctx, []store.InboxItem{{URL: "https://github.com/o/r/pull/7", Kind: store.InboxPull, Reason: store.InboxReview, ProjectPath: w.task(w.newTask("Other")).ProjectPath}}, ""))
+			id, err := w.store.StartInboxTask(ctx, 1, func(store.InboxItem) (string, string) { return "Review", "Review it" })
+			w.must(err)
+			run := w.active(id)
+			w.pass()
+			w.prompt(run, "Review it")
+			w.stop(run)
+			list, err := w.store.DueFollows(ctx, time.Now().UnixMilli())
+			w.must(err)
+			if len(list) != 1 {
+				t.Fatalf("follows = %+v", list)
+			}
+			_, err = w.store.SaveActivity(ctx, list[0], store.PullActivity{Merged: true}, nil)
+			w.must(err)
+			tt.change(w, run)
+			w.passes()
+			if (len(w.closed) == 1) != tt.closed {
+				t.Errorf("closed %q, want %v", w.closed, tt.closed)
+			}
+		})
+	}
+}
+
 func (w *world) permission(run store.Run) {
 	w.t.Helper()
 	this, err := store.ThisProcess()

@@ -47,6 +47,7 @@ type TaskCard struct {
 	Questions []Question // open, to the user
 	Offers    []Offer    // open
 	Pulls     []Pull
+	Follows   bool           // it has a pull request that is not merged, which its agent can follow
 	Branch    *Branch        // of a finished task, if its work is not yet where it belongs
 	Worktrees []KeptWorktree // of a confirmed task
 	Texts     int            // texts of the user that no agent is proven to have read
@@ -254,7 +255,8 @@ func taskCard(ctx context.Context, tx *sql.Tx, id, now int64) (c TaskCard, err e
 	}
 	err = tx.QueryRowContext(ctx, `SELECT
 		(SELECT count(*) FROM messages WHERE task_id = ?1 AND recipient = 'task' AND author = 'user' AND state IN ('queued', 'uncertain')),
-		(SELECT coalesce(max(started_at), 0) FROM pauses WHERE task_id = ?1 AND ended_at IS NULL)`, id).Scan(&c.Texts, &c.ClosedAt)
+		(SELECT coalesce(max(started_at), 0) FROM pauses WHERE task_id = ?1 AND ended_at IS NULL),
+		EXISTS (SELECT 1 FROM follows WHERE task_id = ?1 AND merged = 0)`, id).Scan(&c.Texts, &c.ClosedAt, &c.Follows)
 	if err != nil {
 		return c, fmt.Errorf("read task %d: %w", id, err)
 	}

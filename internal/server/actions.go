@@ -353,6 +353,21 @@ func (s *Server) taskAutopilot(r *http.Request) (any, error) {
 	return nil, s.setAutopilot(r, id, in)
 }
 
+// setFollow switches on or off that the agent of a task hears of changes in its pull requests.
+func (s *Server) setFollow(r *http.Request) (any, error) {
+	var in struct {
+		On *bool `json:"on"`
+	}
+	id, err := decodeFor(r, &in)
+	if err != nil {
+		return nil, err
+	}
+	if in.On == nil {
+		return nil, status(http.StatusBadRequest, `"on" is missing`)
+	}
+	return nil, s.Store.SetFollow(r.Context(), id, *in.On)
+}
+
 func (s *Server) setAutopilot(r *http.Request, taskID int64, in autopilotIn) error {
 	if in.On == nil {
 		return status(http.StatusBadRequest, `"on" is missing`)

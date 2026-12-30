@@ -122,12 +122,18 @@ func (s *Store) Confirm(ctx context.Context, taskID, finishedAt int64) error {
 		if !task.ToCheck {
 			return nil
 		}
-		if _, err := change(ctx, tx, "confirm result", `UPDATE tasks SET unread = 0 WHERE id = ?`, taskID); err != nil {
-			return err
-		}
-		_, err = change(ctx, tx, "save time of confirmation", `INSERT OR REPLACE INTO confirmations (task_id, confirmed_at) VALUES (?, ?)`, taskID, nowMS())
-		return err
+		return confirmResult(ctx, tx, taskID)
 	})
+}
+
+func confirmResult(ctx context.Context, tx *sql.Tx, taskID int64) error {
+	if _, err := change(ctx, tx, "confirm result", `UPDATE tasks SET unread = 0 WHERE id = ?`, taskID); err != nil {
+		return err
+	}
+	if _, err := change(ctx, tx, "save time of confirmation", `INSERT OR REPLACE INTO confirmations (task_id, confirmed_at) VALUES (?, ?)`, taskID, nowMS()); err != nil {
+		return err
+	}
+	return dropFollowNotes(ctx, tx, taskID)
 }
 
 // MarkChatRead records that the user has seen Chat up to a message. An earlier one than before changes nothing.

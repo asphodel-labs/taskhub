@@ -338,10 +338,10 @@ func (s *Store) CheckCaller(ctx context.Context, c Caller) (Run, error) {
 }
 
 // wokenByNote says that a note of the hub about another task has woken the idle agent of a run. It asks for no work, so an
-// agent that waits still waits after it.
+// agent that waits still waits after it. A note about a pull request does ask for work.
 const wokenByNote = `EXISTS (SELECT 1 FROM deliveries JOIN messages ON messages.id = message_id
 	WHERE deliveries.run_id = runs.id AND way = 'wake' AND deliveries.started_at >= runs.turn_ended_at
-	AND author = 'system' AND kind = 'note')`
+	AND author = 'system' AND kind = 'note' AND messages.id NOT IN (SELECT note_id FROM follows WHERE note_id IS NOT NULL))`
 
 // forgetWait is for a text that reaches an agent at work, perhaps after it has reported that it waits: the report says
 // nothing about how the agent deals with the text. The time that it gave stays, see Settle.

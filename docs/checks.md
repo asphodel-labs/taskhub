@@ -670,6 +670,15 @@ Checked on 2026-12-29 with `gh api graphql`, read only.
 - `gh pr merge` 2.106.0 always switches on auto-merge if there is a queue, and does not say whether the pull request is queued now (`pkg/cmd/pr/merge/merge.go`). So the inbox sends `enqueuePullRequest` itself.
 - **Not checked:** really adding to a merge queue and taking out of it. Tests check the requests.
 
+## Changes in a followed pull request
+
+Checked on 2026-12-30 with `gh api graphql`, read only, in `cli/cli`.
+
+- In three pull requests with replies at lines (15159, 15178, 15223), each reply belonged to a review of its own with the state `COMMENTED` and a time. So the hub reads only `reviews` and `comments`, not the threads.
+- The user of a commit by dependabot has the login `dependabot[bot]`. The author of a comment or a review by a bot has the type `Bot`.
+- The query of `internal/github/activity.go` ran once for pull request 15178 and gave its 3 commits, 4 reviews and the state of the checks.
+- **Not checked:** a real change that reaches a real agent, and a real merge that closes a review. Tests cover them with made-up answers.
+
 ## Fixtures
 
 - `internal/hook/testdata/*.json`: real hook inputs. `claude_log.jsonl`: Claude log lines for a typed prompt that starts with a literal tag, an answer, a long paste, a prompt typed while Claude works, a wake, `additionalContext` deliveries and an interrupt.

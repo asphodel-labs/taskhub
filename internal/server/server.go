@@ -111,6 +111,7 @@ func (s *Server) Run(ctx context.Context) error {
 	wg.Go(func() { s.cleanUp(ctx) })
 	if s.GitHub.Runner != nil {
 		wg.Go(func() { s.followGitHub(ctx) })
+		wg.Go(func() { s.followTasks(ctx) })
 	}
 	if s.Git != nil {
 		wg.Go(func() { s.followBranches(ctx) })
@@ -203,6 +204,7 @@ func (s *Server) handler() http.Handler {
 		"/api/tasks/{id}/close":      s.close,
 		"/api/tasks/{id}/open":       s.open,
 		"/api/tasks/{id}/autopilot":  s.taskAutopilot,
+		"/api/tasks/{id}/follow":     s.setFollow,
 		"/api/tasks/{id}/draft":      s.draft,
 		"/api/tasks/{id}/confirm":    s.confirm,
 	} {

@@ -264,6 +264,10 @@ test('the commands of a task', () => {
   const [read] = commands({ task: task({ run, questions: [question({ id: 6, document: 'plan.md' })] }) }, hubIs);
   assert.deepEqual([read.name, read.data], ['document', { do: 'document', task: '1', question: '6' }]); // its task may not be the open one
   assert.ok(!namesOf({ task: task({ run }) }, { autopilot: true }).includes('autopilot'));
+  assert.ok(namesOf({ task: task({ run, follows: true, follow: true }) }).includes('follow'));
+  const done = { run, follows: true, state: 'done' };
+  assert.ok(namesOf({ task: task({ ...done, to_check: true, needs_you: true }) }).includes('follow'));
+  assert.ok(!namesOf({ task: task(done) }).includes('follow')); // after Done nothing is followed
   const [stop] = commands({ task: task({ run }) }, hubIs).filter(({ name }) => name === 'stop');
   assert.deepEqual(stop.data, { do: 'stop', task: '1', run: 'r', turnNo: '2' }); // as the data of the button
 });

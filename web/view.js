@@ -223,6 +223,8 @@ function taskButtons(task, autopilot) {
     can.open ? button([icon('session'), 'Open session'], 'open', { task: task.id }) : null,
     logic.isDone(task) ? null : button([icon('autopilot'), 'Autopilot ', h('b', {}, own)], 'autopilot-task', { task: task.id, on: String(!task.autopilot) },
       { class: 'switch', 'aria-pressed': String(task.autopilot || autopilot), title: autopilot ? 'Autopilot is on for all tasks' : 'Gives the recommended answer after a countdown' }),
+    logic.canFollow(task) ? button([icon('pull'), 'Follow PR ', h('b', {}, task.follow ? 'on' : 'off')], 'follow', { task: task.id, on: String(!task.follow) },
+      { class: 'switch', 'aria-pressed': String(task.follow), title: 'Tells the agent about new commits, comments and reviews in the pull request' }) : null,
     can.stop ? button([icon('stop'), 'Stop'], 'stop', { task: task.id, run, 'turn-no': turnNo }, { title: 'Interrupts the main agent. A second agent keeps running.' }) : null,
     can.restart ? button([icon('restart'), 'Start again'], 'restart', seen, { class: 'main' }) : null,
     can.close ? button('Close session', 'close', { ...seen, ask: can.ask }) : null,

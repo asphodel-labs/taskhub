@@ -301,7 +301,12 @@ func (s *Store) Settle(ctx context.Context, c Caller, taskID int64, stop string,
 			// nobody has said that it worked, so the user must read it
 			return saveResult(ctx, tx, taskID, author, words, ResultAnswer)
 		case MeansWaiting:
-			if _, err := change(ctx, tx, "save stage", `UPDATE tasks SET stage = 'waiting', phrase = ? WHERE id = ?`, text, taskID); err != nil {
+			// a time that the agent gave earlier still counts: the hub wakes it then
+			if _, err := change(ctx, tx, "save stage", `UPDATE tasks SET stage = 'waiting', phrase = ?,
+				wait_until = iif(wait_until > ?, wait_until, NULL) WHERE id = ?`, text, nowMS(), taskID); err != nil {
+				return err
+			}
+			if _, err := change(ctx, tx, "save wait", `UPDATE runs SET wait_turn = turn_no WHERE id = ?`, run.ID); err != nil {
 				return err
 			}
 			entry := "waiting"
@@ -342,6 +347,7 @@ func silentRun(ctx context.Context, tx *sql.Tx, taskID, now int64) (Run, error) 
 		return Run{}, fmt.Errorf("read what task %d waits for: %w", taskID, err)
 	}
 	reason := ""
+	said := run.WaitTurn == run.TurnNo // that it waits
 	switch {
 	case task.State != TaskRunning:
 		reason = "its state is " + string(task.State)
@@ -355,6 +361,12 @@ func silentRun(ctx context.Context, tx *sql.Tx, taskID, now int64) (Run, error) 
 		reason = "it already waits for an answer of the user"
 	case waits:
 		reason = "another text for its agent is on the way"
+	case said && task.WaitUntil > now:
+		reason = "its agent waits until a time that it gave"
+	case said && task.WaitUntil != 0:
+		return run, nil // HandleSilence wakes the agent
+	case said && run.Background > 0:
+		reason = "its agent said that it waits for its work in the background"
 	case run.SettledTurn == run.TurnNo:
 		reason = "its last stop was judged already"
 	case run.Background > 0 && now-run.TurnEndedAt < backgroundWait.Milliseconds():

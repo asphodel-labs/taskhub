@@ -67,6 +67,7 @@ type Run struct {
 	SettledTurn    int64   // the TurnNo whose silent end the router has judged
 	AskedTurn      int64   // the TurnNo whose silent end the router was asked about
 	NoticeID       int64   // the message that asked, 0 if there is none
+	WaitTurn       int64   // the TurnNo in which the agent said that it waits, see SetStageUntil
 	Waiter         Process // waits for texts for this run
 	LogPath        string
 	LogOffset      int64
@@ -336,6 +337,12 @@ func (s *Store) CheckCaller(ctx context.Context, c Caller) (Run, error) {
 	return callerRun(ctx, s.db, c)
 }
 
+// wokenByNote says that a note of the hub about another task has woken the idle agent of a run. It asks for no work, so an
+// agent that waits still waits after it.
+const wokenByNote = `EXISTS (SELECT 1 FROM deliveries JOIN messages ON messages.id = message_id
+	WHERE deliveries.run_id = runs.id AND way = 'wake' AND deliveries.started_at >= runs.turn_ended_at
+	AND author = 'system' AND kind = 'note')`
+
 // StartTurn handles UserPromptSubmit: the turn becomes busy. If the prompt is exactly the text of
 // the run's unresolved launch or paste, that message is delivered and returned. Any other prompt is
 // stored as checking: a hook, a subagent or the user in the terminal can have written it.
@@ -351,7 +358,8 @@ func (s *Store) StartTurn(ctx context.Context, c Caller, prompt, promptID string
 		}
 		if run.Turn == TurnIdle {
 			if _, err := change(ctx, tx, "start turn",
-				`UPDATE runs SET turn = ?, turn_no = turn_no + 1 WHERE id = ?`, TurnBusy, run.ID); err != nil {
+				`UPDATE runs SET turn = ?, turn_no = turn_no + 1, wait_turn = iif(wait_turn = turn_no AND `+wokenByNote+`, turn_no + 1, 0)
+				WHERE id = ?`, TurnBusy, run.ID); err != nil {
 				return err
 			}
 		}
@@ -759,11 +767,11 @@ func getRun(ctx context.Context, q querier, id string) (Run, error) {
 	err := q.QueryRowContext(ctx, `SELECT id, coalesce(task_id, 0), state, session_id, pane_id, coalesce(pid, 0), coalesce(pid_started, 0),
 		conversation_id, turn, turn_no, coalesce(turn_ended_at, 0), last_words, background, settled_turn,
 		asked_turn, coalesce(notice_id, 0), coalesce(waiter_pid, 0),
-		coalesce(waiter_started, 0), log_path, log_offset, started_at FROM runs WHERE id = ?`, id).
+		coalesce(waiter_started, 0), log_path, log_offset, started_at, wait_turn FROM runs WHERE id = ?`, id).
 		Scan(&r.ID, &r.TaskID, &r.State, &r.SessionID, &r.PaneID, &r.Claude.PID, &r.Claude.StartedAt,
 			&r.ConversationID, &r.Turn, &r.TurnNo, &r.TurnEndedAt, &r.LastWords, &r.Background, &r.SettledTurn,
 			&r.AskedTurn, &r.NoticeID, &r.Waiter.PID, &r.Waiter.StartedAt,
-			&r.LogPath, &r.LogOffset, &r.StartedAt)
+			&r.LogPath, &r.LogOffset, &r.StartedAt, &r.WaitTurn)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Run{}, fmt.Errorf("run %q: %w", id, ErrNotFound)
 	}

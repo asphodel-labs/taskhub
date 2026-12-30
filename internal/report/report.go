@@ -61,7 +61,7 @@ const maxTitle = 200
 const endTurn = "End your turn now, without a guess: the answer comes as a new prompt or through a hook."
 
 var commands = map[string]Command{
-	"stage":  {"stage STAGE 'phrase' [--left MINUTES]", map[string]bool{"left": true}, Call.stage},
+	"stage":  {"stage STAGE 'phrase' [--left MINUTES] [--until 'YYYY-MM-DD HH:MM']", map[string]bool{"left": true, "until": true}, Call.stage},
 	"plan":   {"plan DONE 'step' 'step' ...", nil, Call.plan},
 	"need":   {"need 'question' ['answer' ...] [--image FILE]", map[string]bool{"image": true}, Call.need},
 	"review": {"review FILE 'question' ['answer' ...] [--at 'LINES: question']", map[string]bool{"at": true}, Call.review},
@@ -142,7 +142,25 @@ func (c Call) stage(ctx context.Context) (string, error) {
 		}
 		left = &minutes
 	}
-	return "Saved.", c.Store.SetStage(ctx, c.Caller, stage, c.Args.Texts[1], left)
+	saved, until := "Saved.", int64(0)
+	if values := c.Args.Flags["until"]; len(values) > 0 {
+		value := values[len(values)-1]
+		at, err := time.ParseInLocation("2006-01-02 15:04", value, time.Local)
+		if err != nil {
+			return "", BadUsage("--until %q is not a local time such as '2026-05-31 09:00'", value)
+		}
+		if stage != "waiting" {
+			return "", BadUsage("--until goes only with the stage waiting")
+		}
+		if !at.After(time.Now()) {
+			return "", BadUsage("--until %s is over: it is %s now", value, time.Now().Format("2006-01-02 15:04"))
+		}
+		until = at.UnixMilli()
+		saved = "Saved. End your turn when you have nothing else to do: taskhub wakes you at " + value + "."
+	} else if stage == "waiting" {
+		saved = "Saved. Nothing wakes you, unless something of yours runs in the background. Otherwise add --until."
+	}
+	return saved, c.Store.SetStageUntil(ctx, c.Caller, stage, c.Args.Texts[1], left, until)
 }
 
 func (c Call) plan(ctx context.Context) (string, error) {

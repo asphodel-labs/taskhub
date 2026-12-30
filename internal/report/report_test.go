@@ -178,6 +178,20 @@ func TestStage(t *testing.T) {
 	s.wantEntries("stage: planning: "+hardText, "stage: waiting: for the build")
 }
 
+func TestStageUntil(t *testing.T) {
+	s := newSession(t, false)
+	s.ok("stage", "waiting", "for the check", "--until", "2999-01-01 09:00")
+	if got, want := s.task().WaitUntil, time.Date(2999, 1, 1, 9, 0, 0, 0, time.Local).UnixMilli(); got != want {
+		t.Errorf("waits until %d, want %d", got, want)
+	}
+	s.ok("stage", "waiting", "for the check", "--until", "2999-01-02 09:00") // only a new time
+	s.ok("stage", "planning", "the next part")
+	if got := s.task().WaitUntil; got != 0 {
+		t.Errorf("waits until %d after another stage", got)
+	}
+	s.wantEntries("stage: waiting: for the check (until 2999-01-01 09:00)", "stage: waiting: for the check (until 2999-01-02 09:00)", "stage: planning: the next part")
+}
+
 func TestPlanAndFinish(t *testing.T) {
 	s := newSession(t, false)
 	s.ok("plan", "0", "test", hardText, "test")
@@ -688,6 +702,9 @@ func TestRefusedArguments(t *testing.T) {
 		{"usage: " + program + " stage STAGE", []string{"stage", "planning"}},
 		{`first "the": put each whole text in single quotes`, []string{"stage", "planning", "read", "the", "code"}},
 		{"whole number of minutes", []string{"stage", "planning", "x", "--left", "10m"}},
+		{"not a local time such as", []string{"stage", "waiting", "x", "--until", "tomorrow"}},
+		{"is over: it is", []string{"stage", "waiting", "x", "--until", "2020-01-01 09:00"}},
+		{"only with the stage waiting", []string{"stage", "planning", "x", "--until", "2999-01-01 09:00"}},
 		{"whole number of minutes", []string{"stage", "planning", "x", "--left=-1"}},
 		{"--left needs a value", []string{"stage", "planning", "x", "--left"}},
 		{"--good is not a flag", []string{"stage", "planning", "x", "--good"}},

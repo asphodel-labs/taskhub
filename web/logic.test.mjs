@@ -46,6 +46,10 @@ test('status of each state', () => {
     [{ steps }, 'implementing', 'Implementing', 'Step 1 of 2 · read'],
     [{ steps, steps_done: 2 }, 'implementing', 'Implementing', 'All 2 steps done · Writes it'],
     [{ steps, stage: 'waiting', phrase: 'for CI' }, 'waiting', 'Waiting', 'for CI'],
+    [{ stage: 'waiting', phrase: 'for CI', wait_until: now + 90 * minute }, 'waiting', 'Waiting', 'Until 13:30 · for CI'],
+    [{ stage: 'waiting', phrase: 'for CI', wait_until: now + 21 * 60 * minute }, 'waiting', 'Waiting', 'Until tomorrow 09:00 · for CI'],
+    [{ stage: 'waiting', phrase: 'for CI', wait_until: now + 45 * 60 * minute }, 'waiting', 'Waiting', 'Until Thu, Jan 17 09:00 · for CI'],
+    [{ stage: 'waiting', phrase: 'for CI', wait_until: now - minute }, 'waiting', 'Waiting', 'for CI'],
     [{ state: 'lost' }, 'lost', 'Session closed', 'It ended before a result'],
     [{ state: 'moved' }, 'moved', 'Moved', 'Another session has taken over this work'],
     [{ state: 'done', result_kind: 'good', result: 'ok' }, 'good', 'Completed', 'ok'],
@@ -61,6 +65,14 @@ test('status of each state', () => {
     const got = logic.status(task(change), now);
     assert.deepEqual([got.key, got.label, got.text], [key, label, text]);
     assert.ok(got.mark, `${label} has an icon`);
+  }
+});
+
+test('headline of a task that waits until a time', () => {
+  const waits = { stage: 'waiting', phrase: 'for CI', steps: ['a'], wait_until: now + 60 * minute };
+  assert.equal(logic.headline(task(waits), 0, now), 'Until 13:00 · for CI. You need to do nothing: the hub wakes the agent then.');
+  for (const change of [{ needs_you: true }, { stage: 'implementing' }, { wait_until: now }]) {
+    assert.equal(logic.headline(task({ ...waits, ...change }), 0, now), 'Step 1 of 1 · a');
   }
 });
 

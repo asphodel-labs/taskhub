@@ -293,3 +293,124 @@ func TestAnswerAfterOtherTurn(t *testing.T) {
 		}
 	}
 }
+
+// waits returns the run of a new task whose agent has reported that it waits until a time from now, or without one if
+// it is 0, and has then stopped.
+func (w *world) waits(until time.Duration, background int) (taskID int64, run store.Run) {
+	w.t.Helper()
+	taskID = w.newTask("Fix it")
+	run = w.active(taskID)
+	w.prompt(run, "typed")
+	at := int64(0)
+	if until != 0 {
+		at = w.engine.now().Add(until).UnixMilli()
+	}
+	w.must(w.store.SetStageUntil(w.t.Context(), callerOf(run), "waiting", "for the check", nil, at),
+		w.store.EndTurn(w.t.Context(), callerOf(run), "I wait.", background))
+	return taskID, w.run(taskID)
+}
+
+// wantQuiet checks that a long time passes without a question to the router or the user.
+func (w *world) wantQuiet(taskID int64, long time.Duration) {
+	w.t.Helper()
+	before := w.run(taskID).NoticeID
+	w.clock += long
+	w.pass()
+	w.clock += settleTimeout
+	w.pass()
+	w.wantQuestions(taskID, "")
+	if got := w.run(taskID).NoticeID; got != before {
+		w.t.Errorf("notice %+v while the agent waits", w.message(got))
+	}
+}
+
+func TestWaitUntil(t *testing.T) {
+	w := newWorld(t, "")
+	w.active(0)
+	id, run := w.waits(20*time.Hour, 0)
+	w.wantQuiet(id, 10*time.Hour)
+
+	// a note about another task wakes the agent, and changes nothing
+	w.active(w.newTask("Other"))
+	woken := w.wake(run)
+	w.say(run, prompted("task-notification", woken))
+	w.pass() // the proof can be read before the hook of the prompt runs
+	w.prompt(run, woken)
+	w.stop(run)
+	w.wantQuiet(id, 5*time.Hour)
+
+	w.clock += 5 * time.Hour
+	w.pass()
+	w.pass() // wakes once
+	if got := w.wake(run); !strings.Contains(got, "The time until which you wait has come.") {
+		t.Fatalf("the agent got %q", got)
+	}
+	if got := w.task(id).WaitUntil; got != 0 {
+		t.Errorf("still waits until %d", got)
+	}
+	w.prompt(run, "woken")
+	w.must(w.store.EndTurn(t.Context(), callerOf(run), "It failed.", 0))
+	w.pass() // it did not report, so the router is asked as usual
+	if got := w.message(w.run(id).NoticeID); got.Recipient != store.ToRouter || !strings.Contains(got.Body, "It failed.") {
+		t.Errorf("notice = %+v, want one to the router", got)
+	}
+}
+
+func TestWaitWithoutWakeup(t *testing.T) {
+	w := newWorld(t, "")
+	w.active(0)
+	id, _ := w.waits(time.Hour, 0)
+	w.clock += time.Hour
+	w.pass()
+	w.wantQuestions(id, "")
+	w.clock += settleTimeout
+	w.pass()
+	w.wantQuestions(id, "silence: The agent wanted to go on now, but the hub could not wake it. Write to it what to do, or open its session.")
+}
+
+func TestWaitWithoutTime(t *testing.T) {
+	w := newWorld(t, "")
+	w.active(0)
+	id, _ := w.waits(0, 1)
+	w.wantQuiet(id, 24*time.Hour) // its background work wakes it
+
+	id, _ = w.waits(0, 0)
+	w.pass()
+	if w.run(id).NoticeID == 0 {
+		t.Error("the router was not asked, though nothing wakes the agent")
+	}
+}
+
+// The user writes to an agent that waits. It answers without a new report, and the router says that it still waits.
+func TestWaitAfterOtherTurn(t *testing.T) {
+	w := newWorld(t, "")
+	router := w.active(0)
+	id, run := w.waits(20*time.Hour, 0)
+	w.prompt(run, "How is it going?")
+	w.stop(run)
+	w.pass()
+	if w.run(id).NoticeID == 0 {
+		t.Fatal("the router was not asked")
+	}
+	w.must(w.store.Settle(t.Context(), callerOf(router), id, w.run(id).Stop(), store.MeansWaiting, "for the check"))
+	w.wantQuiet(id, 10*time.Hour)
+	w.clock += 10 * time.Hour
+	w.pass()
+	if got := w.message(w.run(id).NoticeID); got.Recipient != store.ToTask {
+		t.Errorf("notice = %+v, want one that wakes the agent", got)
+	}
+}
+
+// The agent works on something else when the time comes, so the old report says nothing about its next stop.
+func TestWaitIsOver(t *testing.T) {
+	w := newWorld(t, "")
+	w.active(0)
+	id, run := w.waits(time.Hour, 0)
+	w.prompt(run, "Do something else")
+	w.clock += 2 * time.Hour
+	w.stop(run)
+	w.pass()
+	if got := w.message(w.run(id).NoticeID); got.Recipient != store.ToRouter {
+		t.Errorf("notice = %+v, want one to the router", got)
+	}
+}

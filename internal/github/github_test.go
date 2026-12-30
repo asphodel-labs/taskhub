@@ -124,7 +124,7 @@ func TestPull(t *testing.T) {
 		"pullRequest":{"state":"OPEN","headRefOid":"abc","mergeStateStatus":"BLOCKED","isInMergeQueue":true,"isMergeQueueEnabled":true,"autoMergeRequest":{"enabledAt":"2030-01-02T03:04:05Z"},"latestOpinionatedReviews":{"nodes":[{"state":"APPROVED"}]},
 		"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE","contexts":{"checkRunCountsByState":[{"state":"FAILURE","count":1},{"state":"IN_PROGRESS","count":2}]}}}}]}}}}}`
 	detail, err := c.PullDetail(t.Context(), env, address)
-	wantDetail := PullDetail{PullStatus: store.PullStatus{State: "OPEN", Review: "APPROVED", Checks: "FAILURE"}, Commit: "abc", Running: true, MergeState: "BLOCKED", Queued: true, Queue: true, AutoMerge: true, AutoAllowed: true,
+	wantDetail := PullDetail{PullStatus: store.PullStatus{State: "OPEN", Review: "APPROVED", Checks: "FAILURE", Queued: true}, Commit: "abc", Running: true, MergeState: "BLOCKED", Queue: true, AutoMerge: true, AutoAllowed: true,
 		Methods: []MergeMethod{MergeCommit, MergeSquash}, Method: MergeSquash}
 	if err != nil || !reflect.DeepEqual(detail, wantDetail) {
 		t.Errorf("detail = %+v, %v", detail, err)

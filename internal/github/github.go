@@ -105,7 +105,6 @@ type PullDetail struct {
 	Commit      string        // the last one
 	MergeState  string        // CLEAN, UNSTABLE, HAS_HOOKS, BLOCKED, BEHIND, DIRTY or UNKNOWN
 	Running     bool          // a check has not finished. Checks is already FAILURE if another one has failed
-	Queued      bool          // in the merge queue
 	Queue       bool          // its base branch has a merge queue
 	AutoMerge   bool          // GitHub merges it as soon as everything required is there
 	AutoAllowed bool          // the repository allows that
@@ -171,7 +170,7 @@ func (c Client) PullDetail(ctx context.Context, env map[string]string, address s
 	}
 	repository := answer.Data.Repository
 	p = PullDetail{PullStatus: store.PullStatus{Title: pull.Title, State: pull.State, Draft: pull.IsDraft, Mergeable: pull.Mergeable, Review: reviewOf(pull.ReviewDecision, pull.LatestOpinionatedReviews),
-		Comments: pull.Comments.TotalCount}, Commit: pull.HeadRefOid, MergeState: pull.MergeStateStatus, Queued: pull.IsInMergeQueue, Queue: pull.IsMergeQueueEnabled,
+		Comments: pull.Comments.TotalCount, Queued: pull.IsInMergeQueue}, Commit: pull.HeadRefOid, MergeState: pull.MergeStateStatus, Queue: pull.IsMergeQueueEnabled,
 		AutoMerge: pull.AutoMergeRequest != nil, AutoAllowed: repository.AutoMergeAllowed, Method: repository.ViewerDefaultMergeMethod}
 	for _, one := range []struct {
 		allowed bool

@@ -168,7 +168,6 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/quiet", s.read(s.quiet))
 	mux.HandleFunc("GET /api/tasks/{id}/skills", s.api(s.skills))
 	mux.HandleFunc("GET /api/documents/{id}", s.api(s.document))
-	mux.HandleFunc("GET /api/inbox/{id}/pull", s.api(s.inboxPull))
 	mux.HandleFunc("GET /api/projects", s.api(s.projects))
 	mux.HandleFunc("POST /api/attachments", s.api(s.upload))
 	for path, do := range map[string]action{
@@ -194,7 +193,6 @@ func (s *Server) handler() http.Handler {
 		"/api/inbox/{id}/revdiff":    s.openRevdiff,
 		"/api/inbox/{id}/approve":    s.approveInbox,
 		"/api/inbox/{id}/merge":      s.mergeInbox,
-		"/api/inbox/{id}/dequeue":    s.dequeueInbox,
 		"/api/inbox/{id}/draft":      func(r *http.Request) (any, error) { return s.setDraft(r, s.inboxAddress) },
 		"/api/forms/{id}":            s.saveForm,
 		"/api/forms/{id}/submit":     s.submitForm,
@@ -209,6 +207,10 @@ func (s *Server) handler() http.Handler {
 		"/api/tasks/{id}/confirm":    s.confirm,
 	} {
 		mux.HandleFunc("POST "+path, s.api(do))
+	}
+	for tab, find := range map[string]func(*http.Request) (string, error){"pulls": s.taskPull, "inbox": s.inboxAddress} {
+		mux.HandleFunc("GET /api/"+tab+"/{id}/pull", s.api(func(r *http.Request) (any, error) { return s.pullNow(r, find) }))
+		mux.HandleFunc("POST /api/"+tab+"/{id}/dequeue", s.api(func(r *http.Request) (any, error) { return s.dequeue(r, find) }))
 	}
 	for tab, find := range map[string]findPull{"pulls": s.taskChanges, "inbox": s.inboxChanges} {
 		changes := "/api/" + tab + "/{id}/changes"

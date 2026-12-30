@@ -989,6 +989,9 @@ export function merging(pull, last) {
   return { path: 'merge', body: { commit: pull.commit, method, auto }, methods, question: `Merge ${name}?`, yes: 'Merge', text: now, done: `${name} is merged.` };
 }
 
+/** Returns the question before the user takes a pull request out of the merge queue, as merging does, or only a note if it is not there any more. */
+export const leavingQueue = (pull) => (pull.state === 'OPEN' && !pull.queued ? { note: `${pullName(pull.url)} is not in the merge queue any more.` } : merging(pull));
+
 /** Returns owner/name of the repository of a pull request. */
 export const repositoryOf = (url) => url.split('/').slice(3, 5).join('/');
 

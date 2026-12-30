@@ -75,6 +75,10 @@ const copyButton = (url) => button('Copy link', 'copy-link', { url }, { title: '
 const draftButton = ({ draft }, action, data, changing) => button(logic.draftLabel(draft, changing), action, { ...data, draft: String(!draft) },
   { disabled: changing, title: draft ? 'Marks the draft as ready for review on GitHub' : 'Makes the pull request a draft on GitHub' });
 
+/** Makes the button that says that a pull request is in the merge queue, or nothing. A click can take it out. path is as for the changes. */
+const queueButton = (path, { state = 'OPEN', queued }) => (state === 'OPEN' && queued ? button('In merge queue…', 'dequeue', { path },
+  { title: 'GitHub merges it when its turn comes. Shows how it is now, and asks before it takes it out of the queue.' }) : null);
+
 /** Makes the button for the changes of a pull request. path is that of its actions in the hub. */
 const changesButton = (path, url) => button('Changes', 'changes', { path, url }, { title: 'Shows the changes here, with the threads on GitHub. You can write notes, answer and resolve.' });
 
@@ -96,7 +100,7 @@ function pullLines(pull, time, where, description, tools = []) {
     pull.error ? h('p', { class: 'help' }, `GitHub could not be read: ${pull.error}`) : null,
     h('div', { class: 'tools' }, ...fixes.map(({ what, label }) => button(label, 'fix', { pull: pull.id, what, task: pull.task },
       { 'data-key': what, title: 'Sends this to the agent of the task, which may then push to the branch of this pull request' })),
-      descriptionButton(logic.pullPath(pull), pull.url, where, description), ...tools),
+      descriptionButton(logic.pullPath(pull), pull.url, where, description), queueButton(logic.pullPath(pull), pull), ...tools),
     descriptionBody(description) ?? null,
   ];
 }
@@ -134,7 +138,7 @@ export function inboxRow(item, task, { time, selected, changing, description }) 
         item.kind === 'pull' ? changesButton(`/api/inbox/${item.id}`, item.url) : null,
         item.kind === 'pull' ? button('Revdiff', 'inbox-revdiff', { id: item.id }, { title: 'Opens the changes in revdiff, in agterm. Your notes go to GitHub as comments after you confirm it.' }) : null,
         item.kind === 'pull' ? button('Approve…', 'inbox-approve', { id: item.id }, { title: 'Shows how the pull request is now, and asks before it approves it on GitHub' }) : null,
-        item.kind === 'pull' ? button('Merge…', 'inbox-merge', { id: item.id }, { title: 'Shows how the pull request is now, and asks before it merges it on GitHub, adds it to the merge queue or takes it out' }) : null,
+        item.kind === 'pull' ? queueButton(`/api/inbox/${item.id}`, item) ?? button('Merge…', 'inbox-merge', { id: item.id }, { title: 'Shows how the pull request is now, and asks before it merges it on GitHub or adds it to the merge queue' }) : null,
         item.kind === 'pull' ? copyButton(item.url) : null,
         item.kind === 'pull' ? draftButton(item, 'inbox-draft', { id: item.id }, changing) : null,
         button('Hide', 'inbox-hide', { id: item.id }, { title: 'Hides this until something changes in it on GitHub' })),

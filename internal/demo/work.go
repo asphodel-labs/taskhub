@@ -138,7 +138,7 @@ var steps = []step{
 	autopilot(39, 8),
 	plan(38, 9, 1, "find the wrong date", "use the time of the warehouse", "show it to you", "pull request"),
 	start(34, "web/shop", "Upgrade the test browser", "update the browser that the tests use to the current version"),
-	pull(33, 10, store.PullStatus{Title: "Upgrade the test browser", State: store.PullOpen, Checks: "PENDING", Mergeable: "MERGEABLE", Review: "APPROVED"}, "https://github.com/example/shop/pull/217"),
+	pull(33, 10, store.PullStatus{Title: "Upgrade the test browser", State: store.PullOpen, Checks: "PENDING", Mergeable: "MERGEABLE", Review: "APPROVED", Queued: true}, "https://github.com/example/shop/pull/217"),
 	stage(33, 10, "waiting", "The full test run in CI takes about half an hour; it merges when the run is green.", 45),
 	start(29, "web/docs", "Which pages does nobody read?", "which docs pages were not opened in the last 90 days?"),
 	stage(28, 11, "analyzing", "Counting page views from the server logs", 15),

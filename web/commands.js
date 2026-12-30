@@ -55,6 +55,8 @@ function ofTask(task, autopilot) {
 /** Shows the description of a pull request in its place, or hides it. where is 'list' or 'side'. */
 const describe = (path, url, where) => command('description', 'Show or hide what the author wrote', { do: 'description', path, url, where });
 
+const dequeue = (path) => command('dequeue', 'Take it out of the merge queue', { do: 'dequeue', path });
+
 /** Returns the commands for a pull request that the page knows from a task or as one of the user. where is the place for its description, if the page shows one. */
 function ofPull(pull, where) {
   const { id, url, task, draft } = pull;
@@ -62,6 +64,7 @@ function ofPull(pull, where) {
   return [
     where && describe(logic.pullPath(pull), url, where),
     isOpen && command('changes', 'Read the changes here', { do: 'changes', path: logic.pullPath(pull), url }),
+    isOpen && pull.queued && dequeue(logic.pullPath(pull)),
     command('copy', 'Copy the link', { do: 'copy-link', url }),
     isOpen && command(draft ? 'ready' : 'draft', draft ? 'Mark it as ready for review' : 'Make it a draft', { do: 'pull-draft', url, draft: !draft }),
     ...logic.pullFixes(pull).map(({ what, label }) => command(label.toLowerCase(), 'Ask the agent of the task', { do: 'fix', pull: id, what, task })),
@@ -77,7 +80,7 @@ function ofItem(item) {
     isPull && command('changes', 'Read the changes here', { do: 'changes', path: `/api/inbox/${id}`, url }),
     isPull && command('revdiff', 'Read the changes in revdiff', { do: 'inbox-revdiff', id }),
     isPull && command('approve', 'Approve it on GitHub', { do: 'inbox-approve', id }),
-    isPull && command('merge', 'Merge it on GitHub', { do: 'inbox-merge', id }),
+    isPull && (item.queued ? dequeue(`/api/inbox/${id}`) : command('merge', 'Merge it on GitHub', { do: 'inbox-merge', id })),
     isPull && command('copy', 'Copy the link', { do: 'copy-link', url }),
     isPull && command(draft ? 'ready' : 'draft', draft ? 'Mark it as ready for review' : 'Make it a draft', { do: 'inbox-draft', id, draft: !draft }),
     command('hide', 'Hide it until something changes', { do: 'inbox-hide', id }),

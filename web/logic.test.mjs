@@ -275,12 +275,15 @@ test('the commands of a task', () => {
 test('the commands of pull requests and of the inbox', () => {
   const pull = { id: 3, url: 'https://github.com/acme/shop/pull/7', task: 1, state: 'OPEN', draft: false, mergeable: 'CONFLICTING', checks: '', review: '' };
   assert.deepEqual(namesOf({ pulls: [pull] }), ['changes', 'copy', 'draft', 'resolve conflicts', ...ofHub]);
-  assert.deepEqual(namesOf({ pulls: [{ ...pull, state: 'MERGED' }] }), ['copy', ...ofHub]);
+  assert.deepEqual(namesOf({ pulls: [{ ...pull, state: 'MERGED', queued: true }] }), ['copy', ...ofHub]);
+  const dequeue = (on) => commands(on, hubIs).filter(({ name }) => ['merge', 'dequeue'].includes(name)).map(({ name, data }) => [name, data.path]);
+  assert.deepEqual(dequeue({ pulls: [{ ...pull, queued: true }] }), [['dequeue', '/api/pulls/3']]);
   const [description] = commands({ pulls: [{ ...pull, state: 'MERGED' }], where: 'side' }, hubIs);
   assert.deepEqual([description.name, description.data], ['description', { do: 'description', path: '/api/pulls/3', url: pull.url, where: 'side' }]);
   assert.deepEqual(namesOf({ pulls: [pull, { ...pull, state: 'MERGED', url: 'https://github.com/acme/shop/pull/8' }] }).filter((name) => name.startsWith('copy')), ['copy shop#7', 'copy shop#8']);
   const item = { id: 2, kind: 'pull', reason: 'review', url: pull.url, draft: true, task: 0 };
   assert.deepEqual(namesOf({ item }, { tab: 'inbox' }), ['start', 'description', 'changes', 'revdiff', 'approve', 'merge', 'copy', 'ready', 'hide', 'new', 'refresh', 'autopilot all', 'help']);
+  assert.deepEqual(dequeue({ item: { ...item, queued: true } }), [['dequeue', '/api/inbox/2']]);
   assert.deepEqual(namesOf({ item: { ...item, kind: 'issue', task: 4 } }), ['hide', ...ofHub]);
 });
 
@@ -1143,6 +1146,9 @@ test('question before a merge', () => {
   assert.match(queueLater.text, /adds it to the merge queue later without another question/);
   const out = logic.merging(open({ queue: true, queued: true, merge_state: 'BLOCKED' }), null);
   assert.deepEqual([out.path, out.body, out.methods, out.question, out.yes], ['dequeue', { commit: 'abcdef1234' }, [], 'Take shop#12 out of the merge queue?', 'Take it out']);
+  assert.deepEqual(logic.leavingQueue(open({ queued: true })), logic.merging(open({ queued: true })));
+  assert.deepEqual(logic.leavingQueue(open({ queue: true })), { note: 'shop#12 is not in the merge queue any more.' }); // and no question to add it
+  assert.match(logic.leavingQueue(open({ state: 'MERGED' })).note, /not open any more: Merged/);
 });
 
 test('forms of new tasks in the list', () => {

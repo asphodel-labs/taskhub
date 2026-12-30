@@ -642,6 +642,15 @@ const actions = {
       say(done);
     }
   },
+  dequeue: async ({ path }) => {
+    const { note, question, text, yes, body, done } = logic.leavingQueue(await (await call('GET', `${path}/pull`)).json());
+    if (note) {
+      say(note);
+    } else if (await confirm(question, text, yes, 'Cancel')) {
+      await call('POST', `${path}/dequeue`, JSON.stringify(body), {}, false, mergeTimeout);
+      say(done);
+    }
+  },
   changes: ({ path, url }) => showChanges(path, url),
   'inbox-revdiff': ({ id }) => post(`/api/inbox/${id}/revdiff`),
   confirm: ({ task, finished }) => post(`/api/tasks/${task}/confirm`, { finished_at: Number(finished) }),

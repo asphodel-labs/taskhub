@@ -183,9 +183,9 @@ func (s *Server) inboxAddress(r *http.Request) (string, error) {
 	return item.URL, err
 }
 
-// inboxPull reads how a pull request is now, for the question before the user approves or merges it.
-func (s *Server) inboxPull(r *http.Request) (any, error) {
-	item, err := s.pullItem(r)
+// pullNow reads how a pull request is now, for the question before the user approves it, merges it or takes it out of the merge queue.
+func (s *Server) pullNow(r *http.Request, find func(*http.Request) (string, error)) (any, error) {
+	address, err := find(r)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +193,7 @@ func (s *Server) inboxPull(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	p, err := s.GitHub.PullDetail(r.Context(), env, item.URL)
+	p, err := s.GitHub.PullDetail(r.Context(), env, address)
 	if err != nil {
 		return nil, status(http.StatusBadGateway, err.Error())
 	}
@@ -203,14 +203,13 @@ func (s *Server) inboxPull(r *http.Request) (any, error) {
 		User        string               `json:"user"`        // the account that would do it
 		MergeState  string               `json:"merge_state"` // this and the next ones as in github.PullDetail
 		Running     bool                 `json:"running"`
-		Queued      bool                 `json:"queued"`
 		Queue       bool                 `json:"queue"`
 		AutoMerge   bool                 `json:"auto_merge"`
 		AutoAllowed bool                 `json:"auto_allowed"`
 		Methods     []github.MergeMethod `json:"methods"`
 		Method      github.MergeMethod   `json:"method"`
-	}{pullJSON{URL: item.URL, Title: p.Title, State: p.State, Draft: p.Draft, Mergeable: p.Mergeable, Review: p.Review, Checks: p.Checks,
-		Unresolved: p.Unresolved, Comments: p.Comments}, p.Commit, s.GitHub.User, p.MergeState, p.Running, p.Queued, p.Queue, p.AutoMerge, p.AutoAllowed,
+	}{pullJSON{URL: address, Title: p.Title, State: p.State, Draft: p.Draft, Mergeable: p.Mergeable, Review: p.Review, Checks: p.Checks,
+		Unresolved: p.Unresolved, Comments: p.Comments, Queued: p.Queued}, p.Commit, s.GitHub.User, p.MergeState, p.Running, p.Queue, p.AutoMerge, p.AutoAllowed,
 		append([]github.MergeMethod{}, p.Methods...), p.Method}, nil
 }
 
@@ -254,7 +253,7 @@ func (s *Server) mergeInbox(r *http.Request) (any, error) {
 	if in.Commit == "" || !in.Queue && !in.Method.Valid() {
 		return nil, status(http.StatusBadRequest, "the commit or the merge method is missing")
 	}
-	return s.changeMerge(r, func(ctx context.Context, env map[string]string, address string) error {
+	return s.changeMerge(r, s.inboxAddress, func(ctx context.Context, env map[string]string, address string) error {
 		if in.Queue {
 			return s.GitHub.Enqueue(ctx, env, address, in.Commit, in.Auto)
 		}
@@ -262,8 +261,8 @@ func (s *Server) mergeInbox(r *http.Request) (any, error) {
 	})
 }
 
-// dequeueInbox takes a pull request out of the merge queue, at the commit that the question named.
-func (s *Server) dequeueInbox(r *http.Request) (any, error) {
+// dequeue takes a pull request out of the merge queue, at the commit that the question named.
+func (s *Server) dequeue(r *http.Request, find func(*http.Request) (string, error)) (any, error) {
 	var in struct {
 		Commit string `json:"commit"`
 	}
@@ -273,13 +272,13 @@ func (s *Server) dequeueInbox(r *http.Request) (any, error) {
 	if in.Commit == "" {
 		return nil, status(http.StatusBadRequest, "no commit is given")
 	}
-	return s.changeMerge(r, func(ctx context.Context, env map[string]string, address string) error {
+	return s.changeMerge(r, find, func(ctx context.Context, env map[string]string, address string) error {
 		return s.GitHub.Dequeue(ctx, env, address, in.Commit)
 	})
 }
 
-func (s *Server) changeMerge(r *http.Request, change func(ctx context.Context, env map[string]string, address string) error) (any, error) {
-	item, err := s.pullItem(r)
+func (s *Server) changeMerge(r *http.Request, find func(*http.Request) (string, error), change func(ctx context.Context, env map[string]string, address string) error) (any, error) {
+	address, err := find(r)
 	if err != nil {
 		return nil, err
 	}
@@ -288,7 +287,7 @@ func (s *Server) changeMerge(r *http.Request, change func(ctx context.Context, e
 	if err != nil {
 		return nil, err
 	}
-	err = change(ctx, env, item.URL)
+	err = change(ctx, env, address)
 	_, _ = s.refreshGitHub(r) // also after a failure: gh can fail after GitHub has merged
 	if err != nil {
 		return nil, status(http.StatusBadGateway, err.Error())

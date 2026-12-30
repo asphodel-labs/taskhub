@@ -24,10 +24,12 @@ func (f *filler) inbox() error {
 		i.Mergeable, i.Review, i.Checks = mergeable, review, checks
 		return i
 	}
+	queued := status(item(2*time.Hour, "web/docs", "docs/pull/44", store.InboxPull, store.InboxOpen, "jonas", "Fix two broken links in the guide", "documentation"), "MERGEABLE", "APPROVED", "SUCCESS")
+	queued.Queued = true
 	return f.store.SaveInbox(f.ctx, []store.InboxItem{
 		status(own, "MERGEABLE", "REVIEW_REQUIRED", "SUCCESS"),
 		status(draft, "MERGEABLE", "REVIEW_REQUIRED", "PENDING"),
-		status(item(2*time.Hour, "web/docs", "docs/pull/44", store.InboxPull, store.InboxOpen, "jonas", "Fix two broken links in the guide", "documentation"), "MERGEABLE", "APPROVED", "SUCCESS"),
+		queued,
 		status(item(20*time.Minute, "web/shop", "shop/pull/221", store.InboxPull, store.InboxReview, "mira", "Show the delivery date in the cart", "feature", "checkout"), "MERGEABLE", "REVIEW_REQUIRED", "SUCCESS"),
 		item(3*time.Hour, "web/shop", "shop/issues/198", store.InboxIssue, store.InboxAssigned, "jonas", "The search forgets the filter after going back", "bug", "search"),
 		status(item(5*time.Hour, "web/shop", "shop/pull/219", store.InboxPull, store.InboxReview, "renovate", "Update the payment library to version 4", "dependencies", "checkout"), "CONFLICTING", "APPROVED", "FAILURE"),

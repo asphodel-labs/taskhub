@@ -33,7 +33,7 @@ func TestPulls(t *testing.T) {
 	if err != nil || len(due) != 2 || due[0].URL != pullA || due[0].ProjectPath == "" {
 		t.Fatalf("due = %+v, %v", due, err)
 	}
-	status := PullStatus{Title: "T", State: PullOpen, Draft: true, Mergeable: "CONFLICTING", Review: "APPROVED", Checks: "FAILURE", Unresolved: 2, Comments: 3}
+	status := PullStatus{Title: "T", State: PullOpen, Draft: true, Mergeable: "CONFLICTING", Review: "APPROVED", Checks: "FAILURE", Unresolved: 2, Comments: 3, Queued: true}
 	if err := errors.Join(s.SavePull(ctx, due[0].ID, status, ""), s.SavePull(ctx, due[0].ID, PullStatus{}, "offline")); err != nil {
 		t.Fatal(err)
 	}

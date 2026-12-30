@@ -84,12 +84,12 @@ func TestOwnPulls(t *testing.T) {
 	gh := &reviewGH{}
 	h.server.GitHub.Runner = gh
 	h.must(h.store.SaveInbox(t.Context(), []store.InboxItem{
-		{URL: "https://github.com/o/r/pull/8", Kind: store.InboxPull, Reason: store.InboxOpen, Title: "Mine", Draft: true, Checks: "SUCCESS", Own: true, ProjectPath: "/p"}}, ""))
+		{URL: "https://github.com/o/r/pull/8", Kind: store.InboxPull, Reason: store.InboxOpen, Title: "Mine", Draft: true, Checks: "SUCCESS", Queued: true, Own: true, ProjectPath: "/p"}}, ""))
 	got := h.state()
 	if len(got.Inbox.Items) != 0 || len(got.Pulls) != 2 || got.Pulls[0].Task != 1 {
 		t.Fatalf("pulls = %+v, inbox = %+v", got.Pulls, got.Inbox.Items)
 	}
-	if p := got.Pulls[1]; p.ID != 1 || p.Task != 0 || p.State != store.PullOpen || !p.Draft || p.Title != "Mine" || p.Checks != "SUCCESS" || p.CheckedAt == 0 {
+	if p := got.Pulls[1]; p.ID != 1 || p.Task != 0 || p.State != store.PullOpen || !p.Draft || p.Title != "Mine" || p.Checks != "SUCCESS" || !p.Queued || p.CheckedAt == 0 {
 		t.Errorf("own = %+v", p)
 	}
 	for _, path := range []string{"/api/pulls/1", "/api/inbox/1"} { // the numbers are the same, the pull requests are not
@@ -111,6 +111,25 @@ func TestOwnPulls(t *testing.T) {
 	}
 	h.post(http.StatusBadRequest, "/api/pulls/1/draft", `{}`)
 	h.post(http.StatusNotFound, "/api/pulls/9/draft", `{"draft":true}`)
+}
+
+func TestDequeuePull(t *testing.T) {
+	h, _, _ := newPullHub(t)
+	gh := &reviewGH{}
+	h.server.GitHub.Runner = gh
+	h.must(h.store.SavePull(t.Context(), 1, store.PullStatus{State: store.PullOpen, Queued: true}, ""))
+	if !h.state().Pulls[0].Queued || !h.task(1).Task.Pulls[0].Queued {
+		t.Error("the page does not know that it is in the merge queue")
+	}
+	if got := h.do("GET", "/api/pulls/1/pull", ""); got.code != http.StatusOK || !strings.Contains(got.body, `"url":"https://github.com/o/r/pull/7"`) || !strings.Contains(got.body, `"commit":"abc"`) {
+		t.Errorf("pull = %d %s", got.code, got.body)
+	}
+	h.post(http.StatusBadRequest, "/api/pulls/1/dequeue", "{}")
+	h.post(http.StatusNotFound, "/api/pulls/9/dequeue", `{"commit":"abc"}`)
+	h.post(http.StatusNoContent, "/api/pulls/1/dequeue", `{"commit":"abc"}`)
+	if len(gh.sent) != 1 || !strings.Contains(gh.sent[0], "dequeuePullRequest(") || len(h.server.refresh) != 1 {
+		t.Errorf("sent = %q, %d checks asked for", gh.sent, len(h.server.refresh))
+	}
 }
 
 func TestFixPull(t *testing.T) {

@@ -32,7 +32,8 @@ type pullJSON struct {
 	Checks     string `json:"checks"`
 	Unresolved int    `json:"unresolved"`
 	Comments   int    `json:"comments"`
-	Error      string `json:"error"` // why the last check failed
+	Queued     bool   `json:"queued"` // in the merge queue
+	Error      string `json:"error"`  // why the last check failed
 	CheckedAt  int64  `json:"checked_at"`
 }
 
@@ -41,7 +42,7 @@ func (s *Server) openPullsJSON(p store.Page) []pullJSON {
 	list := s.pullsJSON(p.Pulls)
 	for _, i := range p.Inbox.Own {
 		list = append(list, pullJSON{ID: i.ID, Project: s.project(i.ProjectPath), URL: i.URL, Title: i.Title, State: store.PullOpen, Draft: i.Draft,
-			Mergeable: i.Mergeable, Review: i.Review, Checks: i.Checks, Error: p.Inbox.Error, CheckedAt: p.Inbox.CheckedAt})
+			Mergeable: i.Mergeable, Review: i.Review, Checks: i.Checks, Queued: i.Queued, Error: p.Inbox.Error, CheckedAt: p.Inbox.CheckedAt})
 	}
 	return list
 }
@@ -50,7 +51,7 @@ func (s *Server) pullsJSON(pulls []store.Pull) []pullJSON {
 	list := []pullJSON{}
 	for _, p := range pulls {
 		list = append(list, pullJSON{ID: p.ID, Task: p.TaskID, TaskTitle: p.TaskTitle, Project: s.project(p.ProjectPath), URL: p.URL, Title: p.Title,
-			State: p.State, Draft: p.Draft, Mergeable: p.Mergeable, Review: p.Review, Checks: p.Checks, Unresolved: p.Unresolved, Comments: p.Comments,
+			State: p.State, Draft: p.Draft, Mergeable: p.Mergeable, Review: p.Review, Checks: p.Checks, Unresolved: p.Unresolved, Comments: p.Comments, Queued: p.Queued,
 			Error: p.Error, CheckedAt: p.CheckedAt})
 	}
 	return list

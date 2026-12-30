@@ -94,6 +94,14 @@ func tellProposer(ctx context.Context, tx *sql.Tx, f formRecord, outcome string)
 	return err
 }
 
+// keepOutcomes leaves what tellProposer has queued only in the conversation, because the task is closed now: it would wake
+// an agent that has finished. No other text of the hub to a task is of this kind and not idle_only.
+func keepOutcomes(ctx context.Context, tx *sql.Tx, taskID int64) error {
+	_, err := change(ctx, tx, "keep outcomes of proposals", `UPDATE messages SET recipient = 'user', state = 'shown'
+		WHERE task_id = ? AND recipient = 'task' AND author = 'system' AND kind = 'text' AND idle_only = 0 AND state = 'queued'`, taskID)
+	return err
+}
+
 // Forms returns the forms that wait for the user, the oldest first.
 func (s *Store) Forms(ctx context.Context) (forms []Form, err error) {
 	_, err = s.Read(ctx, func(tx *sql.Tx) error {

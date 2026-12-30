@@ -141,9 +141,12 @@ func TestProposal(t *testing.T) {
 		t.Errorf("note = %+v", note)
 	}
 
-	// a finished agent is not woken, and its task stays finished
+	// a finished agent is not woken, also by a decision from before, and its task stays finished
 	h.propose(agent)
 	h.must(h.store.Finish(h.Context(), agent, "Done", store.ResultGood))
+	if m := h.message(note.ID); m.Recipient != store.ToUser || m.State != store.MessageShown {
+		t.Errorf("note after the end = %+v", m)
+	}
 	h.propose(agent)
 	h.post(http.StatusNoContent, "/api/forms/2/discard", "")
 	got := h.task(1)

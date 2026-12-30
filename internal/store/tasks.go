@@ -202,6 +202,9 @@ func setTaskState(ctx context.Context, tx *sql.Tx, id int64, to TaskState) error
 		if _, err := change(ctx, tx, "stop answers and approvals", expireTexts+` AND task_id = ?2`, reasonFinished, id); err != nil {
 			return err
 		}
+		if err := keepOutcomes(ctx, tx, id); err != nil {
+			return err
+		}
 		now := nowMS()
 		if _, err := change(ctx, tx, "finish task", `UPDATE tasks SET state = ?, finished_at = ? WHERE id = ?`, to, now, id); err != nil {
 			return err

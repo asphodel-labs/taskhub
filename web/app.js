@@ -1355,7 +1355,7 @@ async function submitForm() {
     formDrafts.forget(id);
     submitting = false;
     form.state(false, '');
-    const next = state.forms.find((one) => one.id !== id);
+    const next = state.forms.find((one) => one.id !== id && !one.from); // the user can keep a proposal for later
     if (next) {
       await openForm(next.id);
     } else {

@@ -173,6 +173,7 @@ func (s *Store) Page(ctx context.Context, all bool) (p Page, revision int64, err
 			AND (recipient <> 'router' OR author <> 'system' OR state = 'uncertain')`
 		p.Chat, err = entries(ctx, tx, `SELECT id FROM messages WHERE `+inChat+` AND (state IN ('queued', 'sending', 'uncertain')
 			OR recipient = 'router' AND handled = 'no'
+			OR id IN (SELECT message_id FROM forms WHERE state = 'open')
 			OR state = 'delivered' AND handled = '' AND id IN (SELECT ask.source_id FROM `+missingReply+`)
 			OR id IN (SELECT id FROM messages WHERE `+inChat+` ORDER BY id DESC LIMIT ?)) ORDER BY id`, maxChat)
 		return err

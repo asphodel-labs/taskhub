@@ -633,8 +633,12 @@ const actions = {
     putIntoBox(target, entry.text, entry.question);
   },
   document: async ({ task, question }) => { // a command can be for a task that is not open
-    if (task && Number(task) !== taskID) {
-      await go(tab === 'chat' ? 'tasks' : tab, Number(task));
+    const wanted = Number(task ?? taskID);
+    if (wanted !== taskID) {
+      await go(tab === 'chat' ? 'tasks' : tab, wanted);
+    }
+    if (taskID !== wanted) {
+      return; // the user has gone on to another one
     }
     if (shown) {
       await openDocument(Number(question));
@@ -1836,6 +1840,7 @@ const keys = keyboard({
   tab: () => tab,
   task: () => taskID,
   hub: () => ({ tab, older, autopilot: state.autopilot }),
+  isFixed: () => area.readOnly,
   picksSkill: () => !$('skills').hidden && picker.found.length > 0,
   stay() {
     takesFocus = false;

@@ -719,7 +719,7 @@ Run on 2026-12-30 with the page of `serve --demo` and real key events of Playwri
 | Events with the letters of a Russian layout for `j` and `:` | Worked as with the US layout |
 | Space on a button | The button was not pressed |
 | Question with autopilot on: `h`, `l`, Tab, Space, `:`, then `j` | Only `j` kept the question from autopilot |
-| Document: note, answers, a second Enter | Nothing was sent |
+| Document: note, answers, a second Enter; the document of a task that is not open | Nothing was sent. The document opened with its own task |
 | Changes: note, range with `v`, a mark in another change, reply, resolve, delete | Worked against the sample data. The focus stayed at the line or thread |
 | `:` and Enter without a name | Nothing was sent |
 

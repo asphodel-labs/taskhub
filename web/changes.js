@@ -486,8 +486,17 @@ export function changesView(on, folds) {
 
   const stops = '.file-head, .hunk-head, .code-line, .thread > summary, .review-note:not(.field)';
 
-  /** Returns the stop that has the focus or had it last. A thread or note that was drawn again is another element. */
+  /** Returns the stop that has the focus or had it last, or the head of what is collapsed over it. */
   function current() {
+    const node = lastStop();
+    if (!node || node.checkVisibility()) {
+      return node;
+    }
+    return [node.closest('.hunk')?.querySelector('.hunk-head'), node.closest('.changed-file')?.querySelector('.file-head')].find((one) => one?.checkVisibility()) ?? null;
+  }
+
+  /** A thread or note that was drawn again is another element. */
+  function lastStop() {
     const { activeElement: focused } = document;
     const at = body.contains(focused) ? focused.closest('.thread')?.querySelector('summary') ?? focused.closest(stops) : null;
     if (at || !last || last.node.isConnected) {
@@ -608,10 +617,10 @@ export function changesView(on, folds) {
     const note = node?.dataset.id && data ? find(data.notes, node.dataset.id) : null;
     const open = data ? logic.noteGroups(data.notes).open.length : 0;
     return [
-      thread?.can_reply && make('reply', 'Answer this thread', () => actions.reply(node), thread.id),
-      thread?.can_switch && make(thread.resolved ? 'reopen' : 'resolve', thread.resolved ? 'Reopen this thread' : 'Resolve this thread', () => actions.resolve(node), thread.id),
-      note && !note.attempt && make('change', 'Change this note', () => actions['note-change'](node), note.id),
-      note && !note.attempt && make('delete', 'Delete this note', () => actions['note-delete'](node), note.id),
+      thread?.can_reply && make('reply', `Answer the thread, ${logic.placeName(thread)}`, () => actions.reply(node), thread.id),
+      thread?.can_switch && make(thread.resolved ? 'reopen' : 'resolve', `${thread.resolved ? 'Reopen' : 'Resolve'} the thread, ${logic.placeName(thread)}`, () => actions.resolve(node), thread.id),
+      note && !note.attempt && make('change', `Change your note, ${logic.placeName(note)}`, () => actions['note-change'](node), note.id),
+      note && !note.attempt && make('delete', `Delete your note, ${logic.placeName(note)}`, () => actions['note-delete'](node), note.id),
       open > 0 && !busy && make('send', `Send ${logic.several(open, 'note')} to GitHub`, () => actions.send()),
       !busy && make('refresh', 'Read the pull request again', () => actions.refresh()),
       data?.files.length > 0 && make(view.files.every(isFolded) ? 'expand' : 'collapse', 'All files', () => actions.all()),
@@ -664,7 +673,9 @@ export function changesView(on, folds) {
         setReply(thread, '');
         drawTalk();
       }
-      body.querySelector(`[data-thread="${CSS.escape(thread)}"] textarea`).focus();
+      const now = body.querySelector(`[data-thread="${CSS.escape(thread)}"]`);
+      now.open = true;
+      now.querySelector('textarea').focus();
     },
     'reply-cancel'(node) {
       setReply(node.closest('[data-thread]').dataset.thread, null);
@@ -798,7 +809,7 @@ export function changesView(on, folds) {
       } else if (inText && isSend) {
         event.preventDefault();
         actions['reply-send'](inText);
-      } else if (inText && (key === 'Escape' || key === 'Tab')) {
+      } else if (inText && key === 'Escape') { // Tab goes on to its buttons
         event.preventDefault();
         focusStop(inText.closest('.thread').querySelector('summary')); // the text of a reply stays
       } else if (inText) {

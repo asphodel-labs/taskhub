@@ -189,7 +189,7 @@ export function keyboard(on) {
     } else if (field === $('search') && (key === 'Tab' || event.key === 'Enter') && rows().length > 0) {
       stop(event);
       focusRow(rows()[0]);
-    } else if (field === $('text') && !on.picksSkill() && (key === 'Tab' || key === 'Shift+Tab')) {
+    } else if (field === $('text') && !on.picksSkill() && !(on.isFixed() && key === 'Tab') && (key === 'Tab' || key === 'Shift+Tab')) {
       stop(event);
       if (key === 'Shift+Tab' || !on.focusSide()) {
         toList();

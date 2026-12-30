@@ -95,6 +95,8 @@ func (e *Engine) paste(ctx context.Context, run store.Run, session agterm.Sessio
 			e.occupied[run.ID] = last
 			return waits, err
 		}
+	} else {
+		delete(e.occupied, run.ID) // a Ctrl-S that worked late, or a text that the user has sent
 	}
 	d, err := e.Store.ClaimPaste(ctx, run.ID)
 	switch {
@@ -132,6 +134,10 @@ func (e *Engine) setAside(ctx context.Context, run store.Run, screen agterm.Scre
 	switch {
 	case aside: // Claude Code keeps only one, and would lose it
 		return leftover(text, "Another text is already set aside there, so the hub leaves this one. Open the session, and send or delete it."), nil
+	case strings.HasPrefix(text, "!"): // it would not come back after the message
+		return leftover(text, "The hub does not set a shell command aside. Open the session, and send or delete it."), nil
+	case opensMenu(text):
+		return leftover(text, "Its menu can hide that another text is set aside there, so the hub leaves it. Open the session, and send or delete it."), nil
 	case last.tried:
 		return leftover(text, "The hub could not set it aside. Open the session, and send or delete it."), nil
 	case e.now().Sub(last.since) < asideAfter:
@@ -152,6 +158,12 @@ func (e *Engine) setAside(ctx context.Context, run store.Run, screen agterm.Scre
 	last.tried = false
 	e.occupied[run.ID] = last
 	return "", nil
+}
+
+// opensMenu says whether Claude Code can show a list of commands or files for the text. The list takes the place of the
+// hint that a text is set aside.
+func opensMenu(text string) bool {
+	return slices.ContainsFunc(strings.Fields(text), func(word string) bool { return word[0] == '/' || word[0] == '@' })
 }
 
 // leftover is why a message waits for an input line with this text.

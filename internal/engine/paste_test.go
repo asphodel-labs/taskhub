@@ -179,6 +179,10 @@ func TestNotSetAside(t *testing.T) {
 		{"the user types", func(w *world, run store.Run) { w.inputs[run.PaneID] += "a" }, waitsFor("$aaaaaa"), nil},
 		{"another text is set aside", func(w *world, _ store.Run) { w.aside = "older" },
 			leftover("$", "Another text is already set aside there, so the hub leaves this one."+byHand), nil},
+		{"shell command", func(w *world, run store.Run) { w.inputs[run.PaneID] = "!ls" },
+			leftover("!ls", "The hub does not set a shell command aside."+byHand), nil},
+		{"menu", func(w *world, run store.Run) { w.inputs[run.PaneID] = "see @" },
+			leftover("see @", "Its menu can hide that another text is set aside there, so the hub leaves it."+byHand), nil},
 		{"no effect", func(w *world, _ store.Run) { w.stuck = true },
 			leftover("$", "The hub could not set it aside."+byHand), []string{"session type"}}, // pressed only once
 		{"dialog", func(w *world, run store.Run) {
@@ -198,6 +202,29 @@ func TestNotSetAside(t *testing.T) {
 			w.wantCalls(tt.calls...)
 			w.wantMessage(text, store.MessageQueued, tt.reason)
 		})
+	}
+}
+
+// Claude Code works on Ctrl-S only after the engine has given up. The text comes back, and must not hold up the next message.
+func TestSetAsideLate(t *testing.T) {
+	w := newWorld(t, "")
+	run := w.active(0)
+	w.send(0, "do it")
+	w.inputs[run.PaneID], w.stuck = "$", true
+	w.pass()
+	w.clock += asideAfter
+	w.pass()
+	w.inputs[run.PaneID], w.aside, w.stuck = "", "$", false
+	w.clock += lookAgain
+	w.pass()
+	w.prompt(run, "do it")
+	w.stop(run)
+	w.send(0, "next")
+	w.pass()
+	w.clock += asideAfter
+	w.pass()
+	if want := []string{"do it", "next"}; !slices.Equal(w.returned, want) {
+		t.Errorf("sent %q, want %q", w.returned, want)
 	}
 }
 

@@ -149,7 +149,7 @@ func (w *Window) PressReturn(ctx context.Context, session, pane string) error {
 }
 
 // PressCtrlS presses Ctrl-S in a pane. Claude Code sets the text of its input line aside, and puts it back after the next
-// prompt. With an empty input line it takes such a text back at once.
+// prompt, except a shell command. With an empty input line it takes such a text back at once.
 func (w *Window) PressCtrlS(ctx context.Context, session, pane string) error {
 	_, err := w.onPane(ctx, "\x13", session, pane, "session", "type", "--stdin")
 	return err

@@ -222,6 +222,9 @@ func TestMergedReview(t *testing.T) {
 	f.check(PullActivity{Merged: true}, "")
 	merged(true)
 	got := card(t, f.s, 1)
+	if got.Reviewed == nil || !got.Reviewed.Merged {
+		t.Errorf("reviewed = %+v, want a merged one", got.Reviewed)
+	}
 	if got.State != TaskDone || got.ToCheck || got.Result != reviewMerged || question(t, f.s, id).State != QuestionClosed {
 		t.Errorf("task = %+v", got.Task)
 	}

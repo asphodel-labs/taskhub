@@ -123,7 +123,7 @@ With the worktree goes its local branch, if its changes are in the main branch o
 
 **Autopilot**, for one task or for all, gives the recommended answer after 10 seconds, unless you take over or write to the agent, on the page or in its terminal. If you write before the agent has the answer of autopilot, that answer is withdrawn and the question is open again. It does not answer permission requests or questions without a recommended answer. The agents are told to ask for push, merge and publishing without one.
 
-**Pull requests.** The tab PRs shows the open pull requests that your tasks created on github.com, and for a day those that were merged or closed. A task shows its own at the top. After them come your other open pull requests in the repositories of the hub's projects, without a task. They come from the check of the Inbox: those among the 500 open ones of these repositories that changed last, or that are assigned to you.
+**Pull requests.** The tab PRs shows the open pull requests that your tasks created on github.com, and for a day those that were merged or closed. A task shows its own at the top. A review started with **Start review** or `start-review` shows the one that it reviews there, with its state as long as the Inbox finds it. After them come your other open pull requests in the repositories of the hub's projects, without a task. They come from the check of the Inbox: those among the 500 open ones of these repositories that changed last, or that are assigned to you.
 
 - The hub notices `gh pr create` in a task's session. If an agent creates one in another way, it reports the address.
 - You see the checks, conflicts, the review and the comments. The hub asks GitHub every 2 minutes while the page is open, and when you click Refresh.

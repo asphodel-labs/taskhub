@@ -41,10 +41,31 @@ type pullJSON struct {
 func (s *Server) openPullsJSON(p store.Page) []pullJSON {
 	list := s.pullsJSON(p.Pulls)
 	for _, i := range p.Inbox.Own {
-		list = append(list, pullJSON{ID: i.ID, Project: s.project(i.ProjectPath), URL: i.URL, Title: i.Title, State: store.PullOpen, Draft: i.Draft,
-			Mergeable: i.Mergeable, Review: i.Review, Checks: i.Checks, Queued: i.Queued, Error: p.Inbox.Error, CheckedAt: p.Inbox.CheckedAt})
+		pull := s.itemPullJSON(i)
+		pull.Error, pull.CheckedAt = p.Inbox.Error, p.Inbox.CheckedAt
+		list = append(list, pull)
 	}
 	return list
+}
+
+func (s *Server) itemPullJSON(i store.InboxItem) pullJSON {
+	return pullJSON{ID: i.ID, Project: s.project(i.ProjectPath), URL: i.URL, Title: i.Title, State: store.PullOpen, Draft: i.Draft,
+		Mergeable: i.Mergeable, Review: i.Review, Checks: i.Checks, Queued: i.Queued}
+}
+
+// reviewedJSON returns the pull request of a review. If the inbox does not have it, ID is 0, and State is empty or MERGED.
+func (s *Server) reviewedJSON(p *store.ReviewedPull) *pullJSON {
+	if p == nil {
+		return nil
+	}
+	out := pullJSON{URL: p.URL}
+	if p.Item != nil {
+		out = s.itemPullJSON(*p.Item)
+	}
+	if p.Merged {
+		out.State = "MERGED"
+	}
+	return &out
 }
 
 func (s *Server) pullsJSON(pulls []store.Pull) []pullJSON {

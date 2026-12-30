@@ -67,6 +67,7 @@ type taskJSON struct {
 	Questions   []questionJSON   `json:"questions"`
 	Offers      []offerJSON      `json:"offers"`
 	Pulls       []pullJSON       `json:"pulls"`
+	Reviewed    *pullJSON        `json:"reviewed"`  // the pull request that a review is about, null if it is not known
 	Branch      *branchJSON      `json:"branch"`    // null if nothing is left to merge or push
 	Review      bool             `json:"review"`    // started with "Start review" in the inbox
 	Worktrees   []worktreeJSON   `json:"worktrees"` // that the hub did not remove after the task was confirmed
@@ -241,7 +242,7 @@ func (s *Server) taskJSON(c store.TaskCard) (taskJSON, error) {
 		Autopilot: c.Autopilot, Follows: c.Follows, Follow: c.Follow, Result: c.Result, ResultKind: c.ResultKind, ToCheck: c.ToCheck, Draft: c.Draft, DraftFor: c.DraftQuestion,
 		CreatedAt: c.CreatedAt, FinishedAt: c.FinishedAt, ClosedAt: c.ClosedAt, WaitedMS: c.Waited, LeftWaited: c.LeftWaited, WaitingText: c.Texts,
 		Run:       runJSON{ID: c.Run.ID, State: c.Run.State, Turn: c.Run.Turn, TurnNo: c.Run.TurnNo, Session: c.Session},
-		Questions: []questionJSON{}, Offers: []offerJSON{}, Pulls: s.pullsJSON(c.Pulls), Branch: branchOf(c.Branch), Worktrees: worktreesOf(c), Review: c.Review}
+		Questions: []questionJSON{}, Offers: []offerJSON{}, Pulls: s.pullsJSON(c.Pulls), Reviewed: s.reviewedJSON(c.Reviewed), Branch: branchOf(c.Branch), Worktrees: worktreesOf(c), Review: c.Review}
 	var err error
 	if t.ResultHTML, err = toHTML(c.Result, s.folder(c.ProjectPath)); err != nil {
 		return t, err

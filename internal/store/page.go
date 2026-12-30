@@ -47,6 +47,7 @@ type TaskCard struct {
 	Questions []Question // open, to the user
 	Offers    []Offer    // open
 	Pulls     []Pull
+	Reviewed  *ReviewedPull  // of a review, nil if its address is not known
 	Follows   bool           // it has a pull request that is not merged, which its agent can follow
 	Branch    *Branch        // of a finished task, if its work is not yet where it belongs
 	Worktrees []KeptWorktree // of a confirmed task
@@ -239,6 +240,9 @@ func taskCard(ctx context.Context, tx *sql.Tx, id, now int64) (c TaskCard, err e
 		return c, err
 	}
 	if c.Pulls, err = readPulls(ctx, tx, `task_id = ?`, id); err != nil {
+		return c, err
+	}
+	if c.Reviewed, err = reviewedPull(ctx, tx, id); err != nil {
 		return c, err
 	}
 	branches, err := readBranches(ctx, tx, `tasks.state = 'done' AND task_id = ?`, id)

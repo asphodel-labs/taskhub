@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 )
@@ -21,6 +22,30 @@ type Follow struct {
 	seenAt int64
 	checks string
 	tells  bool // the agent may get a note: the task is not done, and the note before has arrived
+}
+
+// ReviewedPull is the pull request that a task reviews.
+type ReviewedPull struct {
+	URL    string
+	Merged bool       // while the task followed it
+	Item   *InboxItem // nil if the last check of the inbox did not find it
+}
+
+// reviewedPull returns nil for a task that reviews none.
+func reviewedPull(ctx context.Context, tx *sql.Tx, taskID int64) (*ReviewedPull, error) {
+	var p ReviewedPull
+	err := tx.QueryRowContext(ctx, `SELECT url, merged FROM follows WHERE task_id = ? AND review = 1`, taskID).Scan(&p.URL, &p.Merged)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the review of task %d: %w", taskID, err)
+	}
+	items, err := readInbox(ctx, tx, `url = ? COLLATE NOCASE`, p.URL)
+	if len(items) > 0 {
+		p.Item = &items[0]
+	}
+	return &p, err
 }
 
 // PullActivity is what others did in a pull request, as GitHub has it now. It has nothing of the user's account, which

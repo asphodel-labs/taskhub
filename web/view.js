@@ -90,11 +90,17 @@ const descriptionButton = (path, url, where, description) => button('Description
 const descriptionBody = (description) => description && h('div', { class: 'description', 'data-key': 'description' },
   description.html ? body('', description.html) : h('p', { class: 'help' }, description.html === '' ? 'It has no description.' : 'Reading the description…'));
 
+const pullLink = ({ url }) => h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, logic.pullName(url));
+
+/** Makes the lines about the pull request that a task reviews. One that the inbox does not have has the id 0, and maybe no state. */
+const reviewedLines = (pull, time, description) => (pull.id ? pullLines(pull, time, 'side', description)
+  : [h('div', { class: 'line pull' }, pullLink(pull), pull.state === 'MERGED' ? h('span', { class: 'chip good' }, 'Merged') : null)]);
+
 /** Makes the lines about a pull request: its address and state, and the buttons for its agent. */
 function pullLines(pull, time, where, description, tools = []) {
   const fixes = logic.pullFixes(pull);
   return [
-    h('div', { class: 'line pull' }, h('a', { href: pull.url, target: '_blank', rel: 'noopener noreferrer' }, logic.pullName(pull.url)),
+    h('div', { class: 'line pull' }, pullLink(pull),
       ...logic.pullLabels(pull).map(({ text, tone }) => h('span', { class: `chip ${tone}` }, text)),
       pull.checked_at ? h('span', { class: 'time' }, `checked ${logic.duration(time - pull.checked_at)} ago`) : null),
     pull.error ? h('p', { class: 'help' }, `GitHub could not be read: ${pull.error}`) : null,
@@ -264,6 +270,7 @@ export function taskHead({ task, messages, time, autopilot, described }) {
     h('div', { class: 'line facts' }, projectName('span', task.project), number(task.id), h('span', { class: `chip ${key}` }, label), ...leftChips(task),
       reported ? h('span', { class: 'time' }, `reported ${logic.duration(time - reported)} ago`) : null),
     h('p', { class: 'step' }, logic.headline(task, queued, time)),
+    ...(task.reviewed ? [h('div', { class: 'pulls', 'data-key': 'reviewed' }, ...reviewedLines(task.reviewed, time, described(task.reviewed.url)))] : []),
     ...logic.pullOrder(task.pulls).map((pull) => h('div', { class: 'pulls', 'data-key': `pr${pull.id}` }, ...pullLines(pull, time, 'side', described(pull.url)))),
   ];
 }

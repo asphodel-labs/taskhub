@@ -83,12 +83,25 @@ func TestInbox(t *testing.T) {
 	if !got.Task.Review {
 		t.Error("the task is not marked as a review")
 	}
+	if p := got.Task.Reviewed; p == nil || p.URL != "https://github.com/o/r/pull/7" || p.ID != 1 || p.Task != 0 || p.State != store.PullOpen {
+		t.Errorf("reviewed = %+v, want the item", p)
+	}
 	if h.state().Inbox.Items[0].Task != 1 {
 		t.Error("the item does not name its task")
 	}
 	h.post(http.StatusNoContent, "/api/inbox/1/hide", "")
 	if box := h.state().Inbox; len(box.Items) != 0 {
 		t.Errorf("after hide = %+v", box)
+	}
+	if p := h.task(1).Task.Reviewed; p == nil || p.ID != 1 {
+		t.Errorf("reviewed = %+v, want also a hidden item", p)
+	}
+	h.must(h.store.SaveInbox(t.Context(), nil, ""))
+	if p := h.task(1).Task.Reviewed; p == nil || *p != (pullJSON{URL: "https://github.com/o/r/pull/7"}) {
+		t.Errorf("reviewed = %+v, want only the address after the item is gone", p)
+	}
+	if p := h.task(h.newTask()).Task.Reviewed; p != nil {
+		t.Errorf("reviewed = %+v, want none in another task", p)
 	}
 	h.post(http.StatusNotFound, "/api/inbox/9/start", "")
 	h.post(http.StatusNotFound, "/api/inbox/9/hide", "")

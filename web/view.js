@@ -273,7 +273,7 @@ export function taskHead({ task, messages, time, autopilot, described }) {
 export function conversation({ task, messages, time, autopilot, state, notes }) {
   const asked = new Map(messages.filter(logic.isAsked).map((entry) => [entry.question, entry]));
   const held = logic.heldUp(messages, task.state === 'lost');
-  const lines = logic.foldNotes(logic.conversation(messages, task)).map((entry) => ({ at: entry.at, line: entry.notes ? notesLine(entry) : entryLine(entry, task, held.get(entry.id), notes) }));
+  const lines = logic.foldNotes(logic.conversation(messages, task)).map((entry) => ({ at: entry.at, line: entry.notes ? notesLine(entry, time) : entryLine(entry, task, held.get(entry.id), notes) }));
   const words = logic.openQuestion(task); // last, because the box below answers it
   const card = (question) => questionCard(question, task.id, asked.get(question.id), time, autopilot || task.autopilot, state(question));
   const cards = [...task.questions.filter((question) => question !== words).map(card), ...task.offers.map(offerCard), words ? card(words) : null];
@@ -322,8 +322,8 @@ function entryLine(entry, task, held, notes) {
 }
 
 /** Makes one line of what the hub told the agent about other tasks. The user can open it. */
-const notesLine = ({ id, at, notes }) => h('li', { class: 'note', 'data-key': `m${id}` }, timeOf(at),
-  h('details', { class: 'entry' }, h('summary', {}, logic.notesLine(notes)), ...notes.map(({ text }) => h('p', {}, text))));
+const notesLine = ({ id, at, notes }, now) => h('li', { class: 'note', 'data-key': `m${id}` }, timeOf(at),
+  h('details', { class: 'entry' }, h('summary', {}, logic.notesLine(notes)), ...notes.map((note) => h('p', {}, `${logic.dayAndClock(note.at, now)} · ${note.text}`))));
 
 function noteLabel({ author, recipient }) {
   if (recipient === 'task') {

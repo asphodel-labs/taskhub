@@ -499,10 +499,10 @@ test('notes about other tasks take one line', () => {
     text({ id: 7, kind: 'note', author: 'router' }), text({ id: 8, kind: 'note', author: 'system', recipient: 'user' })];
   const shown = logic.foldNotes(list);
   assert.deepEqual(shown.map(({ id, notes }) => [id, notes?.map((entry) => entry.id)]),
-    [[1, [1, 2]], [3, undefined], [4, [4]], [5, undefined], [6, [6]], [7, undefined], [8, undefined]]); // 5 needs a decision
-  assert.equal(logic.notesLine(shown[0].notes), 'The hub told the agent that 2 other tasks have started (1 not read yet)');
-  assert.equal(logic.notesLine(shown[2].notes), 'The hub told the agent that another task has started');
-  assert.equal(logic.notesLine(shown[4].notes), 'The hub told the agent that another task has started (not read yet)');
+    [[1, [1, 2, 4, 6]], [3, undefined], [5, undefined], [7, undefined], [8, undefined]]); // 5 needs a decision
+  assert.equal(logic.notesLine(shown[0].notes), 'The hub told the agent that 4 other tasks have started (2 not read yet)');
+  assert.equal(logic.notesLine([list[0]]), 'The hub told the agent that another task has started');
+  assert.equal(logic.notesLine([list[1]]), 'The hub told the agent that another task has started (not read yet)');
 });
 
 test('line below the title', () => {

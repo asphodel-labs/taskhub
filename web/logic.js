@@ -45,7 +45,7 @@ function waitText({ wait_until: until, phrase }, now) {
   return until > now ? `Until ${dayAndClock(until, now)} · ${phrase}` : phrase;
 }
 
-function dayAndClock(at, now) {
+export function dayAndClock(at, now) {
   const next = new Date(now);
   next.setDate(next.getDate() + 1);
   const date = new Date(at).toDateString();
@@ -541,16 +541,20 @@ export function conversation(messages, task) {
   });
 }
 
-/** Puts the notes with which the hub tells an agent about other tasks together, if nothing else is between them: the
- * first one gets all of them as notes. One that waits for a decision of the user stays an entry of its own. */
+/** Puts all notes with which the hub tells an agent about other tasks together, also if something else is between them:
+ * the first one gets all of them as notes. One that waits for a decision of the user stays an entry of its own. */
 export function foldNotes(entries) {
   const list = [];
+  let first = null;
   for (const entry of entries) {
     const isNote = entry.kind === 'note' && entry.author === 'system' && entry.recipient === 'task' && entry.state !== 'uncertain' && entry.text.startsWith('Task #');
-    if (isNote && list.at(-1)?.notes) {
-      list.at(-1).notes.push(entry);
+    if (!isNote) {
+      list.push(entry);
+    } else if (first) {
+      first.notes.push(entry);
     } else {
-      list.push(isNote ? { ...entry, notes: [entry] } : entry);
+      first = { ...entry, notes: [entry] };
+      list.push(first);
     }
   }
   return list;

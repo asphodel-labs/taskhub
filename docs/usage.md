@@ -53,7 +53,7 @@ The whole page works without a mouse. `?` shows all keys. While a text box has t
 - The agent does not wait for you. If its task is still running when you decide, it gets a note with its next step: submitted, with the number of the new task, or discarded. The note never wakes it. Otherwise the decision is only in the conversation of its task.
 - Something for the backlog is an ordinary form: leave it in the list until you want it, or discard it.
 
-**Follow a task.** The list shows the stage, the steps and the estimated time. Click a task for its conversation. A text that you write there goes to its agent, also while it works or after the task is finished.
+**Follow a task.** The list shows the stage, the steps and the estimated time. Click a task for its conversation. A text that you write there goes to its agent, also while it works or after the task is finished. The notes that tell the agent about other started tasks take one closed line: click it to read them.
 
 **Reviews in the list.** A task that you started with **Start review** in the Inbox has the mark "Review". As soon as there is one, the lists Tasks and Done have a choice: all tasks, only reviews, or no reviews. The page remembers it after a reload. New tasks to submit are always shown. The button "need you" at the top sets it back to all tasks, so that you see every task that it counts.
 

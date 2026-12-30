@@ -28,32 +28,38 @@ const (
 
 // Fill adds the sample work to a new database. dir is its folder, root the root that it is bound to. Each step
 // goes through the store as in a real hub, but no file outside dir belongs to it, and then the whole history moves into the past up to the next step.
-func Fill(ctx context.Context, s *store.Store, dir, root string) (err error) {
+func Fill(ctx context.Context, s *store.Store, dir, root string) error {
+	f, err := fill(ctx, s, dir, root, steps)
+	if err != nil {
+		return err
+	}
+	return f.inbox()
+}
+
+// fill does steps, and returns what can do more of them at the present time.
+func fill(ctx context.Context, s *store.Store, dir, root string, steps []step) (_ *filler, err error) {
 	db, err := sql.Open("sqlite", filepath.Join(dir, "hub.db")) // the store cannot change times
 	if err != nil {
-		return fmt.Errorf("open the sample data: %w", err)
+		return nil, fmt.Errorf("open the sample data: %w", err)
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
 	f := &filler{ctx: ctx, store: s, db: db, dir: dir, root: root, ago: 6 * hour,
 		agents: map[int64]store.Caller{}, asked: map[int64]int64{}}
 	if f.columns, err = timeColumns(ctx, db); err != nil {
-		return err
+		return nil, err
 	}
-	if f.router, err = f.run(0, ""); err != nil {
-		return fmt.Errorf("start the router: %w", err)
+	if f.router, _, err = f.run(0); err != nil {
+		return nil, fmt.Errorf("start the router: %w", err)
 	}
 	for _, step := range steps {
 		if err := f.passTime(step.ago); err != nil {
-			return err
+			return nil, err
 		}
 		if err := step.do(f); err != nil {
-			return fmt.Errorf("sample work %d minutes ago: %w", step.ago, err)
+			return nil, fmt.Errorf("sample work %d minutes ago: %w", step.ago, err)
 		}
 	}
-	if err := f.passTime(0); err != nil {
-		return err
-	}
-	return f.inbox()
+	return f, f.passTime(0)
 }
 
 // Autopilot counts down and answers like the engine, until the context ends. Nothing else moves in the demo.
@@ -125,31 +131,34 @@ func (f *filler) passTime(ago int) error {
 	return nil
 }
 
-// run starts a run for a task, or for the router if taskID is 0. A task's first message is Claude's first prompt.
-func (f *filler) run(taskID int64, prompt string) (c store.Caller, err error) {
+// run starts a run for a task, or for the router if taskID is 0. A task's first message is Claude's first prompt, which
+// run returns.
+func (f *filler) run(taskID int64) (c store.Caller, prompt string, err error) {
 	run, err := f.store.StartRun(f.ctx, taskID)
 	if err != nil {
-		return c, err
+		return c, "", err
 	}
 	c = store.Caller{RunID: run.ID, PaneID: "pane-" + run.ID, ConversationID: "conversation-" + run.ID}
 	if err := f.store.SetRunSession(f.ctx, run.ID, "session-"+run.ID, c.PaneID); err != nil {
-		return c, err
+		return c, "", err
 	}
 	if err := f.store.LaunchRun(f.ctx, run.ID, c.PaneID, f.root, store.Process{PID: 1}); err != nil {
-		return c, err
+		return c, "", err
 	}
-	if prompt != "" {
-		if _, err := f.store.ClaimLaunch(f.ctx, run.ID); err != nil {
-			return c, err
+	if taskID != 0 {
+		d, err := f.store.ClaimLaunch(f.ctx, run.ID)
+		if err != nil {
+			return c, "", err
 		}
+		prompt = d.Text
 	}
 	if err := f.store.BindRun(f.ctx, c, filepath.Join(f.dir, "no-log")); err != nil {
-		return c, err
+		return c, "", err
 	}
-	if prompt != "" {
+	if taskID != 0 {
 		_, err = f.store.StartTurn(f.ctx, c, prompt, "prompt")
 	}
-	return c, err
+	return c, prompt, err
 }
 
 // chat gives the router a text of the user, which do handles, and the router finishes it.
@@ -200,12 +209,11 @@ func (f *filler) create(messageID int64, project, title, text string, part *stri
 		text += "\n\n" + detail
 	}
 	in := store.FormInput{ProjectPath: path, Title: title, Description: text}
-	prompt := prompts.NewTask(in, config.Hub{})
-	task, err := f.store.SubmitForm(f.ctx, r.Form, in, prompt)
+	task, err := f.store.SubmitForm(f.ctx, r.Form, in, prompts.NewTask(in, config.Hub{}))
 	if err != nil {
 		return err
 	}
-	f.agents[task], err = f.run(task, prompt)
+	f.agents[task], _, err = f.run(task)
 	return err
 }
 

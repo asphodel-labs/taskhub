@@ -5,3 +5,5 @@
 coverage.*
 /.claude/
 /dist/
+/tools/demovideo/node_modules/
+/tools/demovideo/videos/

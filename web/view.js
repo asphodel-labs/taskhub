@@ -36,7 +36,7 @@ export function row(task, { time, readAt, autopilot, selected, bar }) {
     icon(mark),
     h('div', { class: 'what' },
       h('div', { class: 'line' },
-        h('h3', { title: task.title }, rowButton(task, selected)), number(task.id),
+        h('h3', { title: task.title }, rowButton(task, selected)), number(task.id), reviewChip(task),
         task.autopilot || autopilot ? icon('autopilot', 'Autopilot is on') : null,
         h('span', { class: 'time', title: `Started at ${logic.clock(task.created_at)}, ${logic.duration(logic.worked(task, time, readAt))} of work` }, logic.duration(time - task.created_at))),
       h('div', { class: 'line' }, h('span', { class: 'chip' }, label), ...leftChips(task), h('span', { class: 'text', title: text }, text)),
@@ -52,6 +52,8 @@ export const formRow = (form, { time, selected }) => h('li', { class: `row needs
       projectName('span', form.project), h('span', { class: 'time' }, logic.duration(time - form.created_at))),
     h('div', { class: 'line' }, h('span', { class: 'chip' }, 'New task'), h('span', { class: 'text' }, 'Check it and submit it'))));
 
+const reviewChip = (task) => (task.review ? h('span', { class: 'chip plain', title: 'Started as the review of a pull request' }, 'Review') : null);
+
 const leftChips = (task) => logic.leftovers(task).map(({ text, tone, title }) => h('span', { class: `chip ${tone}`, title }, text));
 
 /** Makes the row of a finished task. */
@@ -60,7 +62,7 @@ export function doneRow(task, { time, readAt, selected }) {
   return h('li', { class: `row ${key}${selected ? ' selected' : ''}`, 'data-key': task.id, 'data-do': 'show', 'data-task': task.id },
     icon(mark),
     h('div', { class: 'what' },
-      h('div', { class: 'line' }, h('h3', { title: task.title }, rowButton(task, selected)), number(task.id), projectName('span', task.project),
+      h('div', { class: 'line' }, h('h3', { title: task.title }, rowButton(task, selected)), number(task.id), reviewChip(task), projectName('span', task.project),
         h('span', { class: 'time' }, `${logic.duration(time - task.finished_at)} ago`)),
       h('div', { class: 'line' }, h('span', { class: 'chip' }, label), ...leftChips(task), h('span', { class: 'took' }, `took ${logic.duration(logic.worked(task, time, readAt))}`),
         h('span', { class: 'text', title: text }, text))),

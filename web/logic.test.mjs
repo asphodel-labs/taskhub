@@ -98,6 +98,13 @@ test('filters', () => {
   assert.deepEqual(logic.filters([], now, 'lost'), [{ key: 'lost', label: 'Session closed', count: 0 }]);
 });
 
+test('filter for reviews', () => {
+  const list = [task({ id: 1, review: true }), task({ id: 2, review: false })];
+  const kept = (kind) => list.filter((one) => logic.keepsKind(one, kind)).map(({ id }) => id);
+  assert.deepEqual(Object.keys(logic.reviewKinds).map(kept), [[1, 2], [1], [2]]);
+  assert.deepEqual(list.map((one) => logic.matches(one, 'review', now)), [true, false]);
+});
+
 test('search', () => {
   const one = task({ id: 12, title: 'Slow List', steps: ['measure'] });
   for (const [search, want] of [['', true], ['  ', true], ['slow', true], ['LIST shop', true], ['list docs', false], ['measure', true],

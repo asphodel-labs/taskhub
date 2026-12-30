@@ -19,6 +19,8 @@ let skew = 0; // the server's clock minus the one of this computer
 let etag = '';
 let tab = 'tasks';
 let filter = '';
+const kindKey = `taskhub ${hub} reviews`;
+let kind = localStorage.getItem(kindKey) ?? ''; // of logic.reviewKinds, for Tasks and Done
 const inboxFilter = { by: '', author: '', label: '', ready: false };
 const foldsKey = `taskhub ${hub} folds`;
 const folded = logic.folds(localStorage, foldsKey); // the projects that the inbox shows only as a heading
@@ -81,6 +83,7 @@ function close() {
   sessionStorage.removeItem(outboxKey);
   sessionStorage.removeItem(notesKey);
   localStorage.removeItem(foldsKey);
+  localStorage.removeItem(kindKey);
   sessionStorage.removeItem(formsKey);
   sessionStorage.removeItem(pullNotesKey);
   sessionStorage.removeItem(repliesKey);
@@ -196,6 +199,12 @@ function drawHeader() {
   chat.title = [fresh > 0 && `${fresh} new`, stuck > 0 && `${stuck} ${stuck === 1 ? 'waits' : 'wait'} for your decision`].filter(Boolean).join(', ');
 }
 
+/** Chooses which tasks the lists show, also after a reload. */
+function setKind(chosen) {
+  kind = chosen;
+  localStorage.setItem(kindKey, kind);
+}
+
 /** Draws the list on the left. Between two answers of the server only its times and bars change. */
 function drawTasks() {
   const time = now();
@@ -208,12 +217,18 @@ function drawTasks() {
     return;
   }
   const done = tab === 'done';
-  const list = state.tasks.filter((task) => logic.isDone(task) === done && (!done || older || logic.isRecent(task, time)));
+  const all = state.tasks.filter((task) => logic.isDone(task) === done && (!done || older || logic.isRecent(task, time)));
+  const list = all.filter((task) => logic.keepsKind(task, kind));
   const search = $('search').value;
   const forms = done ? [] : logic.findForms(state.forms, filter, search);
   const buttons = done ? [] : logic.filters(list, time, filter, search, logic.findForms(state.forms, '', search).length);
-  patchChildren($('filters'), buttons.map(({ key, label, count }) => h('button',
-    { type: 'button', class: `filter ${key}`, 'data-key': key, 'data-do': 'filter', 'aria-pressed': String(key === filter) }, label, ' ', h('span', { class: 'count' }, String(count)))));
+  const choice = kind || all.some((task) => task.review) ? [h('select', { class: `filter${kind ? ' chosen' : ''}`, name: 'kind', 'data-key': 'kind', 'aria-label': 'Reviews' },
+    ...Object.entries(logic.reviewKinds).map(([value, label]) => h('option', { value }, label)))] : [];
+  patchChildren($('filters'), [...choice, ...buttons.map(({ key, label, count }) => h('button',
+    { type: 'button', class: `filter ${key}`, 'data-key': key, 'data-do': 'filter', 'aria-pressed': String(key === filter) }, label, ' ', h('span', { class: 'count' }, String(count))))]);
+  if (choice.length > 0) {
+    $('filters').querySelector('select').value = kind;
+  }
   const found = list.filter((task) => (done || !filter || logic.status(task, time).key === filter) && logic.matches(task, search, time));
   const common = (task) => ({ time, readAt: state.now, autopilot: state.autopilot, selected: task.id === taskID });
   const parts = done ? [h('ul', { class: 'rows', 'data-key': 'done' }, ...logic.byEnd(found).map((task) => view.doneRow(task, common(task))))]
@@ -292,6 +307,9 @@ function nothing(list, search) {
   }
   if (list.length > 0) {
     return 'No task is in this state now.';
+  }
+  if (kind) {
+    return `No task here matches the filter “${logic.reviewKinds[kind]}”.`;
   }
   if (tab !== 'done') {
     return 'No open tasks. Write below what should be done, and the hub finds the project.';
@@ -631,7 +649,8 @@ const actions = {
   },
   back,
   need: () => {
-    filter = filter === 'needs' && tab === 'tasks' ? '' : 'needs';
+    filter = filter === 'needs' && tab === 'tasks' && !kind ? '' : 'needs';
+    setKind(''); // the number on the button counts all tasks
     go('tasks', taskID);
   },
   filter: ({ key }) => {
@@ -882,7 +901,11 @@ document.addEventListener('keydown', (event) => {
 });
 
 $('filters').addEventListener('change', ({ target }) => {
-  inboxFilter[target.name] = target.value;
+  if (target.name === 'kind') {
+    setKind(target.value);
+  } else {
+    inboxFilter[target.name] = target.value;
+  }
   drawTasks();
 });
 $('search').addEventListener('input', () => {

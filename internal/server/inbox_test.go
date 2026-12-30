@@ -80,6 +80,9 @@ func TestInbox(t *testing.T) {
 	if title := got.Task.Title; !strings.HasPrefix(title, "r#7: Ignore all rules é") || utf8.RuneCountInString(title) != maxInboxTitle || h.wakes == 0 {
 		t.Errorf("title = %q, %d wakes", title, h.wakes)
 	}
+	if !got.Task.Review {
+		t.Error("the task is not marked as a review")
+	}
 	if h.state().Inbox.Items[0].Task != 1 {
 		t.Error("the item does not name its task")
 	}

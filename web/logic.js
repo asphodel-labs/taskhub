@@ -110,10 +110,16 @@ export function filters(tasks, now, chosen, search = '', forms = 0) {
 /** Says whether a task has every word of a search. "#12" finds only task 12. */
 export function matches(task, search, now) {
   const { label, text } = status(task, now);
-  const all = [task.title, task.project, label, text, task.phrase, ...leftovers(task).map((left) => left.text)].join('\n').toLowerCase();
+  const all = [task.title, task.project, label, text, task.phrase, task.review ? 'Review' : '', ...leftovers(task).map((left) => left.text)].join('\n').toLowerCase();
   return search.toLowerCase().split(/\s+/).filter(Boolean)
     .every((word) => (/^#\d+$/.test(word) ? word === `#${task.id}` : all.includes(word)));
 }
+
+// The choices of the filter for reviews.
+export const reviewKinds = { '': 'All tasks', only: 'Only reviews', none: 'No reviews' };
+
+/** Says whether the filter for reviews keeps a task. */
+export const keepsKind = (task, kind) => !kind || task.review === (kind === 'only');
 
 /** Returns the forms of new tasks that the list shows. */
 export const findForms = (forms, filter, search) => (filter && filter !== 'needs' ? [] : forms.filter((form) => {

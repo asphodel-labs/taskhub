@@ -117,7 +117,7 @@ func (s *Server) inboxWords(i store.InboxItem) (title, text string) {
 		runes = append(runes[:maxInboxTitle-1], '…')
 	}
 	text = fmt.Sprintf(inboxTexts[i.Reason], i.URL) + inboxRules
-	if (i.Reason == store.InboxReview || i.Reason == store.InboxOpen) && s.Hub.ReviewSkill != "" {
+	if i.StartsReview() && s.Hub.ReviewSkill != "" {
 		text = "/" + s.Hub.ReviewSkill + " " + i.URL + "\n\n" + strings.TrimSpace(inboxRules)
 	}
 	return string(runes), text

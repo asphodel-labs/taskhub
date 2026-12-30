@@ -128,8 +128,11 @@ func (s *Store) InboxItem(ctx context.Context, id int64) (item InboxItem, err er
 	return item, err
 }
 
+// StartsReview says whether a task for the item is a review of a pull request.
+func (i InboxItem) StartsReview() bool { return i.Reason == InboxReview || i.Reason == InboxOpen }
+
 // StartInboxTask creates the task for an item, with a text of the user, and returns its number. If the item has a task
-// already, it changes nothing.
+// already, it changes nothing. The trigger mark_review in reviews.sql marks the task of a review.
 func (s *Store) StartInboxTask(ctx context.Context, id int64, words func(InboxItem) (title, text string)) (taskID int64, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		items, err := readInbox(ctx, tx, `id = ?`, id)

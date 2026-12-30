@@ -58,7 +58,7 @@ func TestInbox(t *testing.T) {
 	if _, messages, _, _, err := s.Conversation(ctx, first); err != nil || len(messages) != 1 || messages[0].Body != "Look at "+pullA || messages[0].Author != AuthorUser || messages[0].State != MessageQueued {
 		t.Errorf("messages = %+v, %v", messages, err)
 	}
-	if got := task(t, s, first); got.Title != "Review" || got.ProjectPath != "/p" || got.State != TaskNew {
+	if got := task(t, s, first); !got.Review || got.Title != "Review" || got.ProjectPath != "/p" || got.State != TaskNew {
 		t.Errorf("task = %+v", got)
 	}
 
@@ -114,5 +114,29 @@ func TestInbox(t *testing.T) {
 	_, err = s.StartInboxTask(ctx, a, words)
 	if hidden := s.HideInboxItem(ctx, 99); !errors.Is(err, ErrNotFound) || !errors.Is(hidden, ErrNotFound) {
 		t.Errorf("unknown items: %v, %v", err, hidden)
+	}
+}
+
+func TestStartInboxTaskMarksReviews(t *testing.T) {
+	s := newStore(t)
+	for reason, want := range map[InboxReason]bool{InboxReview: true, InboxOpen: true, InboxAssigned: false, InboxMentioned: false} {
+		url := "https://github.com/o/r/pull/" + string(reason)
+		if err := s.SaveInbox(t.Context(), []InboxItem{{URL: url, Kind: InboxPull, Reason: reason, Title: "T", ProjectPath: "/p"}}, ""); err != nil {
+			t.Fatal(err)
+		}
+		p, _, err := s.Page(t.Context(), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := s.StartInboxTask(t.Context(), p.Inbox.Items[0].ID, func(InboxItem) (string, string) { return "t", "a" })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SaveInbox(t.Context(), nil, ""); err != nil { // the item is gone, the mark stays
+			t.Fatal(err)
+		}
+		if got := task(t, s, id); got.Review != want {
+			t.Errorf("%s: review = %v, want %v", reason, got.Review, want)
+		}
 	}
 }

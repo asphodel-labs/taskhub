@@ -157,6 +157,8 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 
 **Follow a task.** The list shows the stage, the steps and the estimated time. Click a task for its conversation. A text that you write there goes to its agent, also while it works or after the task is finished.
 
+**Reviews in the list.** A task that you started with **Start review** in the Inbox has the mark "Review", also one from before this version. As soon as there is one, the lists Tasks and Done have a choice: all tasks, only reviews, or no reviews. The page remembers it after a reload. New tasks to submit are always shown. The button "need you" at the top sets it back to all tasks, so that you see every task that it counts.
+
 **Check.** When an agent finishes, its task waits in the list as "Check: completed", "Check: failed" or "Check: answered", and counts under "Needs you". Read the result, then click **Done** to move it to the tab Done. If something is missing, write it to the task: the agent goes on, and the task comes back to you with the next result. Autopilot never confirms a result. The session stays open until you click Done.
 
 **Done, but not in use yet.** A finished task shows what is left:

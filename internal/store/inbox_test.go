@@ -163,10 +163,10 @@ func TestStartReview(t *testing.T) {
 			t.Errorf("item = %+v, %v, want task %d", item, err, want)
 		}
 	}
-	item := InboxItem{URL: pullB, Kind: InboxPull, Reason: InboxMentioned, ProjectPath: "/p"}
+	item := InboxItem{URL: pullB, Kind: InboxPull, Reason: InboxOpen, ProjectPath: "/p"}
 
-	start(strings.ToUpper(pullB), 1, true) // the inbox does not have it yet
-	start(pullB, 1, false)
+	start(pullB, 1, true) // the inbox does not have it yet
+	start(strings.ToUpper(pullB), 1, false)
 	if got := task(t, s, 1); !got.Review || got.State != TaskNew {
 		t.Errorf("task = %+v, want a new review", got)
 	}
@@ -185,12 +185,11 @@ func TestStartReview(t *testing.T) {
 		t.Errorf("the review follows %s, want the address of the item", url)
 	}
 
-	// a task that works on the item keeps it
+	// an item that waits for work offers that, also while a review is open
 	must(s.SaveInbox(ctx, []InboxItem{{URL: pullA, Kind: InboxPull, Reason: InboxAssigned, ProjectPath: "/p"}}, ""))
-	work, err := s.StartInboxTask(ctx, 2, func(InboxItem) (string, string) { return "Work", "Work on it" })
-	must(err)
-	start(pullA, work+1, true)
-	if got, err := s.InboxItem(ctx, 2); err != nil || got.TaskID != work {
-		t.Errorf("item = %+v, %v, want task %d", got, err, work)
+	start(pullA, 3, true)
+	must(s.SaveInbox(ctx, []InboxItem{{URL: pullA, Kind: InboxPull, Reason: InboxAssigned, ProjectPath: "/p"}}, ""))
+	if got, err := s.InboxItem(ctx, 2); err != nil || got.TaskID != 0 {
+		t.Errorf("item = %+v, %v, want no task", got, err)
 	}
 }

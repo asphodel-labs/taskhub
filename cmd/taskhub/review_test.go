@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,7 +22,7 @@ func (g pullGH) Run(_ context.Context, _, name string, args ...string) (string, 
 	case args[0] == "auth":
 		return "secret", "", 0, nil
 	}
-	return `{"data":{"repository":{"pullRequest":{"title":"Faster","state":"` + g.state + `"}}}}`, "", 0, nil
+	return `{"data":{"repository":{"pullRequest":{"url":"https://github.com/O/r/pull/7","title":"Faster","state":"` + g.state + `"}}}}`, "", 0, nil
 }
 
 func TestStartReview(t *testing.T) {
@@ -64,8 +65,14 @@ func TestStartReview(t *testing.T) {
 		}
 	}
 	task, messages, _, _, err := db.Conversation(t.Context(), 1)
-	if err != nil || !task.Review || task.Title != "R#7: Faster" || filepath.Base(task.ProjectPath) != "api" || len(messages) != 1 || !strings.HasPrefix(messages[0].Body, "Review the pull request "+link+". ") {
+	if err != nil || !task.Review || task.Title != "r#7: Faster" || filepath.Base(task.ProjectPath) != "api" || len(messages) != 1 || !strings.HasPrefix(messages[0].Body, "Review the pull request https://github.com/O/r/pull/7. ") {
 		t.Errorf("task = %+v, messages = %+v, %v", task, messages, err)
+	}
+	if err := db.Bind(t.Context(), "/before", "W"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run("OPEN", link); !errors.Is(err, store.ErrMismatch) {
+		t.Errorf("with another root: %v", err)
 	}
 }
 

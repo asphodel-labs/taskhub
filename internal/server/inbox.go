@@ -160,14 +160,14 @@ func (o Options) StartReview(ctx context.Context, link string) (task int64, star
 	if err != nil {
 		return 0, false, err
 	}
-	p, err := o.GitHub.Pull(ctx, env, address)
+	p, err := o.GitHub.PullDetail(ctx, env, address)
 	if err != nil {
 		return 0, false, err
 	}
 	if p.State != store.PullOpen {
 		return 0, false, fmt.Errorf("%s is %s", address, strings.ToLower(p.State))
 	}
-	return o.Store.StartReview(ctx, store.InboxItem{URL: address, Kind: store.InboxPull, Reason: store.InboxOpen, Title: p.Title, ProjectPath: project}, o.inboxWords)
+	return o.Store.StartReview(ctx, store.InboxItem{URL: p.URL, Kind: store.InboxPull, Reason: store.InboxOpen, Title: p.Title, ProjectPath: project}, o.inboxWords)
 }
 
 func (s *Server) hideInbox(r *http.Request) (any, error) {

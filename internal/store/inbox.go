@@ -99,7 +99,7 @@ func (s *Store) SaveInbox(ctx context.Context, items []InboxItem, failure string
 			}
 		}
 		// a review can have started from a link before the item was found
-		_, err = change(ctx, tx, "save tasks of items", fmt.Sprintf(`UPDATE inbox SET task_id = (`+openReview+`) WHERE task_id IS NULL`, "inbox.url"))
+		_, err = change(ctx, tx, "save tasks of items", fmt.Sprintf(`UPDATE inbox SET task_id = (`+openReview+`) WHERE task_id IS NULL AND reason IN ('review', 'open')`, "inbox.url"))
 		return err
 	})
 }
@@ -191,8 +191,8 @@ func (s *Store) StartReview(ctx context.Context, item InboxItem, words func(Inbo
 		if _, err := change(ctx, tx, "mark review", `UPDATE tasks SET is_review = 1 WHERE id = ?`, taskID); err != nil {
 			return err
 		}
-		// a task that works on the item stays with it
-		if _, err := change(ctx, tx, "save task of item", `UPDATE inbox SET task_id = ? WHERE url = ?
+		// another item offers "Start task", also while a review is open
+		if _, err := change(ctx, tx, "save task of item", `UPDATE inbox SET task_id = ? WHERE url = ? AND reason IN ('review', 'open')
 			AND (task_id IS NULL OR task_id IN (SELECT id FROM tasks WHERE is_review = 1))`, taskID, item.URL); err != nil {
 			return err
 		}

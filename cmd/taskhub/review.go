@@ -44,6 +44,13 @@ func startReview(ctx context.Context, inv invocation, runner execx.Runner) (err 
 		return err
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
+	root, _, err := db.Binding(ctx)
+	if err != nil {
+		return err
+	}
+	if root != "" && root != hub.Root { // an open task would block up --rebind
+		return fmt.Errorf("%w: the root of this hub has changed in the config; run: taskhub --hub %s up", store.ErrMismatch, inv.hub)
+	}
 	task, started, err := server.Options{Hub: hub, Store: db, GitHub: github.Client{Runner: runner, Env: hub.Env, User: hub.GitHubUser}}.StartReview(ctx, inv.args[0])
 	if err != nil {
 		return err

@@ -44,7 +44,7 @@ func (refusal) Is(target error) bool { return target == ErrRefused }
 const query = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){` +
 	`mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed autoMergeAllowed viewerDefaultMergeMethod pullRequest(number:$number){` +
 	`mergeStateStatus isInMergeQueue isMergeQueueEnabled autoMergeRequest{enabledAt} ` +
-	`title state headRefOid baseRefName baseRepository{defaultBranchRef{name}} isDraft mergeable ` + reviewFields + `closedAt comments{totalCount} reviewThreads(first:100){nodes{isResolved}} ` +
+	`url title state headRefOid baseRefName baseRepository{defaultBranchRef{name}} isDraft mergeable ` + reviewFields + `closedAt comments{totalCount} reviewThreads(first:100){nodes{isResolved}} ` +
 	`commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:1){checkRunCountsByState{state count} statusContextCountsByState{state count}}}}}}}}}`
 
 // Creates says whether a shell command creates a pull request.
@@ -102,6 +102,7 @@ func (c Client) Pull(ctx context.Context, env map[string]string, address string)
 // PullDetail is the status of a pull request with what decides whether it can be merged.
 type PullDetail struct {
 	store.PullStatus
+	URL         string        // as GitHub writes it, which can differ in case from the address that was asked for
 	Commit      string        // the last one
 	MergeState  string        // CLEAN, UNSTABLE, HAS_HOOKS, BLOCKED, BEHIND, DIRTY or UNKNOWN
 	Running     bool          // a check has not finished. Checks is already FAILURE if another one has failed
@@ -135,6 +136,7 @@ func (c Client) PullDetail(ctx context.Context, env map[string]string, address s
 					IsInMergeQueue           bool
 					IsMergeQueueEnabled      bool
 					AutoMergeRequest         *struct{ EnabledAt time.Time }
+					URL                      string
 					Title                    string
 					State                    string
 					HeadRefOid               string
@@ -170,7 +172,7 @@ func (c Client) PullDetail(ctx context.Context, env map[string]string, address s
 	}
 	repository := answer.Data.Repository
 	p = PullDetail{PullStatus: store.PullStatus{Title: pull.Title, State: pull.State, Draft: pull.IsDraft, Mergeable: pull.Mergeable, Review: reviewOf(pull.ReviewDecision, pull.LatestOpinionatedReviews),
-		Comments: pull.Comments.TotalCount, Queued: pull.IsInMergeQueue}, Commit: pull.HeadRefOid, MergeState: pull.MergeStateStatus, Queue: pull.IsMergeQueueEnabled,
+		Comments: pull.Comments.TotalCount, Queued: pull.IsInMergeQueue}, URL: pull.URL, Commit: pull.HeadRefOid, MergeState: pull.MergeStateStatus, Queue: pull.IsMergeQueueEnabled,
 		AutoMerge: pull.AutoMergeRequest != nil, AutoAllowed: repository.AutoMergeAllowed, Method: repository.ViewerDefaultMergeMethod}
 	for _, one := range []struct {
 		allowed bool

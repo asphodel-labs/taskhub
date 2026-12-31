@@ -9,7 +9,7 @@ const stages = {
 };
 
 // The order of the filter buttons.
-const labels = { needs: 'Needs you', starting: 'Starting', working: 'Working', ...stages, lost: 'Session closed' };
+const labels = { needs: 'Needs you', queued: 'Queued', starting: 'Starting', working: 'Working', ...stages, lost: 'Session closed' };
 
 const closed = (task) => task.state === 'done' || task.state === 'moved';
 
@@ -27,7 +27,9 @@ export function status(task, now) {
     return { key: 'needs', mark: 'ask', ...need(task, now) };
   }
   switch (task.state) {
-    case 'new': case 'opening':
+    case 'new':
+      return { key: 'queued', mark: 'wait', label: labels.queued, text: 'Waits for a free session' };
+    case 'opening':
       return { key: 'starting', mark: 'start', label: labels.starting, text: 'A session with an agent opens' };
     case 'lost':
       return { key: 'lost', mark: 'gone', label: labels.lost, text: 'It ended before a result' };
@@ -597,7 +599,9 @@ export function headline(task, queued, now) {
       return 'Another session has taken over this work.';
     case 'done':
       return `${resultLabel(task.result_kind)}. ${task.branch ? `${branchText(task.branch)} ` : ''}${task.worktrees?.length > 0 ? `${worktreeText(task.worktrees)} ` : ''}Write below to continue under the same number.`;
-    case 'new': case 'opening':
+    case 'new':
+      return 'The task waits for a free session. It starts by itself when the hub has fewer open sessions than max_sessions in its config. To make room, click Done on finished tasks or close sessions.';
+    case 'opening':
       return 'A session with an agent opens.';
   }
   if (task.stage === 'waiting' && task.wait_until > now && !task.needs_you) {

@@ -197,7 +197,7 @@ func (w *world) do(command string, value func(string) string, stdin string) any 
 		}
 		return map[string]any{"tree": map[string]any{"workspaces": []any{map[string]any{"name": "services", "sessions": sessions}}}}
 	case "session new":
-		n := fmt.Sprint(len(w.sessions) + 1)
+		n := fmt.Sprint(len(w.sessions) + len(w.closed) + 1)
 		w.sessions = append(w.sessions, &session{ID: "s" + n, Name: value("--name"), Cwd: value("--cwd"), Parent: value("--parent"),
 			Surfaces: []pane{{ID: "p" + n, Kind: "left"}}})
 		return map[string]string{"id": "s" + n}
@@ -307,7 +307,7 @@ func (w *world) active(taskID int64) store.Run {
 	ctx := w.t.Context()
 	run, err := w.store.StartRun(ctx, taskID)
 	w.must(err)
-	n := fmt.Sprint(len(w.sessions) + 1)
+	n := fmt.Sprint(len(w.sessions) + len(w.closed) + 1)
 	w.sessions = append(w.sessions, &session{ID: "s" + n, Name: "session " + n, Cwd: w.project, Parent: "s0", Surfaces: []pane{{ID: "p" + n, Kind: "left"}}})
 	w.must(w.store.SetRunSession(ctx, run.ID, "s"+n, "p"+n))
 	w.launch(w.run(taskID))

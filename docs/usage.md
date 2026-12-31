@@ -192,6 +192,16 @@ With the worktree goes its local branch, if its changes are in the main branch o
 - an agent reports work, or something runs or may run in the background, such as after you interrupted the agent,
 - you have it open, or it has a terminal that the hub did not open.
 
+**Limit of open sessions.** A hub has at most 25 sessions of tasks open. `max_sessions` in the config changes that. Another task then shows **Queued**, and starts by itself as soon as a session is free.
+
+- The queue goes by the number of the task, the lowest first. A done task that you write to again keeps its number. If its session is still open, it does not wait.
+- Each open session of a task counts, also after its agent ended. The router, the sessions of the projects and your own sessions do not count.
+- While a task is queued, the hub closes sessions of done tasks earlier than `close_after_hours`, also if that is `0`: the one that you or its agent used longest ago goes first. One with a second agent stays for an hour after its last use.
+- The reasons above still keep a session open, with one exception: if no other session can close, one with a branch that is not merged or an open pull request closes too. The branch and the pull request stay.
+- If agterm could not close a session, no other one closes early until it is gone. Close it yourself.
+- If you set a lower limit, no work is stopped. New tasks wait until enough sessions have closed.
+- The time in the queue does not count as work.
+
 A right-click on a task in the list shows the same buttons in a menu, without opening the task. A task without buttons, such as a finished one whose session is closed, has no such menu.
 
 **A second agent** does not report to the hub, but the hub reads the questions on its screen, such as a permission for a command, and shows each one after a few seconds. Your click presses the key of that answer, if the question is still on the screen. Autopilot never answers these. Checked with Codex and Claude Code.

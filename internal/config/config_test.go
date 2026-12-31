@@ -69,6 +69,7 @@ port = 7801
 github_user = "me"
 scan_depth = 2
 close_after_hours = 0
+max_sessions = 7
 exclude = ["old-repo/"]
 [hubs.work.router]
 command = ["claude", "--model", "sonnet"]
@@ -101,6 +102,7 @@ github_user = "me"
 			AgentCommand:  []string{filepath.Join(home, "bin/claude"), "--verbose"},
 			SecondCommand: []string{"codex", "--no-daemon"},
 			Env:           map[string]string{"GH_CONFIG_DIR": filepath.Join(home, ".config/gh-work"), "MODE": "x", "HOMEBREW_PREFIX": "/brew"},
+			MaxSessions:   7,
 			scanDepth:     2,
 			exclude:       []string{"old-repo"},
 			overrides:     []fileProject{{Path: "backend", Workspace: "services", Description: "API and jobs"}},
@@ -112,6 +114,7 @@ github_user = "me"
 			AgentCommand:  []string{"claude"},
 			Env:           map[string]string{},
 			CloseAfter:    24 * time.Hour,
+			MaxSessions:   25,
 			scanDepth:     1,
 		},
 	}
@@ -253,6 +256,7 @@ func TestLoadRefusesOneHub(t *testing.T) {
 		"missing root":           {hub("work", "~/absent", "work", 7801, ""), "resolve root"},
 		"root is a file":         {hub("work", "~/file", "work", 7801, ""), "not a directory"},
 		"close_after_hours -1":   {ok("close_after_hours = -1"), "close_after_hours -1"},
+		"max_sessions 0":         {ok("max_sessions = 0"), "max_sessions 0"},
 		"scan_depth 0":           {ok("scan_depth = 0"), "scan_depth 0"},
 		"empty router command":   {ok("[hubs.work.router]\ncommand = []"), "router.command has no program"},
 		"empty agent program":    {ok("[hubs.work.agent]\ncommand = [\"\"]"), "agent.command has no program"},

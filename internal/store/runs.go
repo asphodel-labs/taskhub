@@ -158,11 +158,33 @@ func (s *Store) LastSession(ctx context.Context, taskID int64) (string, error) {
 	return id, nil
 }
 
+// TaskSessions returns the sessions that were saved for the tasks, also those that agterm no longer has. The value
+// says whether the hub has decided to close the session.
+func (s *Store) TaskSessions(ctx context.Context) (sessions map[string]bool, err error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT session_id, max(closing) FROM runs WHERE task_id IS NOT NULL AND session_id <> '' GROUP BY session_id`)
+	if err != nil {
+		return nil, fmt.Errorf("read the sessions of tasks: %w", err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	sessions = map[string]bool{}
+	for rows.Next() {
+		var id string
+		var closing bool
+		if err := rows.Scan(&id, &closing); err != nil {
+			return nil, fmt.Errorf("read the sessions of tasks: %w", err)
+		}
+		sessions[id] = closing
+	}
+	return sessions, rows.Err()
+}
+
 // ForgetSession forgets a session of a task that agterm no longer has, and the older ones of the task. A
-// session of a later run stays, and so does that of a run that has not ended.
+// session of a later run stays, and so does that of a run that has not ended, and an older one that the hub could
+// not close: it can still be open.
 func (s *Store) ForgetSession(ctx context.Context, taskID int64, sessionID string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		_, err := change(ctx, tx, "forget session", `UPDATE runs SET session_id = '' WHERE task_id = ?1 AND state = 'ended' AND session_id <> ''
+			AND (session_id = ?2 OR closing = 0)
 			AND (started_at, rowid) <= (SELECT started_at, rowid FROM runs WHERE task_id = ?1 AND session_id = ?2 ORDER BY started_at DESC, rowid DESC LIMIT 1)`,
 			taskID, sessionID)
 		return err
@@ -484,7 +506,7 @@ func (s *Store) EndRun(ctx context.Context, runID, reason string, log LogRead) e
 
 // EndFinished ends a run as EndRun does, if MayClose still allows it, and says whether it did. After that
 // the hub closes the session: a later text of the user starts a new run in a new session.
-func (s *Store) EndFinished(ctx context.Context, runID, reason string, log LogRead, idleSince time.Time, old bool) (ended bool, err error) {
+func (s *Store) EndFinished(ctx context.Context, runID, reason string, log LogRead, idleSince time.Time, rule CloseRule) (ended bool, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		run, err := runIn(ctx, tx, runID, RunActive)
 		if err != nil {
@@ -493,7 +515,7 @@ func (s *Store) EndFinished(ctx context.Context, runID, reason string, log LogRe
 		if log.Path != run.LogPath || log.From != run.LogOffset {
 			return fmt.Errorf("run %s: %w", runID, ErrLogMoved)
 		}
-		if ended, err = mayClose(ctx, tx, runID, idleSince, old); err != nil || !ended {
+		if ended, err = mayClose(ctx, tx, runID, idleSince, rule); err != nil || !ended {
 			return err
 		}
 		if _, err := change(ctx, tx, "mark session", `UPDATE runs SET closing = 1 WHERE id = ?`, runID); err != nil {

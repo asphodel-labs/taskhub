@@ -172,14 +172,11 @@ func (e *Engine) Pass(ctx context.Context) error {
 	sessions := localSessions(tree)
 
 	var errs []error
-	for _, task := range work.New {
-		run, err := e.Store.StartRun(ctx, task.ID)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("task %d: %w", task.ID, err))
-			continue
-		}
-		work.Runs = append(work.Runs, run)
+	runs, makeRoom, err := e.startTasks(ctx, work, sessions)
+	if err != nil {
+		errs = append(errs, err)
 	}
+	work.Runs = append(work.Runs, runs...)
 	if startRouter {
 		run, started, err := e.startRouter(ctx, hubSession, sessions)
 		if err != nil {
@@ -188,14 +185,21 @@ func (e *Engine) Pass(ctx context.Context) error {
 			work.Runs = append(work.Runs, run)
 		}
 	}
+	var followed []store.Run
 	for _, run := range work.Runs {
 		err := e.follow(ctx, run, sessions)
 		if err == nil {
-			err = e.closeFinished(ctx, run, tree)
+			followed = append(followed, run)
+			var ended bool
+			ended, err = e.closeFinished(ctx, run, tree)
+			makeRoom = makeRoom && !ended
 		}
 		if err != nil && !errors.Is(err, store.ErrRunNotActive) { // a hook has ended the run
 			errs = append(errs, fmt.Errorf("run %s of task %d: %w", run.ID, run.TaskID, err))
 		}
+	}
+	if makeRoom {
+		errs = append(errs, e.closeEarly(ctx, followed, tree))
 	}
 	return errors.Join(append(errs, e.showPage(ctx, hubSession, sessions), e.showStatus(ctx, work, hubSession, sessions))...)
 }

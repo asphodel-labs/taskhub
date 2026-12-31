@@ -618,3 +618,37 @@ func confirmTask(t *testing.T, s *Store, id int64) {
 		t.Fatal(err)
 	}
 }
+
+// TestQueueIsNoWork: the time in which a task waits for a session is no time worked, the first time and after it was reopened.
+func TestQueueIsNoWork(t *testing.T) {
+	s := newStore(t)
+	back := func() { // as if a minute had passed
+		t.Helper()
+		mustExec(t, s, `UPDATE tasks SET created_at = created_at - 60000`)
+		mustExec(t, s, `UPDATE pauses SET started_at = started_at - 60000, ended_at = ended_at - 60000`)
+	}
+	about := func(when string, want int64, open bool) {
+		t.Helper()
+		got := card(t, s, 1)
+		if got.Waited < want || got.Waited > want+5_000 || (got.ClosedAt != 0) != open {
+			t.Errorf("%s: waited = %d, since %d, want about %d", when, got.Waited, got.ClosedAt, want)
+		}
+	}
+	id := newTask(t, s)
+	back()
+	about("queued", 60_000, true)
+	c := activeRun(t, s, id)
+	back()
+	about("runs", 60_000, false)
+	endRunNow(t, s, c.RunID)
+	if err := s.SetTaskState(t.Context(), id, TaskNew); err != nil {
+		t.Fatal(err)
+	}
+	back()
+	about("queued again", 120_000, true)
+	if _, err := s.StartRun(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	back()
+	about("runs again", 120_000, false)
+}

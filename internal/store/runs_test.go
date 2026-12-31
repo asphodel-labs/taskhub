@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -487,7 +488,7 @@ func TestNoteWithoutProof(t *testing.T) {
 			}
 			endTurn(t, s, next)
 			confirmTask(t, s, 1)
-			if may, err := s.MayClose(ctx, next.RunID, time.Now().Add(time.Hour), false); err != nil || !may {
+			if may, err := s.MayClose(ctx, next.RunID, time.Now().Add(time.Hour), CloseUnused); err != nil || !may {
 				t.Errorf("may close = %v, %v, want true: the old note waits for nobody", may, err)
 			}
 		})
@@ -1035,7 +1036,7 @@ func TestEndFinished(t *testing.T) {
 	since := time.Now().Add(time.Hour)
 	end := func(log LogRead, idleSince time.Time, want bool, wantErr error) {
 		t.Helper()
-		ended, err := s.EndFinished(t.Context(), r.ID, "", log, idleSince, false)
+		ended, err := s.EndFinished(t.Context(), r.ID, "", log, idleSince, CloseUnused)
 		if ended != want || !errors.Is(err, wantErr) {
 			t.Errorf("ended = %v, %v, want %v, %v", ended, err, want, wantErr)
 		}
@@ -1077,7 +1078,7 @@ func TestMayCloseOld(t *testing.T) {
 	mustExec(t, s, `UPDATE runs SET turn_ended_at = 900`)
 	check := func(what string, at int64, want bool) {
 		t.Helper()
-		if may, err := s.MayClose(t.Context(), c.RunID, time.UnixMilli(at), true); err != nil || may != want {
+		if may, err := s.MayClose(t.Context(), c.RunID, time.UnixMilli(at), CloseOld); err != nil || may != want {
 			t.Errorf("%s: may close = %v, %v, want %v", what, may, err, want)
 		}
 	}
@@ -1091,4 +1092,21 @@ func TestMayCloseOld(t *testing.T) {
 	check("confirmed by an older version", 1400, true)
 	mustExec(t, s, `UPDATE runs SET turn_ended_at = 1800`)
 	check("worked later", 1700, false)
+}
+
+// A session that the hub could not close can still be open after the next one of the task is gone.
+func TestForgetSessionKeepsClosing(t *testing.T) {
+	s := newStore(t)
+	id := newTask(t, s)
+	mustExec(t, s, `INSERT INTO runs (id, task_id, state, session_id, closing, started_at) VALUES
+		('a', 1, 'ended', 'stuck', 1, 1), ('b', 1, 'ended', 'old', 0, 2), ('c', 1, 'ended', 'last', 1, 3)`)
+	if err := s.ForgetSession(t.Context(), id, "last"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.TaskSessions(t.Context()); err != nil || !maps.Equal(got, map[string]bool{"stuck": true}) {
+		t.Errorf("sessions = %v, %v, want only the one that is still closing", got, err)
+	}
+	if got, err := s.LastSession(t.Context(), id); err != nil || got != "" {
+		t.Errorf("session = %q, %v, want none to use again", got, err)
+	}
 }

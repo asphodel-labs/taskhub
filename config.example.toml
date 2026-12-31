@@ -15,6 +15,7 @@ github_user = "octocat-work"   # account that gh is logged in to, see: gh auth s
 # Optional, with the default:
 # scan_depth = 1               # how many folders deep to look for git repositories
 # close_after_hours = 24       # when the session of a done task closes by itself, 0 for never
+# max_sessions = 25            # how many task sessions may be open at once; more tasks wait
 
 # Optional, examples:
 # theme = "TokyoNight"         # colors of the page; without it those of agterm. Names: agtermctl theme list

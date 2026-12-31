@@ -39,7 +39,7 @@ test('what is left after a task is finished', () => {
 test('status of each state', () => {
   const steps = ['read', 'write'];
   for (const [change, key, label, text] of [
-    [{ state: 'new' }, 'starting', 'Starting', 'A session with an agent opens'],
+    [{ state: 'new' }, 'queued', 'Queued', 'Waits for a free session'],
     [{ state: 'opening' }, 'starting', 'Starting', 'A session with an agent opens'],
     [{ stage: '', phrase: '' }, 'working', 'Working', ''],
     [{}, 'implementing', 'Implementing', 'Writes it'],

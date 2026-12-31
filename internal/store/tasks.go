@@ -133,12 +133,13 @@ func (s *Store) Estimates(ctx context.Context, id int64) (estimates []Estimate, 
 }
 
 func createTask(ctx context.Context, tx *sql.Tx, title, projectPath string) (id int64, err error) {
+	now := nowMS()
 	err = tx.QueryRowContext(ctx, `INSERT INTO tasks (title, project_path, created_at) VALUES (?, ?, ?) RETURNING id`,
-		title, projectPath, nowMS()).Scan(&id)
+		title, projectPath, now).Scan(&id)
 	if err != nil {
 		return 0, fmt.Errorf("create task: %w", err)
 	}
-	return id, nil
+	return id, startPause(ctx, tx, id, now) // until it gets a run
 }
 
 func getTask(ctx context.Context, q querier, id int64) (Task, error) {
@@ -181,8 +182,10 @@ func setTaskState(ctx context.Context, tx *sql.Tx, id int64, to TaskState) error
 		case RunActive:
 			to = TaskRunning
 		}
-		if _, err := change(ctx, tx, "end pause", `UPDATE pauses SET ended_at = ? WHERE task_id = ? AND ended_at IS NULL`, nowMS(), id); err != nil {
-			return err
+		if to != TaskNew { // otherwise the task waits for a session
+			if err := endPause(ctx, tx, id); err != nil {
+				return err
+			}
 		}
 		if _, err := change(ctx, tx, "reopen task",
 			`UPDATE tasks SET state = ?, result = '', result_kind = '', reported = 0, unread = 0, finished_at = NULL,
@@ -218,12 +221,20 @@ func setTaskState(ctx context.Context, tx *sql.Tx, id int64, to TaskState) error
 		}
 		return startPause(ctx, tx, id, nowMS())
 	default:
+		if err := endPause(ctx, tx, id); err != nil {
+			return err
+		}
 		_, err = change(ctx, tx, "change task state", `UPDATE tasks SET state = ? WHERE id = ?`, to, id)
 		return err
 	}
 }
 
-// startPause records that nobody works on a task from now on. The time until it is reopened is not work.
+func endPause(ctx context.Context, tx *sql.Tx, id int64) error {
+	_, err := change(ctx, tx, "end pause", `UPDATE pauses SET ended_at = ? WHERE task_id = ? AND ended_at IS NULL`, nowMS(), id)
+	return err
+}
+
+// startPause records that nobody works on a task from now on. The time until it has a run again is not work.
 func startPause(ctx context.Context, tx *sql.Tx, id, now int64) error {
 	_, err := change(ctx, tx, "start pause", `INSERT INTO pauses (task_id, started_at) VALUES (?, ?)`, id, now)
 	return err

@@ -123,7 +123,8 @@ github_user = "octocat"
 | `port` | Local port of the page. Each hub has its own | required |
 | `theme` | Colors of the page: the name of a theme from `agtermctl theme list`, such as `"TokyoNight"`. It does not change the terminals. Colors that are hard to read on the background of the theme are changed until they can be read | the theme that agterm uses |
 | `scan_depth` | How many folders deep to look for projects | `1` |
-| `close_after_hours` | Hours after which the session of a done task closes by itself, see [docs/usage.md](docs/usage.md). `0` means never, except for a session that you never opened and that has no second agent, and for a review whose pull request was merged | `24` |
+| `close_after_hours` | Hours after which the session of a done task closes by itself, see [docs/usage.md](docs/usage.md). `0` means never, except for a session that you never opened and that has no second agent, and for a review whose pull request was merged. A task that waits for a session can close one earlier, see `max_sessions` | `24` |
+| `max_sessions` | How many sessions of tasks the hub has open at once, at least 1. More tasks wait, and sessions of done tasks close earlier, also if `close_after_hours` is `0`, see [docs/usage.md](docs/usage.md). A second agent does not count extra. macOS allows 511 terminals by default (`sysctl kern.tty.ptmx_max`); on one Mac each pane used 2, so a task with a second agent used 4 | `25` |
 | `exclude` | Folders to leave out, relative to `root` | none |
 | `router.command` | Command of the router. Only `--model` and `--effort` may follow the program | `["claude", "--model", "opus", "--effort", "low"]` |
 | `agent.command` | Command of the agent of a task, with any options | `["claude"]` |

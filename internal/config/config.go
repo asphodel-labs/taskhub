@@ -20,9 +20,10 @@ import (
 )
 
 const (
-	defaultScanDepth  = 1
-	defaultWorkspace  = "projects"
-	defaultCloseAfter = 24 * time.Hour
+	defaultScanDepth   = 1
+	defaultWorkspace   = "projects"
+	defaultCloseAfter  = 24 * time.Hour
+	defaultMaxSessions = 25
 )
 
 var (
@@ -64,6 +65,8 @@ type Hub struct {
 	SecondCommand []string
 	// CloseAfter is how long the session of a done task stays open after its last use; 0 means until the user closes it.
 	CloseAfter time.Duration
+	// MaxSessions is how many sessions of tasks may be open at once; more tasks wait.
+	MaxSessions int
 	// Env is the extra environment of the hub's sessions.
 	Env map[string]string
 
@@ -101,6 +104,7 @@ type fileHub struct {
 	ScanDepth  *int              `toml:"scan_depth"`
 	Exclude    []string          `toml:"exclude"`
 	CloseAfter *int              `toml:"close_after_hours"`
+	MaxOpen    *int              `toml:"max_sessions"`
 	Router     fileRouter        `toml:"router"`
 	Agent      fileAgent         `toml:"agent"`
 	Env        map[string]string `toml:"env"`
@@ -320,6 +324,7 @@ func newHub(name string, fh fileHub, home string) (Hub, error) {
 		Port:            fh.Port,
 		Env:             map[string]string{},
 		CloseAfter:      defaultCloseAfter,
+		MaxSessions:     defaultMaxSessions,
 		scanDepth:       defaultScanDepth,
 		overrides:       slices.Clone(fh.Projects),
 	}
@@ -340,6 +345,11 @@ func newHub(name string, fh fileHub, home string) (Hub, error) {
 			return Hub{}, fmt.Errorf("close_after_hours %d must be at least 0", *fh.CloseAfter)
 		}
 		hub.CloseAfter = time.Duration(*fh.CloseAfter) * time.Hour
+	}
+	if fh.MaxOpen != nil {
+		if hub.MaxSessions = *fh.MaxOpen; hub.MaxSessions < 1 {
+			return Hub{}, fmt.Errorf("max_sessions %d must be at least 1", hub.MaxSessions)
+		}
 	}
 	if hub.RouterCommand, err = command("router.command", fh.Router.Command, defaultRouterCommand, home); err != nil {
 		return Hub{}, err

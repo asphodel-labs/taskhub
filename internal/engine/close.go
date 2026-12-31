@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -15,7 +17,7 @@ import (
 // reads the log after the end of the run.
 const logTime = 5 * time.Second
 
-// secondQuiet is how long a review with a second agent stays open after its pull request was merged and nobody had it open.
+// secondQuiet is how long a session with a second agent stays open after its last use, if it closes before it is old.
 // Nothing says for sure that the second agent is idle.
 const secondQuiet = time.Hour
 
@@ -26,63 +28,109 @@ const reasonFinished = "The task is finished, so the hub closes its session."
 // the session that is saved for the run is closed. Whatever is unclear keeps it open. The run ends before
 // that, in the transaction that checks the task: a text that comes later gets a new session. If the session
 // is used in the meantime or cannot be closed, or the server stops in between, it stays open for the user to close.
-func (e *Engine) closeFinished(ctx context.Context, run store.Run, tree *agterm.Tree) error {
+// It says whether the run has ended.
+func (e *Engine) closeFinished(ctx context.Context, run store.Run, tree *agterm.Tree) (ended bool, err error) {
 	if run.TaskID == 0 || run.State != store.RunActive {
-		return nil
+		return false, nil
 	}
 	merged, err := e.Store.ReviewMerged(ctx, run.TaskID)
 	if err != nil {
-		return err
+		return false, err
 	}
-	idleSince, old := e.now().Add(-logTime), false
-	unneeded := unusedSession
-	if merged || !unusedSession(tree, run) {
-		if e.Hub.CloseAfter == 0 && !merged {
-			return nil
-		}
-		old = true
-		if !merged {
-			idleSince = e.now().Add(-e.Hub.CloseAfter)
-		} else if session, _ := freeSession(tree, run); session.HasSplit || len(session.Panes) > 1 {
-			idleSince = e.now().Add(-secondQuiet)
-		}
-		unneeded = func(tree *agterm.Tree, run store.Run) bool {
-			return quietSession(tree, run, idleSince, len(e.Hub.SecondCommand) > 0)
-		}
-		if !unneeded(tree, run) {
-			return nil
+	if !merged && unusedSession(tree, run) {
+		return e.closeSession(ctx, run, tree, unusedSession, e.now().Add(-logTime), store.CloseUnused)
+	}
+	if e.Hub.CloseAfter == 0 && !merged {
+		return false, nil
+	}
+	idleSince := e.now().Add(-e.Hub.CloseAfter)
+	if merged {
+		idleSince = e.quietSince(tree, run)
+	}
+	return e.closeSession(ctx, run, tree, e.quiet(idleSince), idleSince, store.CloseOld)
+}
+
+// closeEarly closes one session of a done task, because another task waits for one: the one that was used longest ago. One
+// with work that is not merged closes only if no other can. One with a second agent closes only after two looks have found
+// no dialog on its screen: after a restart of the server the database does not know of one yet.
+func (e *Engine) closeEarly(ctx context.Context, runs []store.Run, tree *agterm.Tree) error {
+	usedAt := func(run store.Run) int64 {
+		session, _ := freeSession(tree, run)
+		return max(session.LastSelectedAt, run.TurnEndedAt)
+	}
+	runs = slices.DeleteFunc(slices.Clone(runs), func(r store.Run) bool {
+		session, _ := freeSession(tree, r)
+		second := e.seconds[r.ID]
+		return r.TaskID == 0 || r.State != store.RunActive || session.HasSplit && (second == nil || !second.saved)
+	})
+	slices.SortStableFunc(runs, func(a, b store.Run) int { return cmp.Compare(usedAt(a), usedAt(b)) })
+	var errs []error
+	for _, rule := range []store.CloseRule{store.CloseEarly, store.CloseEarlyUnmerged} {
+		for _, run := range runs {
+			idleSince := e.quietSince(tree, run)
+			ended, err := e.closeSession(ctx, run, tree, e.quiet(idleSince), idleSince, rule)
+			if err != nil && !errors.Is(err, store.ErrRunNotActive) { // a hook has ended the run
+				errs = append(errs, fmt.Errorf("make room: run %s of task %d: %w", run.ID, run.TaskID, err))
+			}
+			if ended {
+				return errors.Join(errs...)
+			}
 		}
 	}
-	if may, err := e.Store.MayClose(ctx, run.ID, idleSince, old); err != nil || !may {
-		return err
+	return errors.Join(errs...)
+}
+
+// quietSince is the time since when nobody may have used a session that closes before it is old.
+func (e *Engine) quietSince(tree *agterm.Tree, run store.Run) time.Time {
+	if session, _ := freeSession(tree, run); session.HasSplit || len(session.Panes) > 1 {
+		return e.now().Add(-secondQuiet)
+	}
+	return e.now().Add(-logTime)
+}
+
+func (e *Engine) quiet(since time.Time) func(*agterm.Tree, store.Run) bool {
+	return func(tree *agterm.Tree, run store.Run) bool {
+		return quietSession(tree, run, since, len(e.Hub.SecondCommand) > 0)
+	}
+}
+
+// closeSession ends a run and closes its session, if unneeded and the database allow it. After an error the run can have
+// ended too.
+func (e *Engine) closeSession(ctx context.Context, run store.Run, tree *agterm.Tree, unneeded func(*agterm.Tree, store.Run) bool,
+	idleSince time.Time, rule store.CloseRule) (ended bool, err error) {
+	if !unneeded(tree, run) {
+		return false, nil
+	}
+	if may, err := e.Store.MayClose(ctx, run.ID, idleSince, rule); err != nil || !may {
+		return false, err
 	}
 	run, err = e.Store.Run(ctx, run.ID) // this pass has read its log
 	if err != nil {
-		return err
+		return false, err
 	}
 	log, err := claudelog.Read(run)
 	if err != nil {
-		return err
+		return false, err
 	}
 	// it can have changed since the start of the pass
 	if tree, err = e.window.Tree(ctx); err != nil || !unneeded(tree, run) {
-		return err
+		return false, err
 	}
-	ended, err := e.Store.EndFinished(ctx, run.ID, reasonFinished, log, idleSince, old)
+	ended, err = e.Store.EndFinished(ctx, run.ID, reasonFinished, log, idleSince, rule)
 	if errors.Is(err, store.ErrLogMoved) {
-		return nil // the next pass tries again
+		return false, nil // the next pass tries again
 	}
 	if err != nil || !ended {
-		return err
+		return false, err
 	}
 	// the transaction can have waited for another writer; the user can still close a session that stays
 	if tree, err = e.window.Tree(ctx); err != nil || !unneeded(tree, run) {
-		return err
+		return true, err
 	}
 	if err := e.window.Close(ctx, run.SessionID); err != nil {
-		return err
+		return true, err
 	}
-	return e.Store.ForgetSession(ctx, run.TaskID, run.SessionID)
+	return true, e.Store.ForgetSession(ctx, run.TaskID, run.SessionID)
 }
 
 // unusedSession says whether the tree shows that the user has never opened the session of a run, that no

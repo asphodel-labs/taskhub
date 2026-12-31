@@ -131,6 +131,81 @@ func TestDiffEnds(t *testing.T) {
 	}
 }
 
+// TestDiffWithoutClone: git fails in the clone of an open review, for example because the user has moved it.
+func TestDiffWithoutClone(t *testing.T) {
+	h, a := newDiffHub(t)
+	h.must(h.store.SaveInbox(t.Context(), []store.InboxItem{
+		{URL: "https://github.com/O/r/pull/7", Kind: store.InboxPull, Reason: store.InboxReview, ProjectPath: "/p"},
+		{URL: "https://github.com/o/q/pull/9", Kind: store.InboxPull, Reason: store.InboxReview, ProjectPath: "/q"}}, ""))
+	h.active(0)
+	h.addNote("n1", "why?", 3)
+	h.post(http.StatusOK, "/api/inbox/1/diff", "")
+	a.gh.set(func() { a.gh.broken = func(clone string) bool { return clone == "/p" } })
+
+	const known, first, second = `{"path":"a.txt","side":"new","lines":"2-3","text":"why?"}`, `{"path":"a.txt","side":"new","lines":"1","text":"one"}`, `{"path":"a.txt","side":"old","lines":"9","text":"far"}`
+	a.replies["show"] = `{"id":"R","review":{"id":"R","state":"open","answer":{"notes":[` + known + "," + first + "," + second + `]}}}`
+	for range 2 {
+		h.must(h.server.readDiffs(t.Context()))
+	}
+	want := []string{`RIGHT a.txt:1-1 "" one`, `RIGHT a.txt:2-3 "<two>\nthree" why?`, `LEFT a.txt:9-9 "" far`}
+	if got := h.pullNotes(); !slices.Equal(got, want) {
+		t.Errorf("notes = %q\nwant %q", got, want)
+	}
+	if len(h.failed) != 1 || !strings.Contains(h.failed[0], "review R: git: fatal: cannot change to '/p'") {
+		t.Errorf("reported %q, want the failure once", h.failed)
+	}
+
+	// the user writes one more and submits, and then opens another pull request
+	a.replies["show"] = `{"id":"R","review":{"id":"R","state":"submitted","answer":{"by":"user","notes":[` + known + "," + first + "," + second + `,{"path":"a.txt","side":"new","lines":"2","text":"last"}]}}}`
+	a.replies["open"] = `{"id":"S"}`
+	items := h.state().Inbox.Items
+	other := items[slices.IndexFunc(items, func(i inboxItemJSON) bool { return i.URL == "https://github.com/o/q/pull/9" })]
+	h.post(http.StatusOK, fmt.Sprintf("/api/inbox/%d/diff", other.ID), "")
+	item, err := h.store.InboxItem(t.Context(), 1)
+	h.must(err)
+	if item.Submitted != "R" || item.Notes != 4 {
+		t.Errorf("after submit = %+v, want 4 notes", item)
+	}
+	if open, err := h.store.PullReviews(t.Context()); err != nil || len(open) != 1 || open[0].ID != "S" {
+		t.Errorf("open reviews = %+v, %v, want only the new one", open, err)
+	}
+
+	// the clone is back: a note without its lines is sent only in the text, and does not stop the others
+	a.gh.set(func() { a.gh.broken = nil })
+	var c changesJSON
+	h.must(json.Unmarshal([]byte(h.do("GET", ofPull, "").body), &c))
+	ids := map[string]string{}
+	for _, n := range c.Notes {
+		ids[n.Text] = n.ID
+		if n.Fits != (n.Text == "why?") || n.Hidden {
+			t.Errorf("note %q: fits %v, hidden %v", n.Text, n.Fits, n.Hidden)
+		}
+	}
+	h.post(http.StatusConflict, ofPull+"/send", "%s", sendBody(fmt.Sprintf(`{"id":%q,"version":1}`, ids["one"])))
+	h.post(http.StatusOK, ofPull+"/send", "%s", sendBody(fmt.Sprintf(`{"id":%q,"version":1},{"id":%q,"version":1,"in_text":true}`, ids["why?"], ids["one"])))
+	if got, want := h.pullNotes(), []string{`RIGHT a.txt:2-2 "" last`, `LEFT a.txt:9-9 "" far`}; !slices.Equal(got, want) {
+		t.Errorf("notes after sending = %q, want %q", got, want)
+	}
+}
+
+// TestDiffTooSlow: the time for a pass is over while git reads the lines of a new note.
+func TestDiffTooSlow(t *testing.T) {
+	h, a := newDiffHub(t)
+	h.active(0)
+	h.post(http.StatusOK, "/api/inbox/1/diff", "")
+	a.replies["show"] = `{"id":"R","review":{"id":"R","state":"submitted","answer":{"by":"user","notes":[{"path":"a.txt","side":"new","lines":"2","text":"late"}]}}}`
+	ctx, cancel := context.WithCancel(t.Context())
+	a.gh.set(func() { a.gh.broken = func(string) bool { cancel(); return true } })
+	if err := h.server.readDiffs(ctx); err == nil || len(h.failed) != 0 || len(h.pullNotes()) != 0 || h.open() != 1 {
+		t.Errorf("read = %v, reported %q, notes %q, %d open reviews; want an error and another try", err, h.failed, h.pullNotes(), h.open())
+	}
+	a.gh.set(func() { a.gh.broken = nil })
+	h.must(h.server.readDiffs(t.Context()))
+	if got, want := h.pullNotes(), []string{`RIGHT a.txt:2-2 "<two>" late`}; !slices.Equal(got, want) || h.open() != 0 {
+		t.Errorf("notes = %q, %d open reviews, want %q and none", got, h.open(), want)
+	}
+}
+
 func (h *hub) open() int {
 	h.Helper()
 	open, err := h.store.PullReviews(h.Context())

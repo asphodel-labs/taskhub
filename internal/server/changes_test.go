@@ -34,6 +34,7 @@ type changesGH struct {
 	body    string                                  // the description
 	sent    []string                                // what went to GitHub to change it
 	answer  func() (stdout, stderr string, _ error) // to these calls, if set. A text in stderr is a failure
+	broken  func(clone string) bool                 // says whether git fails there, if set
 }
 
 func (g *changesGH) Run(_ context.Context, stdin, name string, args ...string) (string, string, int, error) {
@@ -41,6 +42,8 @@ func (g *changesGH) Run(_ context.Context, stdin, name string, args ...string) (
 	defer g.Unlock()
 	call := strings.Join(args, " ")
 	switch {
+	case name == "git" && g.broken != nil && g.broken(args[1]):
+		return "", "fatal: cannot change to '" + args[1] + "'", 128, nil
 	case strings.HasPrefix(call, "auth"):
 		return "secret", "", 0, nil
 	case name == "gh" && (strings.Contains(call, "/reviews") || strings.Contains(call, "/replies") || strings.Contains(stdin, "mutation")):

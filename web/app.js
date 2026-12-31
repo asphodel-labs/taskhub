@@ -1516,9 +1516,9 @@ const isBusy = () => review.shown() || form.shown() || $('dialog').open || $('se
 
 /** After the user has submitted the review that this page has opened, asks whether its notes go to GitHub. Also shows once the notes of
  * each review whose pull request the page does not have any more, whoever opened it. While something else is open, also the changes of
- * another pull request, this waits: each poll tries again. */
+ * another pull request, this waits: each poll tries again. It also waits for a running click, whose question would come over this one. */
 function followDiff() {
-  if (isBusy()) {
+  if (isBusy() || running.size > 0) {
     return;
   }
   const open = changes.shown() ? changes.name() : '';
@@ -1530,8 +1530,8 @@ function followDiff() {
     }
     return;
   }
-  // the next key of a user who types would close the dialog, the question of a running click would replace it, and nobody sees a tab in the background
-  if (document.activeElement?.matches('textarea, input') || running.size > 0 || document.hidden) {
+  // the next key of a user who types would close the dialog, and nobody sees a tab in the background
+  if (document.activeElement?.matches('textarea, input') || document.hidden) {
     return;
   }
   const left = shownLeft.next(state.inbox.left, open);

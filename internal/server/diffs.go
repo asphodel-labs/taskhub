@@ -206,7 +206,8 @@ func (s *Server) readDiff(ctx context.Context, r store.PullReview) error {
 	return s.Store.EndPullReview(ctx, r, store.ReviewSubmitted)
 }
 
-// fromReview gives each new note the lines that it is about.
+// fromReview gives each new note the lines that it is about. If git cannot read them, for example because the clone was moved,
+// the note has none: it must not get lost, and the review must end.
 func (s *Server) fromReview(ctx context.Context, r store.PullReview, notes []agterm.ReviewNote) ([]store.ReviewedNote, error) {
 	known := map[store.ReviewPlace]string{}
 	for _, n := range r.Notes {
@@ -220,8 +221,11 @@ func (s *Server) fromReview(ctx context.Context, r store.PullReview, notes []agt
 		if note.Line > 0 && known[note.ReviewPlace] != n.Text {
 			if files == nil {
 				list, err := diff.Files(ctx)
-				if err != nil {
+				if err != nil && ctx.Err() != nil { // the next pass tries again
 					return nil, err
+				}
+				if err != nil {
+					s.Report(fmt.Errorf("read the lines of new notes in the review %s: %w", r.ID, err))
 				}
 				files = map[string]pullreview.File{}
 				for _, f := range list {

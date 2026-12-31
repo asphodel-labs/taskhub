@@ -175,6 +175,7 @@ func (s *Store) ResetCountdowns(ctx context.Context) error {
 // in the background or could be running unnoticed, no question, offer or text of the task is open, and the user
 // has confirmed the result. Another rule than CloseUnused does not need "finish", but can ask for more. After the end of a
 // run its background work is over too, but its Claude must be gone: after /clear it goes on without the task.
+// If it has never ended a turn, its start counts instead, except for CloseUnused.
 func (s *Store) MayClose(ctx context.Context, runID string, idleSince time.Time, rule CloseRule) (bool, error) {
 	return mayClose(ctx, s.db, runID, idleSince, rule)
 }

@@ -40,7 +40,7 @@ func (e *Engine) closeFinished(ctx context.Context, run store.Run, tree *agterm.
 	}
 	if !merged && unusedSession(tree, run) {
 		ended, err := e.closeSession(ctx, run, tree, unusedSession, e.now().Add(-logTime), store.CloseUnused)
-		if ended || err != nil {
+		if ended || err != nil || run.State == store.RunActive { // an ended run cannot finish its turn any more
 			return ended, err
 		}
 	}

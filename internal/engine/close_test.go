@@ -622,3 +622,43 @@ func TestForgetClosedAfterClaudeEnded(t *testing.T) {
 		t.Error("the hub still asks agterm")
 	}
 }
+
+// agterm does not close the session of an ended run. The hub does not try again.
+func TestCloseAfterClaudeEndedFails(t *testing.T) {
+	w := newWorld(t, secondAgent)
+	run := w.visited()
+	w.exited(run)
+	w.clock += 25 * time.Hour
+	w.before = func(command string) error {
+		if command == "session close" {
+			return errors.New("no answer")
+		}
+		return nil
+	}
+	if err := w.engine.Pass(t.Context()); err == nil {
+		t.Error("pass without an error")
+	}
+	w.before = nil
+	w.restartServer()
+	w.passes()
+	w.wantClosed()
+}
+
+// A later run works in the session of an ended one. Only the later one decides whether it closes.
+func TestEndedRunBeforeLaterOne(t *testing.T) {
+	w := newWorld(t, secondAgent)
+	first := w.visited()
+	w.exited(first)
+	w.must(w.store.SetTaskState(t.Context(), first.TaskID, store.TaskNew))
+	_, err := w.store.StartRun(t.Context(), first.TaskID)
+	w.must(err, w.store.SetRunSession(t.Context(), w.run(first.TaskID).ID, first.SessionID, first.PaneID))
+	w.launch(w.run(first.TaskID))
+	w.bind(w.run(first.TaskID))
+	run := w.run(first.TaskID)
+	w.finish(run)
+	w.must(w.store.EndTurn(t.Context(), callerOf(run), "", 1)) // something runs in the background
+	w.runs(run, "claude", "--settings", "/data/agent-settings.json")
+	w.clock += 25 * time.Hour
+	w.passes()
+	w.wantClosed()
+}

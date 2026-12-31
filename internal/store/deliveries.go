@@ -253,6 +253,38 @@ func (s *Store) Discard(ctx context.Context, messageID, deliveryID int64) error 
 	})
 }
 
+// DiscardBlocking gives up the uncertain messages that hold up a waiting one, so that it can go, also those that could
+// be sent again. One that already waits to be sent again stays. upTo is the newest attempt that the user saw: a later
+// one is not given up.
+func (s *Store) DiscardBlocking(ctx context.Context, messageID, upTo int64) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		m, err := getMessage(ctx, tx, messageID)
+		if err != nil {
+			return err
+		}
+		ids, err := queryInts(ctx, tx, `SELECT deliveries.id FROM deliveries JOIN messages ON messages.id = message_id
+			WHERE deliveries.state = 'uncertain' AND resend = 0 AND recipient = ?1 AND (?1 = 'router' OR task_id = ?2) AND deliveries.id <= ?3`,
+			m.Recipient, m.TaskID, upTo)
+		if err != nil {
+			return err
+		}
+		reason := reasonDiscarded
+		if m.Recipient == ToRouter {
+			reason = reasonDiscardedRouter
+		}
+		for _, id := range ids {
+			d, err := scanDelivery(tx.QueryRowContext(ctx, selectDelivery+` WHERE id = ?`, id))
+			if err != nil {
+				return err
+			}
+			if err := giveUp(ctx, tx, d, reason); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // giveUp closes the uncertain delivery of a message that nobody will send again.
 func giveUp(ctx context.Context, tx *sql.Tx, d Delivery, reason string) error {
 	if err := setDelivery(ctx, tx, d, DeliveryClosed, MessageUnsent); err != nil {

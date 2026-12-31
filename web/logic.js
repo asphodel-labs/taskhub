@@ -769,7 +769,7 @@ export function cardTitle(source, author, document) {
 }
 
 /** Returns what the page says about the way of a text, or null. held is from heldUp. do of a button is the action in
- * app.js, help says in plain words what it does. */
+ * app.js, help says in plain words what it does, data is what the action needs besides the text itself. */
 export function mark(entry, held) {
   const router = entry.recipient === 'router';
   const reader = router ? 'the router' : 'the agent';
@@ -779,7 +779,11 @@ export function mark(entry, held) {
       if (entry.author === 'system' && entry.kind === 'note') {
         return null; // about another task, and holds up nothing
       }
-      return { tone: 'wait', title: 'Waits', text: held || entry.reason || `It goes to ${reader} as soon as possible.`, buttons, session: true };
+      if (held?.by) {
+        buttons.push({ do: 'blocker', label: 'Show that text', help: 'Goes to it. You can decide there what happens to it.', data: { blocker: held.by.id } },
+          { do: 'unblock', label: 'Send without it', help: 'Discards that text, so that all texts that wait can go. It stays here, marked as discarded.', data: { delivery: held.by.delivery } });
+      }
+      return { tone: 'wait', title: 'Waits', text: held?.why || entry.reason || `It goes to ${reader} as soon as possible.`, buttons, session: true };
     case 'sending':
       return { tone: 'wait', title: 'Is being sent', text: '', buttons, session: false };
     case 'unsent':
@@ -807,18 +811,23 @@ export function mark(entry, held) {
   return router && entry.author === 'user' && entry.state === 'delivered' ? routed(entry) : null;
 }
 
-/** Returns why texts cannot go now that would go otherwise, by the number of the text. lost says that the agent of their
- * task has ended. */
+/** Returns why texts cannot go now that would go otherwise, by the number of the text. by is there if the user must
+ * decide first: the id of the first text to decide about, and the newest delivery of all of them. lost says that the
+ * agent of their task has ended. */
 export function heldUp(entries, lost = false) {
-  const stopped = new Set(entries.filter((entry) => entry.state === 'uncertain' && !entry.resending).map(({ recipient }) => recipient));
-  const why = lost ? 'The agent has ended. Start again opens a new session, and this text goes there.' : 'It goes after you decide about the text that may not have been read.';
+  const stopped = new Map(); // by the reader
+  for (const { id, recipient, delivery } of entries.filter((entry) => entry.state === 'uncertain' && !entry.resending)) {
+    const first = stopped.get(recipient);
+    stopped.set(recipient, { id: first?.id ?? id, delivery: Math.max(first?.delivery ?? 0, delivery) });
+  }
   const held = new Map();
   const blocked = new Set(); // the readers for whom an earlier text waits, and says why
   for (const entry of entries) {
     if (entry.state === 'queued' && (lost || stopped.has(entry.recipient))) {
-      held.set(entry.id, why);
+      held.set(entry.id, lost ? { why: 'The agent has ended. Start again opens a new session, and this text goes there.' }
+        : { why: 'An earlier text may not have been read, and this one waits until you decide about it.', by: stopped.get(entry.recipient) });
     } else if (entry.state === 'queued' && blocked.has(entry.recipient) && !entry.reason) {
-      held.set(entry.id, 'It goes after your earlier text, which waits too.');
+      held.set(entry.id, { why: 'It goes after your earlier text, which waits too.' });
     } else if (isBlocked(entry)) {
       blocked.add(entry.recipient);
     }

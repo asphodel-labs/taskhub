@@ -208,6 +208,7 @@ func (s *Server) handler() http.Handler {
 		"/api/messages/{id}/arrived": s.arrived,
 		"/api/messages/{id}/discard": s.discard,
 		"/api/messages/{id}/dismiss": s.dismiss,
+		"/api/messages/{id}/unblock": s.unblock,
 		"/api/files/open":            s.openFile,
 		"/api/github/refresh":        s.refreshGitHub,
 		"/api/pulls/{id}/fix":        s.fixPull,

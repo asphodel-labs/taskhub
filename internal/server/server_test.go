@@ -862,6 +862,25 @@ func TestDiscard(t *testing.T) {
 	}
 }
 
+func TestUnblock(t *testing.T) {
+	h := newHub(t, "work")
+	c := h.active(h.newTask())
+	h.post(200, "/api/send", `{"key":"a","task":1,"text":"a"}`)
+	d := h.uncertain(c)
+	h.post(200, "/api/send", `{"key":"b","task":1,"text":"b"}`)
+	path := fmt.Sprintf("/api/messages/%d/unblock", h.task(1).Messages[1].ID)
+	h.post(204, path, `{"delivery":%d}`, d.ID-1) // the page did not show this attempt
+	if m := h.message(d.MessageID); m.State != store.MessageUncertain {
+		t.Errorf("message = %+v, want it uncertain", m)
+	}
+	h.post(204, path, `{"delivery":%d}`, d.ID)
+	if m := h.task(1).Messages[0]; m.State != store.MessageUnsent || !m.Discarded {
+		t.Errorf("message = %+v, want it discarded", m)
+	}
+	h.post(204, path, `{"delivery":%d}`, d.ID)
+	h.post(404, "/api/messages/99/unblock", `{"delivery":1}`)
+}
+
 // The journal must not say that autopilot has answered, if the user's words came first.
 func TestWithdrawnAnswerInJournal(t *testing.T) {
 	h := newHub(t, "work")

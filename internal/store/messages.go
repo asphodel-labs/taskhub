@@ -101,7 +101,7 @@ type Message struct {
 
 // Discarded says that nobody will send the message again, although it may have been read.
 func (m Message) Discarded() bool {
-	return m.State == MessageUnsent && (m.Reason == reasonDiscarded || m.Reason == reasonNoteOver)
+	return m.State == MessageUnsent && (m.Reason == reasonDiscarded || m.Reason == reasonDiscardedRouter || m.Reason == reasonNoteOver)
 }
 
 // Attachment is an uploaded image.

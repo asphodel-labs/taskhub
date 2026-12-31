@@ -323,6 +323,16 @@ func (s *Server) discard(r *http.Request) (any, error) {
 	return nil, s.wakeAfter(s.Store.Discard(r.Context(), id, in.Delivery))
 }
 
+// unblock gives up the texts that hold up the message. The delivery is the newest attempt of them that the page shows.
+func (s *Server) unblock(r *http.Request) (any, error) {
+	var in deliveryIn
+	id, err := s.decodeForMessage(r, &in)
+	if err != nil {
+		return nil, err
+	}
+	return nil, s.wakeAfter(s.Store.DiscardBlocking(r.Context(), id, in.Delivery))
+}
+
 func (s *Server) dismiss(r *http.Request) (any, error) {
 	var in deliveryIn
 	id, err := s.decodeForMessage(r, &in)

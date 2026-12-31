@@ -477,6 +477,55 @@ func TestResendCountsOnce(t *testing.T) {
 	}
 }
 
+// The user lets a text go without the one that may not have been read, for an agent and for the router.
+func TestDiscardBlocking(t *testing.T) {
+	for name, taskID := range map[string]int64{"agent": 1, "router": 0} {
+		t.Run(name, func(t *testing.T) {
+			s := newStore(t)
+			newTask(t, s)
+			other := activeRun(t, s, newTask(t, s))
+			kept := queue(t, s, 2, "other task")
+			markUncertain(t, s, pasted(t, s, other.RunID).ID)
+			c := activeRun(t, s, taskID)
+			lost := queue(t, s, taskID, "lost")
+			d := pasted(t, s, c.RunID)
+			markUncertain(t, s, d.ID)
+			next, last := queue(t, s, taskID, "next"), queue(t, s, taskID, "last")
+			if err := claimBy(t, s, c, WayPaste); !errors.Is(err, ErrUnresolved) {
+				t.Errorf("claim before: %v, want ErrUnresolved", err)
+			}
+			if err := s.DiscardBlocking(t.Context(), last, d.ID); err != nil {
+				t.Fatal(err)
+			}
+			wantState(t, s, lost, MessageUnsent)
+			if !message(t, s, lost).Discarded() {
+				t.Error("the page is not told that the text may have been read")
+			}
+			wantState(t, s, kept, MessageUncertain)
+			if got := paste(t, s, c.RunID).MessageID; got != next {
+				t.Errorf("message %d goes first, want %d", got, next)
+			}
+		})
+	}
+}
+
+// A text that the user has already sent again is not given up.
+func TestDiscardBlockingAfterResend(t *testing.T) {
+	s := newStore(t)
+	c := activeRun(t, s, newTask(t, s))
+	again := queue(t, s, 1, "again")
+	d := pasted(t, s, c.RunID)
+	markUncertain(t, s, d.ID)
+	next := queue(t, s, 1, "next")
+	resend(t, s, d)
+	if err := s.DiscardBlocking(t.Context(), next, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := paste(t, s, c.RunID).MessageID; got != again {
+		t.Errorf("message %d goes first, want %d", got, again)
+	}
+}
+
 func TestResendOfNoteWhileBusy(t *testing.T) {
 	s := newStore(t)
 	c := activeRun(t, s, newTask(t, s))

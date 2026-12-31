@@ -366,7 +366,7 @@ function marks(entry, session, held) {
     router ? h('p', { class: 'help' }, 'The router’s session is under this page.') : null,
     open || mark.buttons.length > 0 ? h('ul', { class: 'choices' },
       open ? h('li', {}, button('Open session', 'open', { task: entry.task }), h('span', { class: 'help' }, 'Shows what the agent sees.')) : null,
-      ...mark.buttons.map(({ do: action, label, help }) => h('li', { 'data-key': action }, button(label, action, data), h('span', { class: 'help' }, help)))) : null);
+      ...mark.buttons.map(({ do: action, label, help, data: more }) => h('li', { 'data-key': action }, button(label, action, { ...data, ...more }), h('span', { class: 'help' }, help)))) : null);
 }
 
 const actionList = (actions, whole) => (actions.length === 0 ? null : h('ul', { class: 'did' }, ...actions.map((action) => {

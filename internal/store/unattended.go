@@ -173,7 +173,8 @@ func (s *Store) ResetCountdowns(ctx context.Context) error {
 // MayClose says whether nothing in the database speaks against closing the session of a task's run: the
 // agent has called "finish" and ended its turn after that, not later than idleSince, nothing is known to run
 // in the background or could be running unnoticed, no question, offer or text of the task is open, and the user
-// has confirmed the result. Another rule than CloseUnused does not need "finish", but can ask for more.
+// has confirmed the result. Another rule than CloseUnused does not need "finish", but can ask for more. After the end of a
+// run its background work is over too, but its Claude must be gone: after /clear it goes on without the task.
 func (s *Store) MayClose(ctx context.Context, runID string, idleSince time.Time, rule CloseRule) (bool, error) {
 	return mayClose(ctx, s.db, runID, idleSince, rule)
 }
@@ -208,8 +209,9 @@ func mayClose(ctx context.Context, q querier, runID string, idleSince time.Time,
 		finished = "1"
 	}
 	err = q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM runs JOIN tasks ON tasks.id = runs.task_id
-		WHERE runs.id = ?1 AND runs.state = 'active' AND tasks.state = 'done' AND tasks.unread = 0
-		AND runs.turn = 'idle' AND runs.turn_ended_at <= ?2 AND runs.background = 0 AND `+finished+`
+		WHERE runs.id = ?1 AND runs.state <> 'starting' AND tasks.state = 'done' AND tasks.unread = 0
+		AND runs.turn = 'idle' AND (runs.turn_ended_at <= ?2 AND runs.background = 0
+			OR runs.state = 'ended' AND coalesce(runs.turn_ended_at, runs.started_at) <= ?2) AND `+finished+`
 		AND NOT EXISTS (SELECT 1 FROM questions WHERE task_id = tasks.id AND state = 'open')
 		AND NOT EXISTS (SELECT 1 FROM offers WHERE task_id = tasks.id AND state = 'open')
 		AND NOT EXISTS (SELECT 1 FROM messages WHERE task_id = tasks.id AND recipient = 'task'
@@ -218,5 +220,9 @@ func mayClose(ctx context.Context, q querier, runID string, idleSince time.Time,
 	if err != nil {
 		return false, fmt.Errorf("check whether run %s is finished: %w", runID, err)
 	}
-	return may, nil
+	if !may {
+		return false, nil
+	}
+	run, err := getRun(ctx, q, runID)
+	return err == nil && (run.State != RunEnded || !run.Claude.Running()), err
 }

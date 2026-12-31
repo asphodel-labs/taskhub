@@ -161,7 +161,7 @@ func (e *Engine) Pass(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if idle(work) && !startRouter && e.pageLost == nil && (hubSession == "" || e.status == hubStatus(work)) {
+	if idle(work) && len(work.Left) == 0 && !startRouter && e.pageLost == nil && (hubSession == "" || e.status == hubStatus(work)) {
 		return nil
 	}
 	// after the runs: a session that is saved in work and missing here is gone
@@ -196,6 +196,19 @@ func (e *Engine) Pass(ctx context.Context) error {
 		}
 		if err != nil && !errors.Is(err, store.ErrRunNotActive) { // a hook has ended the run
 			errs = append(errs, fmt.Errorf("run %s of task %d: %w", run.ID, run.TaskID, err))
+		}
+	}
+	for _, run := range work.Left {
+		var ended bool
+		if _, found := findSession(sessions, run.SessionID); found {
+			followed = append(followed, run)
+			ended, err = e.closeFinished(ctx, run, tree)
+			makeRoom = makeRoom && !ended
+		} else {
+			err = e.Store.ForgetSession(ctx, run.TaskID, run.SessionID)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("close the session of run %s of task %d: %w", run.ID, run.TaskID, err))
 		}
 	}
 	if makeRoom {

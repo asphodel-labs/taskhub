@@ -28,9 +28,9 @@ const reasonFinished = "The task is finished, so the hub closes its session."
 // the session that is saved for the run is closed. Whatever is unclear keeps it open. The run ends before
 // that, in the transaction that checks the task: a text that comes later gets a new session. If the session
 // is used in the meantime or cannot be closed, or the server stops in between, it stays open for the user to close.
-// It says whether the run has ended.
+// It says whether the hub has decided to close the session. The run can have ended before, with its Claude.
 func (e *Engine) closeFinished(ctx context.Context, run store.Run, tree *agterm.Tree) (ended bool, err error) {
-	if run.TaskID == 0 || run.State != store.RunActive {
+	if run.TaskID == 0 || run.State == store.RunStarting {
 		return false, nil
 	}
 	merged, err := e.Store.ReviewMerged(ctx, run.TaskID)
@@ -52,7 +52,8 @@ func (e *Engine) closeFinished(ctx context.Context, run store.Run, tree *agterm.
 
 // closeEarly closes one session of a done task, because another task waits for one: the one that was used longest ago. One
 // with work that is not merged closes only if no other can. One with a second agent closes only after two looks have found
-// no dialog on its screen: after a restart of the server the database does not know of one yet.
+// no dialog on its screen: after a restart of the server the database does not know of one yet. After the end
+// of the run nobody waits for its second agent.
 func (e *Engine) closeEarly(ctx context.Context, runs []store.Run, tree *agterm.Tree) error {
 	usedAt := func(run store.Run) int64 {
 		session, _ := freeSession(tree, run)
@@ -61,7 +62,7 @@ func (e *Engine) closeEarly(ctx context.Context, runs []store.Run, tree *agterm.
 	runs = slices.DeleteFunc(slices.Clone(runs), func(r store.Run) bool {
 		session, _ := freeSession(tree, r)
 		second := e.seconds[r.ID]
-		return r.TaskID == 0 || r.State != store.RunActive || session.HasSplit && (second == nil || !second.saved)
+		return r.TaskID == 0 || r.State == store.RunStarting || r.State == store.RunActive && session.HasSplit && (second == nil || !second.saved)
 	})
 	slices.SortStableFunc(runs, func(a, b store.Run) int { return cmp.Compare(usedAt(a), usedAt(b)) })
 	var errs []error
@@ -112,9 +113,11 @@ func (e *Engine) closeSession(ctx context.Context, run store.Run, tree *agterm.T
 	if err != nil {
 		return false, err
 	}
-	log, err := claudelog.Read(run)
-	if err != nil {
-		return false, err
+	var log store.LogRead
+	if run.State != store.RunEnded {
+		if log, err = claudelog.Read(run); err != nil {
+			return false, err
+		}
 	}
 	// it can have changed since the start of the pass
 	if tree, err = e.window.Tree(ctx); err != nil || !unneeded(tree, run) {

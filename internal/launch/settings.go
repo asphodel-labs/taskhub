@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/asphodel-labs/taskhub/internal/images"
 	"github.com/asphodel-labs/taskhub/internal/prompts"
@@ -130,4 +131,11 @@ func replaceFile(path string, data []byte) (err error) {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+// IsAgent says whether a command is the one that starts the agent of a task. After a restart of the Mac, agterm can start
+// it again without the hub.
+func IsAgent(command []string) bool {
+	i := slices.Index(command, "--settings")
+	return i >= 0 && i+1 < len(command) && filepath.Base(command[i+1]) == settingsFile
 }

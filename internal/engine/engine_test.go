@@ -38,15 +38,17 @@ type page struct {
 }
 
 type session struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Cwd        string `json:"cwd"`
-	Parent     string `json:"parent,omitempty"`
-	RemoteHost string `json:"remoteHost,omitempty"`
-	SplitShell string `json:"splitForegroundShell,omitempty"`
-	HasSplit   bool   `json:"hasSplit,omitempty"`
-	Active     bool   `json:"active"`
-	Status     string `json:"status,omitempty"`
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Cwd        string   `json:"cwd"`
+	Parent     string   `json:"parent,omitempty"`
+	RemoteHost string   `json:"remoteHost,omitempty"`
+	SplitShell string   `json:"splitForegroundShell,omitempty"`
+	Shell      string   `json:"foregroundShell,omitempty"`
+	Foreground []string `json:"foreground,omitempty"`
+	HasSplit   bool     `json:"hasSplit,omitempty"`
+	Active     bool     `json:"active"`
+	Status     string   `json:"status,omitempty"`
 	// LastSelectedAt is in seconds.
 	LastSelectedAt float64   `json:"lastSelectedAt,omitempty"`
 	Presenters     *struct{} `json:"presenters,omitempty"`

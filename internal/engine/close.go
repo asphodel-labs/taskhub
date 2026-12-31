@@ -10,6 +10,7 @@ import (
 
 	"github.com/asphodel-labs/taskhub/internal/agterm"
 	"github.com/asphodel-labs/taskhub/internal/claudelog"
+	"github.com/asphodel-labs/taskhub/internal/launch"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
@@ -38,7 +39,10 @@ func (e *Engine) closeFinished(ctx context.Context, run store.Run, tree *agterm.
 		return false, err
 	}
 	if !merged && unusedSession(tree, run) {
-		return e.closeSession(ctx, run, tree, unusedSession, e.now().Add(-logTime), store.CloseUnused)
+		ended, err := e.closeSession(ctx, run, tree, unusedSession, e.now().Add(-logTime), store.CloseUnused)
+		if ended || err != nil {
+			return ended, err
+		}
 	}
 	if e.Hub.CloseAfter == 0 && !merged {
 		return false, nil
@@ -165,7 +169,8 @@ func quietSession(tree *agterm.Tree, run store.Run, since time.Time, second bool
 }
 
 // freeSession returns the session of a run, if it still has the agent's pane, nobody looks at it and no agent reports
-// work in it. One with companions is refused: agterm closes them together.
+// work in it. One with companions is refused: agterm closes them together. After the end of the run the user can have started
+// a program in the pane, so only a shell or the hub's own agent may be there.
 func freeSession(tree *agterm.Tree, run store.Run) (session agterm.Session, ok bool) {
 	for _, w := range tree.Workspaces {
 		for _, s := range w.Sessions {
@@ -179,6 +184,9 @@ func freeSession(tree *agterm.Tree, run store.Run) (session agterm.Session, ok b
 	}
 	if session.ID == "" || session.RemoteHost != "" || session.Active || session.Presenters != nil ||
 		session.ActivePanes == nil || len(session.ActivePanes) > 0 {
+		return agterm.Session{}, false
+	}
+	if run.State == store.RunEnded && session.Shell == "" && !launch.IsAgent(session.Foreground) {
 		return agterm.Session{}, false
 	}
 	return session, slices.ContainsFunc(session.Panes, func(p agterm.Pane) bool {

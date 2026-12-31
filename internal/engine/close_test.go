@@ -505,10 +505,17 @@ func TestOldStaysOpen(t *testing.T) {
 func (w *world) exited(run store.Run) {
 	w.t.Helper()
 	w.setClaude(run, deadProcess(w.t))
+	w.session(run.SessionID).Shell = "fish"
 	w.pass()
 	if got, err := w.store.Run(w.t.Context(), run.ID); err != nil || got.State != store.RunEnded || got.SessionID != run.SessionID {
 		w.t.Fatalf("run = %+v, %v, want it ended with its session", got, err)
 	}
+}
+
+// runs puts a program into the left pane.
+func (w *world) runs(run store.Run, command ...string) {
+	s := w.session(run.SessionID)
+	s.Shell, s.Foreground = "", command
 }
 
 func (w *world) setClaude(run store.Run, p store.Process) {
@@ -541,6 +548,15 @@ func TestCloseAfterClaudeEnded(t *testing.T) {
 		"queue": {config: "max_sessions = 1\nclose_after_hours = 0\n" + secondAgent, after: func(w *world, _ store.Run) { w.newTask("Next") },
 			wait: secondQuiet + time.Minute, closed: true},
 		"open now": {config: secondAgent, after: func(w *world, run store.Run) { w.session(run.SessionID).Active = true }, wait: 25 * time.Hour},
+		"agterm started the agent again": {config: secondAgent, after: func(w *world, run store.Run) {
+			w.runs(run, "claude", "--settings", "/data/agent-settings.json", "--", "Fix it")
+		}, wait: 25 * time.Hour, closed: true},
+		"program of the user": {config: secondAgent, after: func(w *world, run store.Run) { w.runs(run, "claude", "--resume") }, wait: 25 * time.Hour},
+		"program of the user, queue": {config: "max_sessions = 1\n" + secondAgent, after: func(w *world, run store.Run) {
+			w.runs(run, "npm", "start")
+			w.newTask("Next")
+		}, wait: 25 * time.Hour},
+		"unknown program": {config: secondAgent, after: func(w *world, run store.Run) { w.runs(run) }, wait: 25 * time.Hour},
 		"another conversation in the same Claude": {config: secondAgent, after: func(w *world, run store.Run) {
 			this, err := store.ThisProcess()
 			w.must(err)
@@ -573,14 +589,21 @@ func TestCloseAfterClaudeEnded(t *testing.T) {
 
 // Without the end of a turn, the age counts from the start of the run.
 func TestCloseAfterClaudeEndedInTurn(t *testing.T) {
-	w := newWorld(t, "")
-	run := w.active(w.newTask("Fix it"))
-	w.finish(run)
-	w.used(run, 0)
-	w.exited(run)
-	w.clock += 25 * time.Hour
-	w.passes()
-	w.wantClosed(run.SessionID)
+	for _, opened := range []bool{true, false} {
+		w := newWorld(t, "")
+		run := w.active(w.newTask("Fix it"))
+		w.finish(run)
+		if opened {
+			w.used(run, 0)
+		}
+		w.exited(run)
+		w.clock += 23 * time.Hour
+		w.passes()
+		w.wantClosed()
+		w.clock += 2 * time.Hour
+		w.passes()
+		w.wantClosed(run.SessionID)
+	}
 }
 
 // The user closes the session after Claude has ended. The hub forgets it, and is idle again.

@@ -24,6 +24,10 @@ type Session struct {
 	RemoteHost string `json:"remoteHost"`
 	Active     bool   `json:"active"` // selected in its window
 	Status     string `json:"status"` // active, completed or blocked; empty when idle
+	// Foreground is the command of the program in the left pane; empty if a shell holds it, or if agterm cannot tell.
+	Foreground []string `json:"foreground"`
+	// Shell is the shell that holds the left pane; empty if a program runs there, or if agterm cannot tell.
+	Shell string `json:"foregroundShell"`
 	// SplitShell is the shell that holds the right pane; empty if a program runs there, if agterm
 	// cannot tell, or without a right pane.
 	SplitShell string `json:"splitForegroundShell"`

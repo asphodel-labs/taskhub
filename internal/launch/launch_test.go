@@ -143,6 +143,9 @@ func TestTaskStartsClaude(t *testing.T) {
 	if len(f.started) != 1 || !reflect.DeepEqual(f.started[0], want) {
 		t.Errorf("started = %+v\nwant %+v", f.started, want)
 	}
+	if !IsAgent(want.Args) || IsAgent([]string{"claude", "--resume"}) || IsAgent([]string{"claude", "--settings"}) {
+		t.Error("IsAgent does not tell the agent of a task from another command")
+	}
 	if prompt, err := os.ReadFile(filepath.Join(f.DataDir, "agent.md")); err != nil || !strings.Contains(string(prompt), "'/opt/bin dir/taskhub' --hub work finish") {
 		t.Errorf("agent.md = %q, %v", prompt, err)
 	}

@@ -161,7 +161,7 @@ func quote(line string) string {
 }
 
 // withNotes returns the words of an answer, cleaned, and after them the saved notes on the question's document and the
-// answers to the questions in it, for autopilot the recommended ones. The words may be empty only if there are notes.
+// answers to the questions in it, or those of its review in agterm, for autopilot the recommended ones. The words may be empty only if there are notes.
 func withNotes(ctx context.Context, tx *sql.Tx, questionID int64, by Author, words string) (string, error) {
 	d, err := getDocument(ctx, tx, questionID)
 	if err != nil && !errors.Is(err, ErrNotFound) {
@@ -174,11 +174,17 @@ func withNotes(ctx context.Context, tx *sql.Tx, questionID int64, by Author, wor
 	if err != nil {
 		return "", err
 	}
+	written := len(d.Notes)
+	if r, err := codeReviewOf(ctx, tx, questionID); err == nil {
+		notes, written = r.text(true), len(r.Notes)+len(r.Replies)
+	} else if !errors.Is(err, ErrNotFound) {
+		return "", err
+	}
 	words, err = CleanText(words)
 	switch {
 	case notes == "":
 		return words, err
-	case errors.Is(err, ErrEmptyText) && len(d.Notes) > 0:
+	case errors.Is(err, ErrEmptyText) && written > 0:
 		return notes, nil
 	case err != nil:
 		return "", err

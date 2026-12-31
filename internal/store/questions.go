@@ -89,11 +89,15 @@ type Question struct {
 	Images []Attachment
 	// Document is what the user reviews. Only OpenQuestion uses it, without its notes; Store.Document reads it.
 	Document *Document
+	// Code is the review of agterm that the user answers with. Only OpenQuestion uses it; Store.CodeReview reads it.
+	Code *CodeReview
 	// These are set when a question with a document is read: its name, the number of saved notes, the number of
 	// questions in it, and how many of these have a saved answer.
 	DocumentName   string
 	Notes          int
 	Asked, Replied int
+	// CodeName is the name of a review of agterm. The numbers above are then of its notes and questions.
+	CodeName string
 	// Pane is where the second agent asks this on its screen, empty for every other question. SetDialog saves it.
 	Pane string
 }
@@ -167,6 +171,11 @@ func addQuestion(ctx context.Context, tx *sql.Tx, run Run, author Author, q Ques
 	}
 	if q.Document != nil {
 		if err := addDocument(ctx, tx, id, *q.Document); err != nil {
+			return 0, err
+		}
+	}
+	if q.Code != nil {
+		if err := addCodeReview(ctx, tx, id, *q.Code); err != nil {
 			return 0, err
 		}
 	}
@@ -559,13 +568,15 @@ func getQuestion(ctx context.Context, q querier, id int64) (Question, error) {
 	var options string
 	err := q.QueryRowContext(ctx, `SELECT id, task_id, run_id, source, text, options, recommended, state, answer, answered_by,
 		held, coalesce(auto_at, 0), opened_at, coalesce(resolved_at, 0), coalesce(hook_pid, 0), coalesce(hook_started, 0), agent_id, prompt_id, tool, input,
-		coalesce(name, ''), (SELECT count(*) FROM json_each(notes) WHERE value ->> 'question' IS NULL),
-		(SELECT count(*) FROM document_questions WHERE document_questions.question_id = questions.id),
-		(SELECT count(*) FROM json_each(notes) WHERE value ->> 'question' IS NOT NULL), coalesce(pane_id, '')
-		FROM questions LEFT JOIN documents ON documents.question_id = id LEFT JOIN dialogs ON dialogs.question_id = id WHERE id = ?`, id).
+		coalesce(documents.name, ''), (SELECT count(*) FROM json_each(documents.notes) WHERE value ->> 'question' IS NULL) + coalesce(json_array_length(code_reviews.notes), 0),
+		(SELECT count(*) FROM document_questions WHERE document_questions.question_id = questions.id) + coalesce(json_array_length(code_reviews.asked), 0),
+		(SELECT count(*) FROM json_each(documents.notes) WHERE value ->> 'question' IS NOT NULL) + coalesce(json_array_length(code_reviews.replies), 0),
+		coalesce(pane_id, ''), coalesce(code_reviews.name, '')
+		FROM questions LEFT JOIN documents ON documents.question_id = id LEFT JOIN dialogs ON dialogs.question_id = id
+		LEFT JOIN code_reviews ON code_reviews.question_id = id WHERE id = ?`, id).
 		Scan(&a.ID, &a.TaskID, &a.RunID, &a.Source, &a.Text, &options, &a.Recommended, &a.State, &a.Answer, &a.AnsweredBy,
 			&a.Held, &a.AutoAt, &a.OpenedAt, &a.ResolvedAt, &a.Hook.PID, &a.Hook.StartedAt, &a.AgentID, &a.PromptID, &a.Tool, &a.Input,
-			&a.DocumentName, &a.Notes, &a.Asked, &a.Replied, &a.Pane)
+			&a.DocumentName, &a.Notes, &a.Asked, &a.Replied, &a.Pane, &a.CodeName)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Question{}, fmt.Errorf("question %d: %w", id, ErrNotFound)
 	}

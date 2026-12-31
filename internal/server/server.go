@@ -206,6 +206,7 @@ func (s *Server) handler() http.Handler {
 		"/api/chat/read":             s.markChatRead,
 		"/api/questions/{id}/answer": s.answer,
 		"/api/questions/{id}/hold":   s.hold,
+		"/api/questions/{id}/review": s.showReview,
 		"/api/documents/{id}/notes":  s.saveNotes,
 		"/api/offers/{id}/send":      s.sendOffer,
 		"/api/offers/{id}/dismiss":   s.dismissOffer,

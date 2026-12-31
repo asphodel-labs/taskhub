@@ -162,7 +162,7 @@ func (s *Server) openFile(r *http.Request) (any, error) {
 	err = s.Window.OpenFile(ctx, session, path, in.Line)
 	switch {
 	case errors.Is(err, agterm.ErrOverlayOpen):
-		return nil, status(http.StatusConflict, "another file or program is open over the hub's page in agterm; close it first")
+		return nil, status(http.StatusConflict, overlayOpen)
 	case errors.Is(err, agterm.ErrRefused):
 		s.Report(err)
 		return nil, status(http.StatusUnsupportedMediaType, "agterm cannot show this file")

@@ -81,7 +81,7 @@ function need(task, now) {
   if (question) {
     const text = plain(question.text);
     const left = countdown(question, now);
-    return { label: question.source === 'permission' && !question.second ? 'Needs your permission' : question.document ? 'Needs your review' : 'Needs your answer', text: left ? `${left} · ${text}` : text };
+    return { label: question.source === 'permission' && !question.second ? 'Needs your permission' : question.document || question.review ? 'Needs your review' : 'Needs your answer', text: left ? `${left} · ${text}` : text };
   }
   if (task.offers.length > 0) {
     return { label: 'Needs your approval', text: plain(task.offers[0].text) };

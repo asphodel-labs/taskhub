@@ -379,12 +379,17 @@ const actionList = (actions, whole) => (actions.length === 0 ? null : h('ul', { 
 const documentLine = (question, name, notes) => h('div', { class: 'line document', 'data-key': 'document' }, button('Open document', 'document', { question }),
   h('span', { class: 'name' }, name), notes ? h('span', { class: 'chip' }, notes) : null);
 
+/** Makes the button that shows the review of code that an agent has opened in agterm. */
+const reviewLine = (question) => h('div', { class: 'line document', 'data-key': 'review' },
+  button('Open review', 'review', { question: question.id }, { title: 'Shows it over this page, in agterm. Later there puts it back, and Submit sends it to the agent.' }),
+  h('span', { class: 'name' }, question.review), logic.noteLine(question) ? h('span', { class: 'chip' }, logic.noteLine(question)) : null);
+
 function questionCard(question, task, entry, time, autopilot, { at, picked, sending, notes }) {
   const { id, options, source } = question;
   const title = `question${id}`;
   const left = question.auto_at ? Math.max(0, question.auto_at - time) : null;
   return h('section', { class: `card from-${source}`, 'data-key': `q${id}`, 'data-question': id, 'aria-labelledby': title },
-    left === null ? h('h3', { class: 'asks', id: title }, logic.cardTitle(question.second ? 'need' : source, entry?.author, question.document))
+    left === null ? h('h3', { class: 'asks', id: title }, logic.cardTitle(question.second ? 'need' : source, entry?.author, question.document || question.review))
       : h('div', { class: 'countdown', role: 'timer', 'data-share': Math.min(100, left / countdownTime * 100).toFixed(1) },
         h('h3', { class: 'asks', id: title }, icon('autopilot'), logic.countdown(question, time)), button('Take over', 'hold', { question: id })),
     // with keys the options stay the same elements, and keep the focus, when the countdown comes or goes
@@ -392,6 +397,7 @@ function questionCard(question, task, entry, time, autopilot, { at, picked, send
     question.second ? h('div', { class: 'line', 'data-key': 'second' }, button('Open session', 'open', { task }),
       h('span', { class: 'help' }, options.length === 0 ? 'This can be answered only there.' : 'Shows the whole screen of the second agent.')) : null,
     question.document ? documentLine(id, question.document, notes) : null,
+    question.review ? reviewLine(question) : null,
     options.length === 0 ? null : h('div', { class: 'options', 'data-key': 'options', role: 'radiogroup', 'aria-labelledby': title }, ...options.map((_, index) => {
       const { text, recommended, scope } = logic.option(question, index);
       return h('button', { type: 'button', role: 'radio', 'aria-checked': String(index === picked), tabindex: index === at ? '0' : '-1', 'data-do': 'pick', 'data-question': id, 'data-index': index,

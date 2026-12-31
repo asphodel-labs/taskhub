@@ -89,7 +89,7 @@ With the worktree goes its local branch, if its changes are in the main branch o
 **Answer.** "Needs you" at the top counts what waits for you:
 
 - a question of an agent: click an answer (or press Option+1 to 9 and then Enter, or see [Keyboard](#keyboard)), or write your own
-- a document to review, see below
+- a document or changes to review, see below
 - a permission that Claude Code asks for
 - an approval that you wrote in Chat, such as "push it": the agent gets it only after your click under the task
 - a finished task to check, see above
@@ -101,6 +101,17 @@ With the worktree goes its local branch, if its changes are in the main branch o
 - You can write to the task at any time. To change the time, tell the agent.
 - The session must stay open: the hub cannot wake an agent whose session is closed. If the agent does not wake up, the task asks you.
 
+**Review changes or a folder.** An agent can ask you to review a diff, or the files of a folder or worktree, in the review of agterm. The task then has a card "Needs your review" with the button **Open review**. It needs agterm 0.51.0 or later.
+
+- **Open review** shows it over the page. **Later** in agterm puts it back, and the card stays. Without the button you find it over the session of the agent.
+- The card shows how many notes you have written and how many of the agent's questions you have answered. The hub reads both every few seconds.
+- **Submit** in agterm sends the agent your notes and answers in one message, with path and lines. The same text is in the conversation. agterm wants an answer to each question, or a note on its file.
+- You can also answer in the text box of the task. Your notes and answers go with it, also when questions are open, and the review closes.
+- **Cancel** tells the agent that you gave no answer. The notes are gone, after agterm has asked.
+- A submit is feedback. It approves no push, merge or publishing, and the agent is told so.
+- If the review closes in another way, such as with the session or because the agent asks something new, your notes so far are in the conversation. If a command submits it instead of you, the agent is told that it is not your answer.
+- Autopilot never answers a review of changes.
+
 **Review a document.** An agent can ask you about a plan, a diff or a draft. The task then has a card "Needs your review" with the button Open document.
 
 - The document covers the page. Click a paragraph or a line to write a note, or "Whole file" at the top for a note on all of it. With the keyboard: `j` and `k` move, Enter writes a note, Tab or Cmd+Enter keeps it, and Esc goes back to the task. While you write a note, Esc cancels what you typed.
@@ -110,7 +121,7 @@ With the worktree goes its local branch, if its changes are in the main branch o
 - The document can be open in two pages: the hub keeps the notes of both. If both change the same note, it gets both texts, and the page says so. If the hub cannot save your notes, the page says so too: they are then only in that page.
 - A question can end without your answer, for example because the agent asks a new one or its session ends. The conversation then says how many notes "were not sent with an answer". Open the document there and click "Put the notes into the text box" to send them as a text.
 - The hub shows a copy from the moment of the question. The file must be text in UTF-8 of at most 512 KB.
-- The agents are told to use this instead of webrev or revdiff. revdiff is only in the session: click Open session. If an agent opens webrev itself, the hub shows its document in the same way, with the answers "Submit the review" and "Cancel the review". Your notes, and words in the text box, go to webrev. You can also answer in the session: the card then goes away. The card waits while the task has another question for you.
+- The agents are told to use this instead of webrev. If an agent opens webrev itself, the hub shows its document in the same way, with the answers "Submit the review" and "Cancel the review". Your notes, and words in the text box, go to webrev. You can also answer in the session: the card then goes away. The card waits while the task has another question for you.
 
 **Read a file.** If an agent or the router names a file in backticks or in a link, and the file exists, its name is a link. A click opens the file in an agterm panel over the page, at the line if the name has one, as in `src/list.go:42`.
 

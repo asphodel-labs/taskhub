@@ -56,6 +56,7 @@ test('status of each state', () => {
     [{ state: 'done', result_kind: 'bad', result: 'no' }, 'bad', 'Failed', 'no'],
     [{ needs_you: true, questions: [question()] }, 'needs', 'Needs your answer', 'Which one?'],
     [{ needs_you: true, questions: [question({ document: 'plan.md' })] }, 'needs', 'Needs your review', 'Which one?'],
+    [{ needs_you: true, questions: [question({ review: 'main...HEAD' })] }, 'needs', 'Needs your review', 'Which one?'],
     [{ needs_you: true, questions: [question({ source: 'permission' })] }, 'needs', 'Needs your permission', 'Which one?'],
     [{ needs_you: true, questions: [question({ source: 'permission', second: true })] }, 'needs', 'Needs your answer', 'Which one?'],
     [{ needs_you: true, offers: [{ text: 'push it' }] }, 'needs', 'Needs your approval', 'push it'],

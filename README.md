@@ -187,10 +187,10 @@ agterm can run these lines with a shorter `PATH` than your shell. The folder bef
 ## Daily use
 
 1. Write what should be done in the box at the bottom of the page. The router, a Claude session under the page, chooses the project and prepares a form. Submit it to start the task.
-2. The list shows the stage and the steps of each task. "Needs you" at the top counts the questions, documents to review, permissions and results that wait for you.
+2. The list shows the stage and the steps of each task. "Needs you" at the top counts the questions, documents and changes to review, permissions and results that wait for you.
 3. When an agent finishes, read the result and click **Done**, or write what is missing.
 
-[docs/usage.md](docs/usage.md) describes everything: the keyboard, reviews of documents, pull requests, the GitHub inbox, autopilot, worktrees and the statistics.
+[docs/usage.md](docs/usage.md) describes everything: the keyboard, reviews of documents and changes, pull requests, the GitHub inbox, autopilot, worktrees and the statistics.
 
 ```fish
 taskhub status            # all hubs: running or not, and which one needs you

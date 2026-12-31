@@ -9,6 +9,7 @@ import * as view from '/view.js';
 
 const pollEvery = 1000;
 const timeout = 8000;
+const diffTimeout = 330_000; // the first fetch of a large repository takes long, and the hub gives it 5 minutes
 const mergeTimeout = 40_000; // gh asks GitHub several times, and the user must learn whether it was merged
 const maxImage = 20 << 20;
 const maxKeepalive = 15_000; // characters; the browser allows 64 KB
@@ -655,7 +656,7 @@ const actions = {
   changes: ({ path, url }) => showChanges(path, url),
   'inbox-diff': async ({ id, url }) => {
     say(`Fetching ${logic.pullName(url)}…`);
-    const { review } = await (await call('POST', `/api/inbox/${id}/diff`, undefined, {}, false, readLimit)).json();
+    const { review } = await (await call('POST', `/api/inbox/${id}/diff`, undefined, {}, false, diffTimeout)).json();
     diff = review;
     say(`${logic.pullName(url)} is open in agterm, over this page.`);
   },
@@ -710,6 +711,7 @@ const actions = {
       tell('The task did not arrive yet. Try again.');
     }
   },
+  review: ({ question }) => post(`/api/questions/${question}/review`),
   'close-document': closeDocument,
   'send-notes': async ({ question }) => {
     review.finish();

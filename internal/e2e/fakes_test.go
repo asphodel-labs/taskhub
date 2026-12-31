@@ -191,6 +191,7 @@ type session struct {
 	selected                              bool
 	page                                  string
 	webrev                                string // the document data of an open webrev
+	shows                                 string // the id of a review of agterm
 	submitted                             []string
 
 	pane    string
@@ -221,6 +222,13 @@ type fault struct {
 	then    func() // before the answer
 }
 
+// codeReview is the only review of a diff that a test opens.
+type codeReview struct {
+	id, dir, cards string
+	args           []string
+	data           object // what "review show" prints
+}
+
 // agterm is the fake terminal. It lives in the test, and the fake agtermctl asks it.
 type agterm struct {
 	t      *testing.T
@@ -236,6 +244,7 @@ type agterm struct {
 	trees    map[string]int // how often the tree of a window was read
 	lastID   int
 	fault    *fault
+	review   *codeReview
 }
 
 func (a *agterm) serve() {
@@ -255,7 +264,7 @@ func (a *agterm) serve() {
 				a.runClaude(h, conn, in)
 				return
 			}
-			result, refused := a.do(h.Args, h.Stdin)
+			result, refused := a.do(h.Args, h.Stdin, h.Dir)
 			reply, err := json.Marshal(map[string]any{"ok": refused == "", "error": refused, "result": result})
 			if err != nil {
 				a.t.Errorf("agterm's reply: %v", err)
@@ -277,7 +286,7 @@ func (a *agterm) newID(kind string) string {
 type object map[string]any
 
 // do carries out one command of agtermctl.
-func (a *agterm) do(args []string, stdin string) (result object, refused string) {
+func (a *agterm) do(args []string, stdin, dir string) (result object, refused string) {
 	value := func(flag string) string {
 		for i, arg := range args {
 			if v, ok := strings.CutPrefix(arg, flag+"="); ok {
@@ -307,6 +316,11 @@ func (a *agterm) do(args []string, stdin string) (result object, refused string)
 		s := &session{id: a.newID("S"), pane: a.newID("P"), window: value("--window"), name: value("--name"), cwd: value("--cwd"), parent: value("--parent"), workspace: value("--workspace-name")}
 		a.sessions = append(a.sessions, s)
 		return object{"id": s.id}, ""
+	case "review show":
+		if a.review == nil || a.review.id != args[2] {
+			return nil, "review.show: no such review: " + args[2]
+		}
+		return object{"id": a.review.id, "review": a.review.data}, ""
 	}
 	i := slices.IndexFunc(a.sessions, func(s *session) bool { return s.id == value("--target") && s.window == value("--window") })
 	if i < 0 {
@@ -316,11 +330,11 @@ func (a *agterm) do(args []string, stdin string) (result object, refused string)
 	if pane := value("--pane-id"); pane != "" && pane != s.pane {
 		return nil, "no such pane: " + pane
 	}
-	return a.onSession(s, args, value, stdin)
+	return a.onSession(s, args, value, stdin, dir)
 }
 
 // onSession is do for the commands that name a session. The caller holds a.mu.
-func (a *agterm) onSession(s *session, args []string, value func(string) string, stdin string) (result object, refused string) {
+func (a *agterm) onSession(s *session, args []string, value func(string) string, stdin, dir string) (result object, refused string) {
 	command := args[0] + " " + args[1]
 	f := a.fault
 	// the engine also reads the screen before a paste
@@ -341,6 +355,17 @@ func (a *agterm) onSession(s *session, args []string, value func(string) string,
 		return nil, ""
 	}
 	switch command {
+	case "review open":
+		cards, err := os.ReadFile(value("--cards"))
+		if err != nil {
+			return nil, "cannot read the cards file"
+		}
+		a.review = &codeReview{id: a.newID("R"), dir: dir, cards: string(cards), args: args}
+		a.review.data = object{"id": a.review.id, "state": "open"}
+		s.shows = a.review.id
+		return object{"id": a.review.id}, ""
+	case "review move":
+		s.shows = args[2]
 	case "session status":
 		s.status = args[2]
 	case "session select":

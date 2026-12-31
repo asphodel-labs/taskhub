@@ -68,17 +68,18 @@ var commands = map[string]command{
 	"start-review": {help: "usage: taskhub --hub NAME start-review LINK\n\n" + startReviewHelp, run: runStartReview},
 
 	// task agent
-	"stage":    {run: runReport("stage")},
-	"plan":     {run: runReport("plan")},
-	"need":     {run: runReport("need")},
-	"review":   {run: runReport("review")},
-	"finish":   {run: runReport("finish")},
-	"moved":    {run: runReport("moved")},
-	"reply":    {run: runReport("reply")},
-	"pr":       {run: runReport("pr")},
-	"worktree": {run: runReport("worktree")},
-	"propose":  {run: runReport("propose")},
-	"history":  {run: runReport("history")}, // also the router's
+	"stage":       {run: runReport("stage")},
+	"plan":        {run: runReport("plan")},
+	"need":        {run: runReport("need")},
+	"review":      {run: runReport("review")},
+	"review-code": {run: runReport("review-code")},
+	"finish":      {run: runReport("finish")},
+	"moved":       {run: runReport("moved")},
+	"reply":       {run: runReport("reply")},
+	"pr":          {run: runReport("pr")},
+	"worktree":    {run: runReport("worktree")},
+	"propose":     {run: runReport("propose")},
+	"history":     {run: runReport("history")}, // also the router's
 
 	// router
 	"tasks":    {run: runRoute("tasks")},

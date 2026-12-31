@@ -179,6 +179,9 @@ func (c call) show(ctx context.Context) (string, error) {
 		if q.DocumentName != "" {
 			line += fmt.Sprintf(" (document: %s)", q.DocumentName)
 		}
+		if q.CodeName != "" {
+			line += fmt.Sprintf(" (review of code: %s)", q.CodeName)
+		}
 		if len(q.Options) > 0 {
 			line += fmt.Sprintf(" (answers: %s)", strings.Join(q.Options, " | "))
 		}

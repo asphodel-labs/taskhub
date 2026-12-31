@@ -120,14 +120,14 @@ In a sample repository, over the session of this task, with commands and not wit
 ## Part 2: agents
 
 ### Task 6: command and question
-- [ ] `review-code` in `internal/report`, its permission rule, and cards for `--at`; if the question cannot be saved, the review closes again
-- [ ] a table that ties a question to its review, with the notes read last
-- [ ] tests: diff, folder, wrong line, empty diff, slot taken, old agterm
+- [x] `review-code` in `internal/report`, its permission rule, and cards for `--at`; if the question cannot be saved, the review closes again
+- [x] a table that ties a question to its review, with the notes read last
+- [x] tests: diff, folder, wrong line, empty diff, slot taken, old agterm
 
 ### Task 7: answer
-- [ ] the engine turns the end of a review into one message; tests for submit, cancel, a submit by a command, and an answer that agterm no longer has
-- [ ] an answer in the text box, and a question that ends in another way
-- [ ] **Open review** in the server and on the page, with the text for a taken place; one whole path in `internal/e2e`
+- [x] the engine turns the end of a review into one message; tests for submit, cancel, a submit by a command, and an answer that agterm no longer has
+- [x] an answer in the text box, and a question that ends in another way
+- [x] **Open review** in the server and on the page, with the text for a taken place; one whole path in `internal/e2e`
 
 ### Task 8: texts and documents
 - [ ] `agent.md`, `CLAUDE.md`, `docs/usage.md`, README and `docs/checks.md`, in each part for what it changes

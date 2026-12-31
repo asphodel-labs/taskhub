@@ -65,6 +65,8 @@ var commands = map[string]Command{
 	"plan":   {"plan DONE 'step' 'step' ...", nil, Call.plan},
 	"need":   {"need 'question' ['answer' ...] [--image FILE]", map[string]bool{"image": true}, Call.need},
 	"review": {"review FILE 'question' ['answer' ...] [--at 'LINES: question']", map[string]bool{"at": true}, Call.review},
+	"review-code": {"review-code 'question' --diff 'REVISION [REVISION]' [--dir PATH] [--at 'PATH:LINES: question'], or --folder PATH instead of --diff",
+		map[string]bool{"diff": true, "dir": true, "folder": true, "at": true}, Call.reviewCode},
 	"finish": {"finish 'result' --good|--bad|--answer [--branch NAME|--no-branch] [--review-over]",
 		map[string]bool{"good": false, "bad": false, "answer": false, "branch": true, "no-branch": false, "review-over": false}, Call.finish},
 	"moved":    {"moved 'who'", nil, Call.moved},
@@ -296,8 +298,7 @@ func firstLine(text string) string {
 	return line
 }
 
-// documentQuestion reads the value of --at. The lines at its end that start with "- " are the answers to click. lines
-// is the number of lines of the file.
+// documentQuestion reads the value of --at. lines is the number of lines of the file.
 func documentQuestion(value string, lines int) (store.DocumentQuestion, error) {
 	m := atLines.FindStringSubmatch(value)
 	if m == nil {
@@ -311,7 +312,16 @@ func documentQuestion(value string, lines int) (store.DocumentQuestion, error) {
 	if err != nil || from < 1 || to < from || to > lines {
 		return store.DocumentQuestion{}, fmt.Errorf("--at %q: the file has the lines 1-%d", firstLine(value), lines)
 	}
-	text := strings.Split(strings.TrimSpace(m[3]), "\n")
+	q, err := questionAt(value, m[3])
+	if err != nil {
+		return store.DocumentQuestion{}, err
+	}
+	return store.DocumentQuestion{From: from, To: to, Text: q.Text, Options: q.Options, Recommended: q.Recommended}, nil
+}
+
+// questionAt reads the text of a value of --at. The lines at its end that start with "- " are the answers to click.
+func questionAt(value, words string) (store.Question, error) {
+	text := strings.Split(strings.TrimSpace(words), "\n")
 	var options []string
 	for len(text) > 0 {
 		option, ok := strings.CutPrefix(strings.TrimSpace(text[len(text)-1]), "- ")
@@ -323,13 +333,13 @@ func documentQuestion(value string, lines int) (store.DocumentQuestion, error) {
 	}
 	asked := strings.TrimSpace(strings.Join(text, "\n"))
 	if asked == "" {
-		return store.DocumentQuestion{}, BadUsage("--at %q has no question", firstLine(value))
+		return store.Question{}, BadUsage("--at %q has no question", firstLine(value))
 	}
 	q, err := question(asked, options)
 	if err != nil {
-		return store.DocumentQuestion{}, fmt.Errorf("--at %q: %w", firstLine(value), err)
+		return store.Question{}, fmt.Errorf("--at %q: %w", firstLine(value), err)
 	}
-	return store.DocumentQuestion{From: from, To: to, Text: asked, Options: q.Options, Recommended: q.Recommended}, nil
+	return q, nil
 }
 
 func (c Call) finish(ctx context.Context) (string, error) {

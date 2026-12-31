@@ -13,7 +13,7 @@ export const leader = [
   { key: 'n', label: 'New task', data: { do: 'new' } },
   { key: 'u', label: 'Next that needs you', data: { do: 'next-need' } },
   { key: 'o', label: 'Open the session', run: ['session'] },
-  { key: 'r', label: 'Read the document or the changes', run: ['document', 'changes'] },
+  { key: 'r', label: 'Read the document, the review or the changes', run: ['document', 'review', 'changes'] },
   { key: 'y', label: 'Copy the link', run: ['copy'] },
 ];
 
@@ -41,9 +41,11 @@ function ofTask(task, autopilot) {
   const { id, run: { id: run, turn, turn_no: turnNo } } = task;
   const seen = { task: id, run, turn, turnNo, state: task.state };
   const question = task.questions.find((one) => one.document);
+  const code = task.questions.find((one) => one.review);
   return [
     task.to_check && command('done', 'The result is right', { do: 'confirm', task: id, finished: task.finished_at }),
     question && command('document', `Read ${question.document}`, { do: 'document', task: id, question: question.id }),
+    code && command('review', `Read ${code.review} in agterm`, { do: 'review', question: code.id }),
     can.open && command('session', 'Open the session in agterm', { do: 'open', task: id }),
     !logic.isDone(task) && !autopilot && command('autopilot', task.autopilot ? 'Switch it off for this task' : 'Switch it on for this task', { do: 'autopilot-task', task: id, on: !task.autopilot }),
     logic.canFollow(task) && command('follow', task.follow ? 'Do not tell the agent what is new in the pull request' : 'Tell the agent what is new in the pull request', { do: 'follow', task: id, on: !task.follow }),

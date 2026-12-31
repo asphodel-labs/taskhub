@@ -147,6 +147,11 @@ func (e *Engine) Settle(ctx context.Context) error {
 
 // Pass looks at everything once. A failure in one run does not stop the others.
 func (e *Engine) Pass(ctx context.Context) error {
+	reviewErr := e.codeReviews(ctx) // before the texts for the agents, and also when no run is left
+	return errors.Join(reviewErr, e.pass(ctx))
+}
+
+func (e *Engine) pass(ctx context.Context) error {
 	work, err := e.Store.Work(ctx)
 	if err != nil {
 		return err

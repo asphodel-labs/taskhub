@@ -171,3 +171,28 @@ func (a *reviewAgterm) Run(ctx context.Context, _, _ string, args ...string) (st
 	}
 	return `{"ok":true,"result":` + reply + `}`, "", 0, nil
 }
+
+func TestShowReview(t *testing.T) {
+	h, a := newDiffHub(t)
+	task := h.newTask()
+	c := h.active(task)
+	id, err := h.store.OpenQuestion(t.Context(), c, store.Question{Source: store.SourceNeed, Text: "Right?", Code: &store.CodeReview{ID: "R", Name: "main...HEAD"}})
+	h.must(err)
+	if q := h.task(task).Task.Questions[0]; q.Review != "main...HEAD" || q.Document != "" {
+		t.Errorf("question = %+v, want the review", q)
+	}
+	path := fmt.Sprintf("/api/questions/%d/review", id)
+	h.post(http.StatusConflict, path, "") // the hub has no session
+	h.active(0)
+	h.post(http.StatusNoContent, path, "")
+	if want := []string{"review move R --target session-0 --window W --json"}; !slices.Equal(a.calls, want) {
+		t.Errorf("calls = %q, want %q", a.calls, want)
+	}
+	for reply, want := range map[string]string{"overlay already open": "close it first", "review.move: no such review: R": "is over", "review.move: x": "cannot show it here: x"} {
+		a.replies["move"] = reply
+		if got := h.post(http.StatusConflict, path, ""); !strings.Contains(got.body, want) {
+			t.Errorf("%s: answer = %s, want %q", reply, got.body, want)
+		}
+	}
+	h.post(http.StatusNotFound, "/api/questions/99/review", "")
+}

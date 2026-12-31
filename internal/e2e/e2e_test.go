@@ -514,7 +514,9 @@ type task struct {
 		Options  []string
 		AutoAt   int64 `json:"auto_at"`
 		Document string
+		Review   string
 		Notes    int
+		Replied  int
 	}
 }
 
@@ -784,6 +786,50 @@ func TestWebrev(t *testing.T) {
 	u.end("")
 	if got, _ := d.task("work", 1); got.State != "done" || !got.NeedsYou {
 		t.Errorf("task = %+v, want it to check", got)
+	}
+}
+
+// TestReviewOfCode: an agent asks for a review of its changes. The user opens it over the page of the hub, writes a note,
+// answers one of the two questions and submits it in agterm.
+func TestReviewOfCode(t *testing.T) {
+	d := newDesk(t)
+	d.up("work")
+	agent, u := d.startTask("work", "Fix it")
+	u.run("review-code 'Is this right?' --diff 'main...HEAD' --at 'src/a.go:3-4: Which one?\n- Red (Recommended)\n- Blue' --at 'src/a.go: Split it?'")
+	u.end("")
+	got, _ := d.task("work", 1)
+	if !got.NeedsYou || len(got.Questions) != 1 || got.Questions[0].Review != "main...HEAD" {
+		t.Fatalf("task = %+v, want a review of the changes", got)
+	}
+	question := got.Questions[0].ID
+	d.post("work", fmt.Sprintf("/api/questions/%d/review", question), object{})
+	hub := d.router("work").session
+	set := func(data object) {
+		d.agterm.mu.Lock()
+		defer d.agterm.mu.Unlock()
+		data["id"] = d.agterm.review.id
+		d.agterm.review.data = data
+	}
+	d.agterm.mu.Lock()
+	r, shown := *d.agterm.review, hub.shows
+	d.agterm.mu.Unlock()
+	if shown != r.id || r.dir != agent.dir || !slices.Contains(r.args, "main...HEAD") {
+		t.Errorf("review = %+v over the hub: %q, want it there with the changes in %s", r, shown, agent.dir)
+	}
+	contains(t, "cards", r.cards, `"lines":"3-4"`, `"side":"new"`, `{"label":"Red","recommended":true}`, `"lines":null`)
+
+	set(object{"state": "open", "draft": object{"notes": []object{{"anchor": object{"path": "src/a.go", "side": "old", "lines": object{"first": 7, "last": 7}}, "text": "Why?"}}}})
+	d.until("the note on the page", func() bool { got, _ := d.task("work", 1); return got.Questions[0].Notes == 1 })
+	set(object{"state": "submitted", "answer": object{"outcome": "submitted", "by": "user",
+		"notes":   []object{{"path": "src/a.go", "side": "old", "lines": "7", "text": "Why?"}},
+		"replies": []object{{"id": "A1", "path": "src/a.go", "side": "new", "lines": "3-4", "picks": []string{"Blue"}, "text": ""}}}})
+	u = d.next(agent, "I have submitted my review of main...HEAD. It approves no push, merge or publishing.\n\n"+
+		"Answers on main...HEAD:\n\n## src/a.go, lines 3-4\nQuestion: Which one?\nAnswer: Blue\n\n## src/a.go, whole file\nQuestion: Split it?\nNot answered.\n\n"+
+		"Notes on main...HEAD:\n\n## src/a.go, line 7 before the change\nWhy?")
+	u.run("finish 'Done.' --good --no-branch")
+	u.end("")
+	if got, _ := d.task("work", 1); got.State != "done" {
+		t.Errorf("task = %+v, want it done", got)
 	}
 }
 

@@ -80,6 +80,8 @@ type world struct {
 	calls    []string          // the commands that change something except the status, a restart as "pane: line"
 	reads    int               // the commands that do not
 	groups   string            // what ps prints
+	review   string            // what "review show" gives, or a refusal
+	reviews  []string          // the commands about reviews
 	// before runs before each command. An error means that the command fails and does nothing.
 	before func(command string) error
 	// after runs after each command that changes something. An error hides that it worked.
@@ -143,6 +145,12 @@ func (w *world) Run(ctx context.Context, stdin, name string, args ...string) (st
 	}
 	if name == "gh" {
 		return "secret\n", "", 0, nil
+	}
+	if args[0] == "review" {
+		if w.reviews = append(w.reviews, args[1]+" "+args[2]); args[1] == "show" && !strings.HasPrefix(w.review, "{") {
+			return `{"ok":false,"error":"` + w.review + `"}`, "", 1, nil
+		}
+		return `{"ok":true,"result":{"review":` + cmp.Or(w.review, "{}") + `}}`, "", 0, nil
 	}
 	value := func(flag string) string {
 		for i, arg := range args {

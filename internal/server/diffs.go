@@ -17,6 +17,8 @@ import (
 const (
 	diffsEvery  = 2 * time.Second  // a cancelled review gives no notes back, so an open one is read again and again
 	diffTimeout = 30 * time.Second // agterm runs git before it opens a review
+
+	overlayOpen = "another file, review or program is open over the hub's page in agterm; close it first"
 )
 
 // openDiff shows a pull request in the review of agterm, over the page. The notes of the user are in it, and followDiffs
@@ -70,12 +72,41 @@ func (s *Server) openDiff(r *http.Request, at pullPlace) (any, error) {
 	return map[string]string{"review": id}, nil
 }
 
+// showReview shows the review that an agent has opened over the page.
+func (s *Server) showReview(r *http.Request) (any, error) {
+	id, err := pathID(r)
+	if err != nil {
+		return nil, err
+	}
+	review, err := s.Store.CodeReview(r.Context(), id)
+	if err != nil {
+		return nil, err
+	}
+	session, err := s.hubSession(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := agtermContext(r)
+	defer cancel()
+	err = s.Window.MoveReview(ctx, review.ID, session)
+	switch {
+	case errors.Is(err, agterm.ErrOverlayOpen):
+		return nil, status(http.StatusConflict, overlayOpen)
+	case errors.Is(err, agterm.ErrNoReview):
+		return nil, status(http.StatusConflict, "this review is over")
+	case errors.Is(err, agterm.ErrRefused):
+		s.Report(err)
+		return nil, status(http.StatusConflict, "agterm cannot show it here: "+strings.TrimPrefix(agterm.Refusal(err), "review.move: "))
+	}
+	return nil, s.agtermFailed(err)
+}
+
 func (s *Server) diffFailed(err error) error {
 	switch {
 	case errors.Is(err, agterm.ErrNoReviews):
 		return status(http.StatusConflict, "this agterm has no reviews. Update it to 0.51.0 or later, or use Changes")
 	case errors.Is(err, agterm.ErrOverlayOpen):
-		return status(http.StatusConflict, "another file or program is open over the hub's page in agterm; close it first")
+		return status(http.StatusConflict, overlayOpen)
 	case errors.Is(err, agterm.ErrRefused):
 		s.Report(err)
 		return status(http.StatusConflict, "agterm cannot show it: "+strings.TrimPrefix(agterm.Refusal(err), "review.open: ")+". Use Changes")

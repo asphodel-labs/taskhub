@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
@@ -152,6 +153,76 @@ func (r *Review) UnmarshalJSON(data []byte) error {
 func (w *Window) OpenDiff(ctx context.Context, session, repository, base, head, title string) (string, error) {
 	res, err := w.onSession(execx.WithDir(ctx, repository), "", session, "review", "open", "--diff", base, head, "--title="+title, "--tag", "taskhub")
 	return newID(res, reviewError(err))
+}
+
+// ReviewCard is a question at a place of a review.
+type ReviewCard struct {
+	ReviewPlace
+	Text        string
+	Options     []string
+	Recommended *int // position in Options, nil if none is recommended
+}
+
+// OpenCode opens a review with questions over a session, and returns its id. what is what it shows, as arguments of
+// agtermctl, and git runs in dir.
+func (w *Window) OpenCode(ctx context.Context, session, dir string, what []string, title string, cards []ReviewCard) (id string, err error) {
+	args := append(append([]string{"review", "open"}, what...), "--title="+title, "--tag", "taskhub")
+	if len(cards) > 0 {
+		file, err := writeCards(cards)
+		if err != nil {
+			return "", err
+		}
+		defer func() { err = errors.Join(err, os.Remove(file)) }() // agterm has read it
+		args = append(args, "--cards", file)
+	}
+	res, err := w.onSession(execx.WithDir(ctx, dir), "", session, args...)
+	return newID(res, reviewError(err))
+}
+
+func writeCards(cards []ReviewCard) (path string, err error) {
+	type option struct {
+		Label       string `json:"label"`
+		Recommended bool   `json:"recommended"`
+	}
+	type card struct {
+		Kind    string   `json:"kind"`
+		Path    string   `json:"path"`
+		Side    string   `json:"side,omitempty"`
+		Lines   *string  `json:"lines"`
+		Text    string   `json:"text"`
+		Options []option `json:"options,omitempty"`
+	}
+	var out []card
+	for _, c := range cards {
+		one := card{Kind: "question", Path: c.Path, Text: c.Text}
+		if c.First > 0 {
+			lines := c.lines()
+			one.Side, one.Lines = c.Side, &lines
+		}
+		for i, label := range c.Options {
+			one.Options = append(one.Options, option{label, c.Recommended != nil && *c.Recommended == i})
+		}
+		out = append(out, one)
+	}
+	data, err := json.Marshal(out)
+	if err != nil {
+		return "", fmt.Errorf("encode the questions of a review: %w", err)
+	}
+	file, err := os.CreateTemp("", "taskhub-cards-*.json")
+	if err != nil {
+		return "", fmt.Errorf("write the questions of a review: %w", err)
+	}
+	_, err = file.Write(data)
+	if err = errors.Join(err, file.Close()); err != nil {
+		return "", errors.Join(fmt.Errorf("write the questions of a review: %w", err), os.Remove(file.Name()))
+	}
+	return file.Name(), nil
+}
+
+// MoveReview shows an open review over another session.
+func (w *Window) MoveReview(ctx context.Context, id, session string) error {
+	_, err := w.onSession(ctx, "", session, "review", "move", id)
+	return reviewError(err)
 }
 
 // Review reads a review, open or not.

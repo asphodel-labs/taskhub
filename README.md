@@ -4,7 +4,9 @@ taskhub is a small local web app inside the [agterm](https://agterm.com) termina
 
 You can have several hubs, for example one for work and one for personal projects. Each has its own agterm window, projects folder, database and page.
 
-It is based on the article «agterm-hub: работа с задачами, а не с агентами» (in Russian). The code of agterm-hub is not published. taskhub is an independent implementation, written from the article.
+It is based on the article «agterm-hub: работа с задачами, а не с агентами» (in Russian). The code of agterm-hub is [on GitHub](https://github.com/umputun/agterm-hub), under the MIT license. taskhub is an independent implementation, written from the article.
+
+Which one to choose: taskhub has several separate hubs, with a GitHub account for each. On its page you review and merge pull requests, and it removes the worktrees of finished tasks after their work is merged. agterm-hub is the project of the author of agterm. It also has a list of your GitLab issues, several chats, and prompts that you can replace with your own.
 
 ![The page of taskhub with sample data](docs/taskhub.png)
 

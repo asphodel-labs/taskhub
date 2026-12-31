@@ -73,8 +73,8 @@ Tests come with the code of each task, and `make test` and `make lint` must pass
 
 - [x] describe the key, and where sessions open
 - [x] run `make test`, `make lint` and `go test -race ./...`
-- [ ] review with `revmux`, fix the real problems, repeat until none is left
-- [ ] move this plan to `docs/plans/completed/`
+- [x] review with `revmux`, fix the real problems, repeat until none is left
+- [x] move this plan to `docs/plans/completed/`
 
 ## Not part of this
 

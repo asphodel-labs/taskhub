@@ -122,16 +122,11 @@ func TestStaysOpen(t *testing.T) {
 
 // A review closes as soon as its pull request is merged, also if the user has opened its session.
 func TestCloseMergedReview(t *testing.T) {
-	codex := func(w *world, run store.Run) {
-		w.engine.Hub.SecondCommand = []string{"codex"}
-		addSecond(w, run)
-	}
 	for name, tt := range map[string]struct {
 		change func(*world, store.Run)
 		closed bool
 	}{
-		"second agent":                {codex, false},
-		"second agent, an hour later": {func(w *world, run store.Run) { codex(w, run); w.clock += secondQuiet }, true},
+		"pane of the user, an hour later": {func(w *world, run store.Run) { addSecond(w, run); w.clock += secondQuiet }, false},
 		"opened before": {func(w *world, run store.Run) {
 			w.session(run.SessionID).LastSelectedAt = float64(time.Now().Add(-time.Minute).Unix())
 		}, true},
@@ -139,7 +134,7 @@ func TestCloseMergedReview(t *testing.T) {
 		"open now":     {func(w *world, run store.Run) { w.session(run.SessionID).Active = true }, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			w := newWorld(t, "")
+			w := newWorld(t, secondAgent)
 			ctx := t.Context()
 			w.must(w.store.SaveInbox(ctx, []store.InboxItem{{URL: "https://github.com/o/r/pull/7", Kind: store.InboxPull, Reason: store.InboxReview, ProjectPath: w.task(w.newTask("Other")).ProjectPath}}, ""))
 			id, err := w.store.StartInboxTask(ctx, 1, func(store.InboxItem) (string, string) { return "Review", "Review it" })
@@ -413,10 +408,11 @@ func TestCloseFails(t *testing.T) {
 
 const secondAgent = "[hubs.work.agent]\nsecond = ['codex']\n"
 
-// visited returns the run of a done task whose session has a second agent and was opened by the user just now.
+// visited returns the run of a done task with "Peer chat" whose session has a second pane and was opened by the user just now.
 func (w *world) visited() store.Run {
 	w.t.Helper()
 	run := w.finished()
+	w.peerChat(run.TaskID)
 	addSecond(w, run)
 	w.session(run.SessionID).LastSelectedAt = float64(time.Now().Add(w.clock).UnixMilli()) / 1000
 	return run

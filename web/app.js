@@ -44,7 +44,7 @@ const changing = new Set(); // addresses of pull requests that GitHub is making 
 
 const now = () => Date.now() + skew;
 /** Says whether the right side shows the last day, or would if it had it. */
-const quiet = () => !taskID && state !== null && logic.hasDay(tab, state);
+const quiet = () => !taskID && state !== null && logic.hasDay(tab, state, now());
 const openTask = () => shown?.task ?? state?.tasks.find(({ id }) => id === taskID);
 
 // --- requests ---
@@ -144,7 +144,7 @@ async function poll() {
     }
     if (day) {
       lastDay = { ...day, etag: dayRes.headers.get('ETag') ?? '' };
-    } else if (!logic.hasDay(tab, state)) {
+    } else if (!logic.hasDay(tab, state, now())) {
       lastDay = null; // the next one is another one
     }
     if (next || task || day) {
@@ -193,7 +193,7 @@ function drawHeader() {
   const done = state.tasks.filter(logic.isDone);
   const { fresh, stuck } = logic.chatCount(state);
   const blocked = logic.routerBlocked(state.chat) !== '';
-  const counts = { tasks: state.forms.length + state.tasks.length - done.length, done: done.filter((task) => logic.isRecent(task, now())).length, pulls: state.pulls.filter(logic.isOpenPull).length, inbox: logic.inboxCount(state.inbox), chat: fresh + stuck + (blocked ? 1 : 0) };
+  const counts = { tasks: state.forms.length + state.tasks.filter((task) => !logic.isDone(task) && !logic.isSnoozed(task, now())).length, done: done.filter((task) => logic.isRecent(task, now())).length, pulls: state.pulls.filter(logic.isOpenPull).length, inbox: logic.inboxCount(state.inbox), chat: fresh + stuck + (blocked ? 1 : 0) };
   for (const node of $('tabs').children) {
     const name = node.dataset.tab;
     if (name === tab) {
@@ -246,7 +246,7 @@ function drawList() {
   if (choice.length > 0) {
     $('filters').querySelector('select').value = kind;
   }
-  const found = list.filter((task) => (done || !filter || logic.status(task, time).key === filter) && logic.matches(task, search, time));
+  const found = list.filter((task) => (done || (filter ? logic.status(task, time).key === filter : !logic.isSnoozed(task, time) || search.trim() !== '')) && logic.matches(task, search, time));
   const common = (task) => ({ time, readAt: state.now, autopilot: state.autopilot, selected: task.id === taskID });
   const parts = done ? [h('ul', { class: 'rows', 'data-key': 'done' }, ...logic.byEnd(found).map((task) => view.doneRow(task, common(task))))]
     : logic.groups(found).map(({ project, tasks }) => h('section', { 'data-key': `p${project}` },
@@ -329,7 +329,7 @@ function nothing(list, search) {
     return `No task here matches “${search.trim()}”.`;
   }
   if (list.length > 0) {
-    return 'No task is in this state now.';
+    return tab !== 'done' && !filter ? 'All open tasks are snoozed.' : 'No task is in this state now.';
   }
   if (kind) {
     return `No task here matches the filter “${logic.reviewKinds[kind]}”.`;
@@ -577,6 +577,17 @@ const actions = {
     return post(`/api/tasks/${task}/autopilot`, { on: on === 'true' });
   },
   follow: ({ task, on }) => post(`/api/tasks/${task}/follow`, { on: on === 'true' }),
+  snooze: async ({ task }) => {
+    const time = now();
+    const times = logic.snoozeTimes(time);
+    const select = h('select', {}, ...times.map(({ label }, at) => h('option', { value: String(at) }, label)));
+    if (await confirm(`Snooze #${task}?`, 'The task leaves the list and does not count under “Needs you” until then. Its agent goes on.', 'Snooze', 'Cancel', h('label', {}, 'How long', select))) {
+      const { until } = times[select.value];
+      await post(`/api/tasks/${task}/snooze`, { until });
+      say(`#${task} is snoozed until ${logic.dayAndClock(until, time)}. The filter “Snoozed” shows it.`);
+    }
+  },
+  unsnooze: ({ task }) => post(`/api/tasks/${task}/snooze`, { until: 0 }),
   refresh: async () => {
     await post('/api/github/refresh');
     say('Asking GitHub…');
@@ -808,7 +819,7 @@ const actions = {
   },
   'next-need': () => {
     leaveChanges();
-    const next = logic.nextNeed(state.tasks, state.forms, { task: form.shown() ? 0 : taskID, form: form.shown() });
+    const next = logic.nextNeed(state.tasks, state.forms, { task: form.shown() ? 0 : taskID, form: form.shown() }, now());
     if (!next || next.form === form.shown() || !form.shown() && next.task === taskID) {
       tell(next ? 'Nothing else needs you.' : 'Nothing needs you now.');
     } else if (next.task) {
@@ -884,7 +895,7 @@ $('tasks').addEventListener('contextmenu', (event) => {
     return; // the menu of the browser can copy a link or a selected text
   }
   const task = state.tasks.find(({ id }) => id === Number(row.dataset.task));
-  const items = task ? view.menuItems(task, state.autopilot) : [];
+  const items = task ? view.menuItems(task, state.autopilot, now()) : [];
   if (items.length === 0) {
     return;
   }
@@ -2068,7 +2079,7 @@ const keys = keyboard({
   ready: () => state !== null,
   tab: () => tab,
   task: () => taskID,
-  hub: () => ({ tab, older, autopilot: state.autopilot, settings: $('settings-open') !== null }),
+  hub: () => ({ tab, older, autopilot: state.autopilot, now: now(), settings: $('settings-open') !== null }),
   box: () => ({ isListed: !$('skills').hidden, picks: !$('skills').hidden && picker.found.length > 0, isFixed: area.readOnly }),
   stay() {
     takesFocus = false;

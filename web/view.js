@@ -223,7 +223,7 @@ export function lastDay({ day, numbers, hours, projects, stages, code }) {
 // --- one task ---
 
 /** Makes the buttons of a task, for its head and for the menu of its row. */
-function taskButtons(task, autopilot) {
+function taskButtons(task, autopilot, time) {
   const can = logic.buttons(task);
   const { id: run, turn, turn_no: turnNo } = task.run;
   const seen = { task: task.id, run, turn, 'turn-no': turnNo, state: task.state };
@@ -235,6 +235,8 @@ function taskButtons(task, autopilot) {
       { class: 'switch', 'aria-pressed': String(task.autopilot || autopilot), title: autopilot ? 'Autopilot is on for all tasks' : 'Gives the recommended answer after a countdown' }),
     logic.canFollow(task) ? button([icon('pull'), 'Follow PR ', h('b', {}, task.follow ? 'on' : 'off')], 'follow', { task: task.id, on: String(!task.follow) },
       { class: 'switch', 'aria-pressed': String(task.follow), title: 'Tells the agent about new commits, comments and reviews in the pull request' }) : null,
+    logic.isDone(task) ? null : logic.isSnoozed(task, time) ? button([icon('wait'), 'Bring back'], 'unsnooze', { task: task.id }, { title: 'Ends the snooze' })
+      : button([icon('wait'), 'Snooze…'], 'snooze', { task: task.id }, { title: 'Hides the task until a time that you choose. Its agent goes on.' }),
     can.stop ? button([icon('stop'), 'Stop'], 'stop', { task: task.id, run, 'turn-no': turnNo }, { title: 'Interrupts the main agent. A second agent keeps running.' }) : null,
     can.restart ? button([icon('restart'), 'Start again'], 'restart', seen, { class: 'main' }) : null,
     can.close ? button('Close session', 'close', { ...seen, ask: can.ask }) : null,
@@ -242,8 +244,8 @@ function taskButtons(task, autopilot) {
 }
 
 /** Makes the entries of the menu of a row. */
-export function menuItems(task, autopilot) {
-  const items = taskButtons(task, autopilot);
+export function menuItems(task, autopilot, time) {
+  const items = taskButtons(task, autopilot, time);
   for (const item of items) {
     const checked = item.getAttribute('aria-pressed');
     item.removeAttribute('class');
@@ -266,7 +268,7 @@ export function taskHead({ task, messages, time, autopilot, described }) {
     h('div', { class: 'line head' },
       h('h2', { id: 'side-title', tabindex: '-1' }, task.title),
       button(icon('remove'), 'back', {}, { class: 'back', 'aria-label': 'Back to the overview', title: 'Back to the overview (Esc)' })),
-    h('div', { class: 'tools' }, ...taskButtons(task, autopilot)),
+    h('div', { class: 'tools' }, ...taskButtons(task, autopilot, time)),
     h('div', { class: 'line facts' }, projectName('span', task.project), number(task.id), h('span', { class: `chip ${key}` }, label), ...leftChips(task),
       reported ? h('span', { class: 'time' }, `reported ${logic.duration(time - reported)} ago`) : null),
     h('p', { class: 'step' }, logic.headline(task, queued, time)),

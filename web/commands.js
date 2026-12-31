@@ -37,7 +37,7 @@ export const help = [
 /** Makes a command. Data of a button is text, so this is too. */
 const command = (name, about, data) => ({ name, about, data: Object.fromEntries(Object.entries(data).map(([key, value]) => [key, String(value)])) });
 
-function ofTask(task, autopilot) {
+function ofTask(task, autopilot, now) {
   const can = logic.buttons(task);
   const { id, run: { id: run, turn, turn_no: turnNo } } = task;
   const seen = { task: id, run, turn, turnNo, state: task.state };
@@ -48,6 +48,7 @@ function ofTask(task, autopilot) {
     can.open && command('session', 'Open the session in agterm', { do: 'open', task: id }),
     !logic.isDone(task) && !autopilot && command('autopilot', task.autopilot ? 'Switch it off for this task' : 'Switch it on for this task', { do: 'autopilot-task', task: id, on: !task.autopilot }),
     logic.canFollow(task) && command('follow', task.follow ? 'Do not tell the agent what is new in the pull request' : 'Tell the agent what is new in the pull request', { do: 'follow', task: id, on: !task.follow }),
+    !logic.isDone(task) && (logic.isSnoozed(task, now) ? command('bring back', 'End the snooze', { do: 'unsnooze', task: id }) : command('snooze', 'Hide it until a time that you choose', { do: 'snooze', task: id })),
     can.stop && command('stop', 'Interrupt the agent', { do: 'stop', task: id, run, turnNo }),
     can.restart && command('restart', 'Start the task again', { do: 'restart', ...seen }),
     can.close && command('close', 'Close the session', { do: 'close', ...seen, ask: can.ask }),
@@ -103,7 +104,7 @@ const ofHub = ({ tab, older, autopilot, settings }, isCovered) => [
 export function commands(on, hub, own = null) {
   const { task = null, pulls = [], item = null, where = '' } = on;
   const ofPulls = pulls.flatMap((pull) => ofPull(pull, where).filter(Boolean).map((one) => (pulls.length > 1 ? { ...one, name: `${one.name} ${logic.pullName(pull.url)}` } : one)));
-  return [...own ?? [...task ? ofTask(task, hub.autopilot) : [], ...item ? ofItem(item) : [], ...ofPulls], ...ofHub(hub, own !== null)].filter(Boolean);
+  return [...own ?? [...task ? ofTask(task, hub.autopilot, hub.now) : [], ...item ? ofItem(item) : [], ...ofPulls], ...ofHub(hub, own !== null)].filter(Boolean);
 }
 
 /** Returns the command that a key after Space runs, or null. */

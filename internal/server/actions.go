@@ -367,6 +367,21 @@ func (s *Server) taskAutopilot(r *http.Request) (any, error) {
 	return nil, s.setAutopilot(r, id, in)
 }
 
+// snooze hides a task until a time, or brings it back if that is 0.
+func (s *Server) snooze(r *http.Request) (any, error) {
+	var in struct {
+		Until *int64 `json:"until"`
+	}
+	id, err := decodeFor(r, &in)
+	if err != nil {
+		return nil, err
+	}
+	if in.Until == nil || *in.Until != 0 && *in.Until <= time.Now().UnixMilli() {
+		return nil, status(http.StatusBadRequest, `"until" must be a time to come, or 0`)
+	}
+	return nil, s.Store.Snooze(r.Context(), id, *in.Until)
+}
+
 // setFollow switches on or off that the agent of a task hears of changes in its pull requests.
 func (s *Server) setFollow(r *http.Request) (any, error) {
 	var in struct {

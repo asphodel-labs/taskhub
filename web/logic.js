@@ -9,12 +9,27 @@ const stages = {
 };
 
 // The order of the filter buttons.
-const labels = { needs: 'Needs you', queued: 'Queued', starting: 'Starting', working: 'Working', ...stages, lost: 'Session closed' };
+const labels = { needs: 'Needs you', queued: 'Queued', starting: 'Starting', working: 'Working', ...stages, lost: 'Session closed', snoozed: 'Snoozed' };
 
 const closed = (task) => task.state === 'done' || task.state === 'moved';
 
 /** Says whether a task belongs to the list of finished ones. One that needs the user stays with the open ones. */
 export const isDone = (task) => closed(task) && !task.needs_you;
+
+/** Says whether the user does not want to see an open task now. */
+export const isSnoozed = (task, now) => task.snoozed_until > now && !isDone(task);
+
+/** Returns the times until which a task can be snoozed. */
+export function snoozeTimes(now) {
+  const morning = (days) => {
+    const date = new Date(now);
+    date.setDate(date.getDate() + days);
+    return date.setHours(9, 0, 0, 0);
+  };
+  const toMonday = (8 - new Date(now).getDay()) % 7 || 7;
+  return [{ label: 'For 1 hour', until: now + 60 * minute }, { label: 'For 4 hours', until: now + 4 * 60 * minute }, { label: 'Until tomorrow 09:00', until: morning(1) },
+    ...(toMonday > 1 ? [{ label: 'Until Monday 09:00', until: morning(toMonday) }] : [])];
+}
 
 /** Turns markdown into one line of text, without code blocks and tables. */
 export function plain(text) {
@@ -23,6 +38,10 @@ export function plain(text) {
 
 /** Returns what a row says about a task. key is the filter that finds it, mark the name of an icon. */
 export function status(task, now) {
+  if (isSnoozed(task, now)) {
+    const { label, text } = status({ ...task, snoozed_until: 0 }, now);
+    return { key: 'snoozed', mark: 'wait', label: labels.snoozed, text: [`Until ${dayAndClock(task.snoozed_until, now)}`, label, text].filter(Boolean).join(' · ') };
+  }
   if (task.needs_you) {
     return { key: 'needs', mark: 'ask', ...need(task, now) };
   }
@@ -254,9 +273,10 @@ export function summary(state, now) {
   const waiting = count('waiting');
   const lost = count('lost');
   const needs = count('needs');
+  const snoozed = count('snoozed');
   const parts = [
-    [open.length - waiting - lost - needs, 'at work'], [waiting, 'waiting'], [needs, needs === 1 ? 'needs you' : 'need you'],
-    [state.forms.length, 'to submit'], [lost, 'without a session'], [state.tasks.filter((task) => task.state === 'done' && !task.to_check && task.finished_at >= now - day).length, 'finished'],
+    [open.length - waiting - lost - needs - snoozed, 'at work'], [waiting, 'waiting'], [needs, needs === 1 ? 'needs you' : 'need you'],
+    [state.forms.length, 'to submit'], [lost, 'without a session'], [snoozed, 'snoozed'], [state.tasks.filter((task) => task.state === 'done' && !task.to_check && task.finished_at >= now - day).length, 'finished'],
   ];
   return parts.filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}`).join(' · ') || 'Nothing has happened yet';
 }
@@ -264,7 +284,7 @@ export function summary(state, now) {
 // --- the last day ---
 
 /** Says whether a tab shows the last day: Stats always, Tasks instead of the journal when nothing is open. */
-export const hasDay = (tab, state) => tab === 'stats' || tab === 'tasks' && state.forms.length === 0 && state.tasks.every(isDone);
+export const hasDay = (tab, state, now) => tab === 'stats' || tab === 'tasks' && state.forms.length === 0 && state.tasks.every((task) => isDone(task) || isSnoozed(task, now));
 
 /** Names a day in a sentence and as a title. */
 function dayName(at, now) {
@@ -465,8 +485,8 @@ export function keepRow(keys, key, at) {
 }
 
 /** Returns the next thing that waits for the user after the open one, as {form} or {task}, or null. */
-export function nextNeed(tasks, forms, open) {
-  const all = [...forms.map(({ id }) => ({ form: id })), ...groups(tasks.filter((task) => task.needs_you)).flatMap((group) => group.tasks.map(({ id }) => ({ task: id })))];
+export function nextNeed(tasks, forms, open, now) {
+  const all = [...forms.map(({ id }) => ({ form: id })), ...groups(tasks.filter((task) => task.needs_you && !isSnoozed(task, now))).flatMap((group) => group.tasks.map(({ id }) => ({ task: id })))];
   const at = all.findIndex(({ form, task }) => (form ? open.form === form : open.task === task));
   return all[(at + 1) % all.length] ?? null;
 }
@@ -589,6 +609,9 @@ export function stageOf(text) {
 
 /** Returns the line below the title of a task. queued is how many texts of the user wait for its next session. */
 export function headline(task, queued, now) {
+  if (isSnoozed(task, now)) {
+    return `Snoozed until ${dayAndClock(task.snoozed_until, now)}. The agent goes on. The task comes back earlier if you answer it or write to it here.`;
+  }
   switch (task.state) {
     case 'lost': {
       const wait = queued === 0 ? 'Start again, or write below what to do next.'

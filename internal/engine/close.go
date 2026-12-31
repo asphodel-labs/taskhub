@@ -47,7 +47,7 @@ func (e *Engine) closeFinished(ctx context.Context, run store.Run, tree *agterm.
 	if merged {
 		idleSince = e.quietSince(tree, run)
 	}
-	return e.closeSession(ctx, run, tree, e.quiet(idleSince), idleSince, store.CloseOld)
+	return e.closeQuiet(ctx, run, tree, idleSince, store.CloseOld)
 }
 
 // closeEarly closes one session of a done task, because another task waits for one: the one that was used longest ago. One
@@ -68,7 +68,7 @@ func (e *Engine) closeEarly(ctx context.Context, runs []store.Run, tree *agterm.
 	for _, rule := range []store.CloseRule{store.CloseEarly, store.CloseEarlyUnmerged} {
 		for _, run := range runs {
 			idleSince := e.quietSince(tree, run)
-			ended, err := e.closeSession(ctx, run, tree, e.quiet(idleSince), idleSince, rule)
+			ended, err := e.closeQuiet(ctx, run, tree, idleSince, rule)
 			if err != nil && !errors.Is(err, store.ErrRunNotActive) { // a hook has ended the run
 				errs = append(errs, fmt.Errorf("make room: run %s of task %d: %w", run.ID, run.TaskID, err))
 			}
@@ -88,10 +88,14 @@ func (e *Engine) quietSince(tree *agterm.Tree, run store.Run) time.Time {
 	return e.now().Add(-logTime)
 }
 
-func (e *Engine) quiet(since time.Time) func(*agterm.Tree, store.Run) bool {
-	return func(tree *agterm.Tree, run store.Run) bool {
-		return quietSession(tree, run, since, len(e.Hub.SecondCommand) > 0)
+// closeQuiet closes the session of a run as closeSession does, if quietSession allows it.
+func (e *Engine) closeQuiet(ctx context.Context, run store.Run, tree *agterm.Tree, idleSince time.Time, rule store.CloseRule) (ended bool, err error) {
+	second, err := e.hasSecond(ctx, run.TaskID)
+	if err != nil {
+		return false, err
 	}
+	quiet := func(tree *agterm.Tree, run store.Run) bool { return quietSession(tree, run, idleSince, second) }
+	return e.closeSession(ctx, run, tree, quiet, idleSince, rule)
 }
 
 // closeSession ends a run and closes its session, if unneeded and the database allow it. After an error the run can have

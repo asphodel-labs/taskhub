@@ -31,7 +31,7 @@ type stateJSON struct {
 }
 
 type countsJSON struct {
-	NeedYou int `json:"need_you"` // tasks and forms that wait for the user
+	NeedYou int `json:"need_you"` // tasks that are not snoozed, and forms, that wait for the user
 	Open    int `json:"open"`
 }
 
@@ -43,7 +43,8 @@ type taskJSON struct {
 	NeedsYou    bool             `json:"needs_you"`
 	Stage       string           `json:"stage"`
 	Phrase      string           `json:"phrase"`
-	WaitUntil   int64            `json:"wait_until"` // when the hub wakes the agent that waits, 0 for no time
+	WaitUntil   int64            `json:"wait_until"`    // when the hub wakes the agent that waits, 0 for no time
+	Snoozed     int64            `json:"snoozed_until"` // 0 or a past time if the task is not snoozed
 	Steps       []string         `json:"steps"`
 	StepsDone   int              `json:"steps_done"`
 	LeftMin     *int64           `json:"left_min"` // as the agent said, null without an estimate
@@ -201,7 +202,7 @@ func (s *Server) state(r *http.Request) (any, string, error) {
 		if err != nil {
 			return nil, "", err
 		}
-		if task.NeedsYou {
+		if task.NeedsYou && !card.Snoozed(p.Now) {
 			out.Counts.NeedYou++
 		}
 		switch card.State {
@@ -241,7 +242,7 @@ func (s *Server) task(r *http.Request) (any, string, error) {
 
 func (s *Server) taskJSON(c store.TaskCard) (taskJSON, error) {
 	t := taskJSON{ID: c.ID, Title: c.Title, Project: s.project(c.ProjectPath), State: c.State, NeedsYou: c.NeedsUser(),
-		Stage: c.Stage, Phrase: c.Phrase, WaitUntil: c.WaitUntil, Steps: c.Steps, StepsDone: c.StepsDone, LeftMin: c.LeftMin, LeftAt: c.LeftAt,
+		Stage: c.Stage, Phrase: c.Phrase, WaitUntil: c.WaitUntil, Snoozed: c.SnoozedUntil, Steps: c.Steps, StepsDone: c.StepsDone, LeftMin: c.LeftMin, LeftAt: c.LeftAt,
 		Autopilot: c.Autopilot, Follows: c.Follows, Follow: c.Follow, Result: c.Result, ResultKind: c.ResultKind, ToCheck: c.ToCheck, Draft: c.Draft, DraftFor: c.DraftQuestion,
 		CreatedAt: c.CreatedAt, FinishedAt: c.FinishedAt, ClosedAt: c.ClosedAt, WaitedMS: c.Waited, LeftWaited: c.LeftWaited, WaitingText: c.Texts,
 		Run:       runJSON{ID: c.Run.ID, State: c.Run.State, Turn: c.Run.Turn, TurnNo: c.Run.TurnNo, Session: c.Session},

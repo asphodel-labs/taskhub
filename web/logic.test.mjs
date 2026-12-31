@@ -261,6 +261,30 @@ test('the row with the focus after the list has changed', () => {
   assert.equal(logic.keepRow([], 'b', 1), -1);
 });
 
+test('a snoozed task', () => {
+  const until = now + 60 * minute;
+  const one = task({ id: 5, snoozed_until: until, needs_you: true, questions: [question()], run: { id: 'r', turn: 'busy', turn_no: 1, state: 'active', session: true } });
+  assert.deepEqual(logic.status(one, now), { key: 'snoozed', mark: 'wait', label: 'Snoozed', text: 'Until 13:00 · Needs your answer · Which one?' });
+  assert.equal(logic.status(one, until).key, 'needs');
+  assert.match(logic.headline(one, 0, now), /^Snoozed until 13:00\. /);
+  assert.equal(logic.nextNeed([one], [], { task: 0, form: 0 }, now), null);
+  assert.deepEqual(logic.nextNeed([one], [], { task: 0, form: 0 }, until), { task: 5 });
+  assert.equal(logic.hasDay('tasks', state([one]), now), true);
+  assert.equal(logic.hasDay('tasks', state([one]), until), false);
+  assert.equal(logic.summary(state([one, task()]), now), '1 at work · 1 snoozed');
+  assert.ok(namesOf({ task: one }).includes('bring back') && !namesOf({ task: one }).includes('snooze'));
+  const done = task({ state: 'done', result_kind: 'good', snoozed_until: until, run: {} });
+  assert.equal(logic.status(done, now).key, 'good'); // it was confirmed while it was snoozed
+  assert.ok(!namesOf({ task: done }).some((name) => ['snooze', 'bring back'].includes(name)));
+});
+
+test('the times of a snooze', () => {
+  const times = (...at) => logic.snoozeTimes(new Date(2030, 0, ...at).getTime()).map(({ until }) => new Date(until).toString().slice(0, 21));
+  assert.deepEqual(times(15, 12), ['Tue Jan 15 2030 13:00', 'Tue Jan 15 2030 16:00', 'Wed Jan 16 2030 09:00', 'Mon Jan 21 2030 09:00']);
+  assert.deepEqual(times(20, 12).slice(2), ['Mon Jan 21 2030 09:00']); // tomorrow is Monday
+  assert.deepEqual(times(21, 8).slice(2), ['Tue Jan 22 2030 09:00', 'Mon Jan 28 2030 09:00']);
+});
+
 test('the next thing that needs the user', () => {
   const tasks = [task({ id: 5, project: 'a', needs_you: true }), task({ id: 3, project: 'b', needs_you: true }), task({ id: 4, project: 'a' })];
   const forms = [{ id: 9 }];
@@ -270,7 +294,7 @@ test('the next thing that needs the user', () => {
   assert.equal(logic.nextNeed([task()], [], { task: 1, form: 0 }), null);
 });
 
-const hubIs = { tab: 'tasks', older: false, autopilot: false };
+const hubIs = { tab: 'tasks', older: false, autopilot: false, now };
 const namesOf = (on, hub = {}, own = null) => commands(on, { ...hubIs, ...hub }, own).map(({ name }) => name);
 const ofHub = ['new', 'autopilot all', 'help'];
 
@@ -299,7 +323,7 @@ test('the environment as lines', () => {
 
 test('the commands of a task', () => {
   const run = { id: 'r', turn: 'busy', turn_no: 2, state: 'active', session: true };
-  assert.deepEqual(namesOf({ task: task({ run }) }), ['session', 'autopilot', 'stop', 'close', ...ofHub]);
+  assert.deepEqual(namesOf({ task: task({ run }) }), ['session', 'autopilot', 'snooze', 'stop', 'close', ...ofHub]);
   assert.deepEqual(namesOf({ task: task({ run, state: 'done', to_check: true, needs_you: true }) }).slice(0, 2), ['done', 'session']);
   const [read] = commands({ task: task({ run, questions: [question({ id: 6, document: 'plan.md' })] }) }, hubIs);
   assert.deepEqual([read.name, read.data], ['document', { do: 'document', task: '1', question: '6' }]); // its task may not be the open one

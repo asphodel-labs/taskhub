@@ -184,6 +184,7 @@ func TestOpenAgain(t *testing.T) {
 func TestNameIsTaken(t *testing.T) {
 	w := newWorld(t, "[hubs.work.agent]\nsecond = ['codex']")
 	id := w.newTask("Fix it")
+	w.peerChat(id)
 	name := fmt.Sprintf("Fix it #%d", id)
 	w.sessions = []*session{
 		{ID: "web", Name: "web", Cwd: w.other, Surfaces: []pane{{ID: "web", Kind: "left"}}},
@@ -200,6 +201,7 @@ func TestSecondPane(t *testing.T) {
 	const second = `s2-right: exec env 'GH_CONFIG_DIR=/gh work' GH_TOKEN="$(env 'GH_CONFIG_DIR=/gh work' gh auth token --hostname github.com --user 'me')" 'codex' 'it'"'"'s' 'a'"\\"'b'`
 	w := newWorld(t, agent)
 	id := w.newTask("Fix it")
+	w.peerChat(id)
 	w.pass()
 	w.wantCalls("session new", "session new", "session split", second, "p2: "+w.launchLine(id))
 
@@ -216,6 +218,16 @@ func TestSecondPane(t *testing.T) {
 	}
 }
 
+func TestNoSecondPaneWithoutPeerChat(t *testing.T) {
+	w := newWorld(t, secondAgent)
+	w.peerChat(w.newTask("Other"))
+	w.pass()
+	w.calls = nil
+	id := w.newTask("Fix it")
+	w.pass()
+	w.wantCalls("session new", "p3: "+w.launchLine(id))
+}
+
 // The server dies right after one of the steps, and the next one finishes the work.
 func TestCrashAfterEachStep(t *testing.T) {
 	const steps = 6 // two sessions, the split, two restarts; the last one crashes nowhere
@@ -223,6 +235,7 @@ func TestCrashAfterEachStep(t *testing.T) {
 		t.Run(fmt.Sprint(step), func(t *testing.T) {
 			w := newWorld(t, "[hubs.work.agent]\nsecond = ['codex']")
 			id := w.newTask("Fix it")
+			w.peerChat(id)
 			n := 0
 			crashed := errors.New("crashed")
 			w.after = func(string) error {

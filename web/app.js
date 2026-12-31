@@ -1338,6 +1338,7 @@ const formDrafts = logic.drafts(sessionStorage, formsKey, async ({ task: id, tex
 
 const form = taskForm({ change: (id, fields) => formDrafts.keep(id, fields), submit: submitForm, back: closeForm });
 let submitting = false;
+let formOver = 0; // the task that was open when the form came, 0 if there was none
 
 function formProblem(id, text) {
   if (!closed && form.shown() === id && !submitting) {
@@ -1350,6 +1351,9 @@ async function openForm(id) {
   const found = state.forms.find((one) => one.id === id);
   if (!found || submitting) {
     return;
+  }
+  if (!form.shown()) {
+    formOver = taskID;
   }
   go(tab);
   form.show(id, formDrafts.get(id)?.text ?? found, found);
@@ -1412,7 +1416,10 @@ async function submitForm() {
     if (next) {
       await openForm(next.id);
     } else {
-      await go('tasks', task);
+      const update = go(tab, formOver); // the user opens the new task when they want to see it
+      say(`Task #${task} was started.`);
+      focusSide();
+      await update;
     }
   } catch (error) {
     submitting = false;

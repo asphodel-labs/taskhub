@@ -41,6 +41,7 @@ The whole page works without a mouse. `?` shows all keys. While a text box has t
 - **Final review** repeats until no real problem is left. If its skill is not available, another agent reviews the changes, and the result says so. A task that changes no files gets no review.
 - The agent gets the title, your description and the steps, exactly as you submit them. Images of your message go along.
 - If you are typing, reading a document or answering a question when the form comes, it waits at the top of the list and counts under "Needs you". Esc closes an open form, and it stays there too.
+- After you submit it, the page stays where it was: in Chat, in the Inbox or in the task that was open. Click the new task when you want to see it.
 - Your changes are saved while you type. If two pages change the same form, the last change counts.
 - **Discard** drops the form. Your message stays in Chat.
 - Autopilot never submits a form. Submitting does not allow a push or a merge.

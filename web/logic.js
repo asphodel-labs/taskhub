@@ -9,12 +9,27 @@ const stages = {
 };
 
 // The order of the filter buttons.
-const labels = { needs: 'Needs you', queued: 'Queued', starting: 'Starting', working: 'Working', ...stages, lost: 'Session closed' };
+const labels = { needs: 'Needs you', queued: 'Queued', starting: 'Starting', working: 'Working', ...stages, lost: 'Session closed', snoozed: 'Snoozed' };
 
 const closed = (task) => task.state === 'done' || task.state === 'moved';
 
 /** Says whether a task belongs to the list of finished ones. One that needs the user stays with the open ones. */
 export const isDone = (task) => closed(task) && !task.needs_you;
+
+/** Says whether the user does not want to see an open task now. */
+export const isSnoozed = (task, now) => task.snoozed_until > now && !isDone(task);
+
+/** Returns the times until which a task can be snoozed. */
+export function snoozeTimes(now) {
+  const morning = (days) => {
+    const date = new Date(now);
+    date.setDate(date.getDate() + days);
+    return date.setHours(9, 0, 0, 0);
+  };
+  const toMonday = (8 - new Date(now).getDay()) % 7 || 7;
+  return [{ label: 'For 1 hour', until: now + 60 * minute }, { label: 'For 4 hours', until: now + 4 * 60 * minute }, { label: 'Until tomorrow 09:00', until: morning(1) },
+    ...(toMonday > 1 ? [{ label: 'Until Monday 09:00', until: morning(toMonday) }] : [])];
+}
 
 /** Turns markdown into one line of text, without code blocks and tables. */
 export function plain(text) {
@@ -23,6 +38,10 @@ export function plain(text) {
 
 /** Returns what a row says about a task. key is the filter that finds it, mark the name of an icon. */
 export function status(task, now) {
+  if (isSnoozed(task, now)) {
+    const { label, text } = status({ ...task, snoozed_until: 0 }, now);
+    return { key: 'snoozed', mark: 'wait', label: labels.snoozed, text: [`Until ${dayAndClock(task.snoozed_until, now)}`, label, text].filter(Boolean).join(' · ') };
+  }
   if (task.needs_you) {
     return { key: 'needs', mark: 'ask', ...need(task, now) };
   }
@@ -254,9 +273,10 @@ export function summary(state, now) {
   const waiting = count('waiting');
   const lost = count('lost');
   const needs = count('needs');
+  const snoozed = count('snoozed');
   const parts = [
-    [open.length - waiting - lost - needs, 'at work'], [waiting, 'waiting'], [needs, needs === 1 ? 'needs you' : 'need you'],
-    [state.forms.length, 'to submit'], [lost, 'without a session'], [state.tasks.filter((task) => task.state === 'done' && !task.to_check && task.finished_at >= now - day).length, 'finished'],
+    [open.length - waiting - lost - needs - snoozed, 'at work'], [waiting, 'waiting'], [needs, needs === 1 ? 'needs you' : 'need you'],
+    [state.forms.length, 'to submit'], [lost, 'without a session'], [snoozed, 'snoozed'], [state.tasks.filter((task) => task.state === 'done' && !task.to_check && task.finished_at >= now - day).length, 'finished'],
   ];
   return parts.filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}`).join(' · ') || 'Nothing has happened yet';
 }
@@ -264,7 +284,7 @@ export function summary(state, now) {
 // --- the last day ---
 
 /** Says whether a tab shows the last day: Stats always, Tasks instead of the journal when nothing is open. */
-export const hasDay = (tab, state) => tab === 'stats' || tab === 'tasks' && state.forms.length === 0 && state.tasks.every(isDone);
+export const hasDay = (tab, state, now) => tab === 'stats' || tab === 'tasks' && state.forms.length === 0 && state.tasks.every((task) => isDone(task) || isSnoozed(task, now));
 
 /** Names a day in a sentence and as a title. */
 function dayName(at, now) {
@@ -440,7 +460,8 @@ export function leaveBox(key, { isListed, picks, isFixed }) {
   return picks ? '' : key === 'Shift+Tab' ? 'list' : key === 'Tab' && !isFixed ? 'side' : '';
 }
 
-/** Says whether a key goes away from a question. Autopilot may go on with it then. */
+/** Says whether a key goes away from a question. Autopilot may go on with it then. i can also go to
+ * the field of a question in a document: what goes there takes the question over. */
 export const isLeaving = (key) => ['ArrowLeft', '[', ']', 'Tab', 'Shift+Tab', 'Escape', ' ', ':', '?', '/', '^f', '^n', 'i'].includes(key);
 
 /** Returns the text of the button that marks a draft as ready or makes a pull request a draft. */
@@ -465,8 +486,8 @@ export function keepRow(keys, key, at) {
 }
 
 /** Returns the next thing that waits for the user after the open one, as {form} or {task}, or null. */
-export function nextNeed(tasks, forms, open) {
-  const all = [...forms.map(({ id }) => ({ form: id })), ...groups(tasks.filter((task) => task.needs_you)).flatMap((group) => group.tasks.map(({ id }) => ({ task: id })))];
+export function nextNeed(tasks, forms, open, now) {
+  const all = [...forms.map(({ id }) => ({ form: id })), ...groups(tasks.filter((task) => task.needs_you && !isSnoozed(task, now))).flatMap((group) => group.tasks.map(({ id }) => ({ task: id })))];
   const at = all.findIndex(({ form, task }) => (form ? open.form === form : open.task === task));
   return all[(at + 1) % all.length] ?? null;
 }
@@ -589,6 +610,9 @@ export function stageOf(text) {
 
 /** Returns the line below the title of a task. queued is how many texts of the user wait for its next session. */
 export function headline(task, queued, now) {
+  if (isSnoozed(task, now)) {
+    return `Snoozed until ${dayAndClock(task.snoozed_until, now)}. The agent goes on. The task comes back earlier if you answer it or write to it here.`;
+  }
   switch (task.state) {
     case 'lost': {
       const wait = queued === 0 ? 'Start again, or write below what to do next.'
@@ -671,6 +695,33 @@ export function answerAt(notes, question) {
   return { picked, words: picked < 0 ? text : '' };
 }
 
+/** Returns the text of the answer after a click on an option. One that is picked already is taken back. */
+export const pickedText = (notes, question, index) => (answerAt(notes, question).picked === index ? '' : option(question, index).text);
+
+/** Returns the position of the first question in a document without an answer, or -1. */
+export const firstOpen = (questions, notes) => questions.findIndex((question, index) => !noteAt(notes, { ...question, question: index + 1 }));
+
+/** Says whether the page must read the document of an open question for its card: it has questions, and the page does not
+ * know them yet or another page has changed the notes. What this page has not saved yet goes first. known is what the page
+ * has read, with saves from the question as it was then. takeNotes adds the page's own saves to it. */
+export const mustRead = ({ asked, saves }, known, unsaved) => asked > 0 && (!known || known.saves !== saves && !unsaved);
+
+/** Returns the button that sends what the user has done in a question's card: {label, action, disabled}. written is the
+ * number of answers and notes on the document, picked the picked answer to the question itself, or -1. */
+export function sendButton({ asked, picked, written, sending }) {
+  const notes = asked > 0 && picked < 0;
+  return { label: sending ? 'Sending…' : notes ? 'Send answers' : 'Send reply', action: notes ? 'send-notes' : 'reply', disabled: sending || picked < 0 && !(notes && written > 0) };
+}
+
+/** Returns what the keys do in a question's card. asked is the number of questions about lines in it, options the number of
+ * answers to the question itself. Only one of these is sent with Enter. */
+export function keyHint(asked, options) {
+  if (asked === 0) {
+    return 'j k move · ↵ picks, and sends the picked answer';
+  }
+  return `j k move · ↵ picks or writes an answer${options > 0 ? ' · a second ↵ sends only one to the whole document' : ''}`;
+}
+
 /** Returns the position of the block that a question stands below: the last one that starts before the end of its lines.
  * The first block is for the whole file and has the lines 0 to 0. */
 export const blockOf = (blocks, { to }) => blocks.findLastIndex(({ from }) => from <= to);
@@ -700,9 +751,10 @@ export const pageNotes = (notes, draft) => {
 };
 
 /** Takes over all notes that the hub has after it has saved those of the page. sent is what the page has saved. Returns
- * whether another page has changed some. */
+ * whether another page has changed some. saves of the hub is the sum of the last number of each page, so it has grown by
+ * what this page has added to its own. If another page has saved too, it has grown by more, and mustRead says so. */
 export function takeNotes(review, sent, notes) {
-  Object.assign(review, { was: notes, seen: sent.number, notes });
+  Object.assign(review, { was: notes, saves: review.saves + sent.number - review.seen, seen: sent.number, notes });
   return JSON.stringify(notes) !== JSON.stringify(sent.notes);
 }
 

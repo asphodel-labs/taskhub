@@ -24,10 +24,11 @@ type second struct {
 }
 
 // second makes a dialog on the screen of the second agent a question of the task, and closes the question when the
-// dialog is gone. Only what two looks have found counts, because a screen can be read while it is drawn.
+// dialog is gone. Only what two looks have found counts, because a screen can be read while it is drawn. In a task
+// without a second agent the right pane is the user's own, and is not read.
 func (e *Engine) second(ctx context.Context, run store.Run, session agterm.Session) error {
-	if len(e.Hub.SecondCommand) == 0 {
-		return nil
+	if second, err := e.hasSecond(ctx, run.TaskID); err != nil || !second {
+		return err
 	}
 	last := e.seconds[run.ID]
 	if last == nil {

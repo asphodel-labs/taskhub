@@ -36,7 +36,7 @@ github_user = "octocat-work"   # account that gh is logged in to, see: gh auth s
 # The agents that do the tasks.
 [hubs.work.agent]
 # command = ["claude"]         # any options may follow
-# second = ["codex"]           # a second agent in the right pane; default: none
+# second = ["codex"]           # a second agent in the right pane, for tasks with "Peer chat"; default: none
 
 # Extra environment of the router and the agents. Not HOME, TASKHUB_* or AGTERM_*.
 [hubs.work.env]

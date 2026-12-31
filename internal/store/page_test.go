@@ -404,6 +404,50 @@ func TestPageUntil(t *testing.T) {
 	check("an older task", now-20_000+day)
 }
 
+// TestSnooze: a snoozed task calls for the user only after its time, or once the user goes on with it.
+func TestSnooze(t *testing.T) {
+	s := newStore(t)
+	c := activeRun(t, s, newTask(t, s))
+	needs := func(want bool) {
+		t.Helper()
+		if w, err := s.Work(t.Context()); err != nil || w.NeedsUser != want {
+			t.Errorf("work = %+v, %v, want NeedsUser %v", w, err, want)
+		}
+	}
+	snooze := func(until int64) {
+		t.Helper()
+		if err := s.Snooze(t.Context(), 1, until); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := ask(t, s, c, Question{Source: SourceNeed, Text: "q"})
+	needs(true)
+	until := nowMS() + 3_600_000
+	snooze(until)
+	needs(false)
+	if p := page(t, s, false); p.Until != until-1 || !p.Tasks[0].Snoozed(until-1) || p.Tasks[0].Snoozed(until) || !p.Tasks[0].NeedsUser() {
+		t.Errorf("until = %d, task = %+v", p.Until, p.Tasks[0].Task)
+	}
+	addMessageOf(t, s, Message{TaskID: 1, Recipient: ToTask, Author: AuthorSystem, Kind: KindText, Body: "note", State: MessageQueued})
+	addMessageOf(t, s, Message{TaskID: 1, Recipient: ToTask, Author: AuthorUser, Kind: KindText, Body: "maybe a hook", State: MessageChecking})
+	needs(false)
+	snooze(nowMS())
+	needs(true)
+	snooze(until)
+	snooze(0)
+	needs(true)
+	snooze(until)
+	if err := s.Answer(t.Context(), id, AuthorUser, "yes"); err != nil {
+		t.Fatal(err)
+	}
+	if got := task(t, s, 1).SnoozedUntil; got != 0 {
+		t.Errorf("snoozed until %d after an answer", got)
+	}
+	if err := s.Snooze(t.Context(), 9, until); !errors.Is(err, ErrNotFound) {
+		t.Errorf("another task: %v", err)
+	}
+}
+
 // TestPageKeepsOldTaskThatNeedsUser: the agent of a finished task can still run, and wait for the user.
 func TestPageKeepsOldTaskThatNeedsUser(t *testing.T) {
 	for name, wait := range map[string]func(s *Store, c Caller){

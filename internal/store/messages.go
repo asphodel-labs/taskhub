@@ -306,6 +306,11 @@ func addMessage(ctx context.Context, tx *sql.Tx, m Message) (id int64, err error
 	if err != nil {
 		return 0, fmt.Errorf("save message: %w", err)
 	}
+	if m.Author == AuthorUser && m.Recipient == ToTask && m.State != MessageChecking { // the user goes on with the task
+		if _, err := change(ctx, tx, "end snooze", `UPDATE tasks SET snoozed_until = 0 WHERE id = ?`, m.TaskID); err != nil {
+			return 0, err
+		}
+	}
 	return id, nil
 }
 

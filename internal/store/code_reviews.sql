@@ -1,4 +1,4 @@
--- Added in version 25. The need questions about a diff or a folder, which the user reviews in agterm.
+-- Added in version 26. The need questions about a diff or a folder, which the user reviews in agterm.
 CREATE TABLE code_reviews (
     question_id INTEGER PRIMARY KEY REFERENCES questions (id),
     review_id   TEXT    NOT NULL UNIQUE,      -- of agterm

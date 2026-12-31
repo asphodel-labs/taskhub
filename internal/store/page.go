@@ -21,8 +21,8 @@ const (
 // Page is what the hub's page shows besides a conversation.
 type Page struct {
 	Now int64 // when it was read; Waited of each task counts up to here
-	// Until is the last moment at which all of Tasks and Journal belong to the last day, 0 if nothing in them can
-	// get too old. Later the page is another one, although no revision says so.
+	// Until is the last moment at which all of Tasks and Journal belong to the last day and no snooze has ended, 0 if
+	// nothing in them changes with the time. Later the page is another one, although no revision says so.
 	Until     int64
 	Autopilot bool // of the whole hub
 	// Correction multiplies the estimates of the agents.
@@ -65,6 +65,9 @@ const needsUser = `(unread = 1 OR EXISTS (SELECT 1 FROM questions WHERE task_id 
 
 // NeedsUser says whether the task waits for the user.
 func (c TaskCard) NeedsUser() bool { return len(c.Questions) > 0 || len(c.Offers) > 0 || c.ToCheck }
+
+// Snoozed says whether the user does not want to see the task at a time, in Unix milliseconds.
+func (c TaskCard) Snoozed(at int64) bool { return c.SnoozedUntil > at }
 
 // Offer is a text that the user can send to a task with one click.
 type Offer struct {
@@ -142,6 +145,9 @@ func (s *Store) Page(ctx context.Context, all bool) (p Page, revision int64, err
 			if (card.State == TaskDone || card.State == TaskMoved) && !card.NeedsUser() {
 				p.lastsFor(card.FinishedAt)
 			}
+			if card.Snoozed(p.Now) {
+				p.holdsUntil(card.SnoozedUntil - 1)
+			}
 		}
 		if p.Pulls, err = readPulls(ctx, tx, `closed_at IS NULL OR closed_at >= ?`, since); err != nil {
 			return err
@@ -187,7 +193,11 @@ func (s *Store) Page(ctx context.Context, all bool) (p Page, revision int64, err
 // lastsFor lowers Until to the time at which an entry from the given time gets too old. An older one is only in a
 // page with all tasks, and stays there.
 func (p *Page) lastsFor(at int64) {
-	until := at + recent.Milliseconds()
+	p.holdsUntil(at + recent.Milliseconds())
+}
+
+// holdsUntil lowers Until to a time that has not passed.
+func (p *Page) holdsUntil(until int64) {
 	if until >= p.Now && (p.Until == 0 || until < p.Until) {
 		p.Until = until
 	}

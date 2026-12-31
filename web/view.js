@@ -224,7 +224,7 @@ export function lastDay({ day, numbers, hours, projects, stages, code }) {
 // --- one task ---
 
 /** Makes the buttons of a task, for its head and for the menu of its row. */
-function taskButtons(task, autopilot) {
+function taskButtons(task, autopilot, time) {
   const can = logic.buttons(task);
   const { id: run, turn, turn_no: turnNo } = task.run;
   const seen = { task: task.id, run, turn, 'turn-no': turnNo, state: task.state };
@@ -236,6 +236,8 @@ function taskButtons(task, autopilot) {
       { class: 'switch', 'aria-pressed': String(task.autopilot || autopilot), title: autopilot ? 'Autopilot is on for all tasks' : 'Gives the recommended answer after a countdown' }),
     logic.canFollow(task) ? button([icon('pull'), 'Follow PR ', h('b', {}, task.follow ? 'on' : 'off')], 'follow', { task: task.id, on: String(!task.follow) },
       { class: 'switch', 'aria-pressed': String(task.follow), title: 'Tells the agent about new commits, comments and reviews in the pull request' }) : null,
+    logic.isDone(task) ? null : logic.isSnoozed(task, time) ? button([icon('wait'), 'Bring back'], 'unsnooze', { task: task.id }, { title: 'Ends the snooze' })
+      : button([icon('wait'), 'Snooze…'], 'snooze', { task: task.id }, { title: 'Hides the task until a time that you choose. Its agent goes on.' }),
     can.stop ? button([icon('stop'), 'Stop'], 'stop', { task: task.id, run, 'turn-no': turnNo }, { title: 'Interrupts the main agent. A second agent keeps running.' }) : null,
     can.restart ? button([icon('restart'), 'Start again'], 'restart', seen, { class: 'main' }) : null,
     can.close ? button('Close session', 'close', { ...seen, ask: can.ask }) : null,
@@ -243,8 +245,8 @@ function taskButtons(task, autopilot) {
 }
 
 /** Makes the entries of the menu of a row. */
-export function menuItems(task, autopilot) {
-  const items = taskButtons(task, autopilot);
+export function menuItems(task, autopilot, time) {
+  const items = taskButtons(task, autopilot, time);
   for (const item of items) {
     const checked = item.getAttribute('aria-pressed');
     item.removeAttribute('class');
@@ -267,7 +269,7 @@ export function taskHead({ task, messages, time, autopilot, described }) {
     h('div', { class: 'line head' },
       h('h2', { id: 'side-title', tabindex: '-1' }, task.title),
       button(icon('remove'), 'back', {}, { class: 'back', 'aria-label': 'Back to the overview', title: 'Back to the overview (Esc)' })),
-    h('div', { class: 'tools' }, ...taskButtons(task, autopilot)),
+    h('div', { class: 'tools' }, ...taskButtons(task, autopilot, time)),
     h('div', { class: 'line facts' }, projectName('span', task.project), number(task.id), h('span', { class: `chip ${key}` }, label), ...leftChips(task),
       reported ? h('span', { class: 'time' }, `reported ${logic.duration(time - reported)} ago`) : null),
     h('p', { class: 'step' }, logic.headline(task, queued, time)),
@@ -277,7 +279,9 @@ export function taskHead({ task, messages, time, autopilot, described }) {
 }
 
 /** Makes the conversation of a task, with a card for everything that waits for the user at its end. state(question) is
- * what the user has done in its card: {at, picked, sending}, notes(entry) says what became of the notes on its document. */
+ * what the user has done in its card: {at, picked, sending, notes, places, written, merged}, where places are the questions in its
+ * document, written is how many answers and notes the user has on it, and merged says that another page has changed them too.
+ * notes(entry) says what became of the notes on its document. */
 export function conversation({ task, messages, time, autopilot, state, notes }) {
   const asked = new Map(messages.filter(logic.isAsked).map((entry) => [entry.question, entry]));
   const held = logic.heldUp(messages, task.state === 'lost');
@@ -384,8 +388,9 @@ const reviewLine = (question) => h('div', { class: 'line document', 'data-key': 
   button('Open review', 'review', { question: question.id }, { title: 'Shows it over this page, in agterm. Later there puts it back, and Submit sends it to the agent.' }),
   h('span', { class: 'name' }, question.review), logic.noteLine(question) ? h('span', { class: 'chip' }, logic.noteLine(question)) : null);
 
-function questionCard(question, task, entry, time, autopilot, { at, picked, sending, notes }) {
+function questionCard(question, task, entry, time, autopilot, { at, picked, sending, notes, places, written, merged }) {
   const { id, options, source } = question;
+  const send = logic.sendButton({ asked: places.length, picked, written, sending });
   const title = `question${id}`;
   const left = question.auto_at ? Math.max(0, question.auto_at - time) : null;
   return h('section', { class: `card from-${source}`, 'data-key': `q${id}`, 'data-question': id, 'aria-labelledby': title },
@@ -398,6 +403,8 @@ function questionCard(question, task, entry, time, autopilot, { at, picked, send
       h('span', { class: 'help' }, options.length === 0 ? 'This can be answered only there.' : 'Shows the whole screen of the second agent.')) : null,
     question.document ? documentLine(id, question.document, notes) : null,
     question.review ? reviewLine(question) : null,
+    places.length === 0 ? null : h('div', { class: 'places', 'data-key': 'places' }, ...places.map((place, index) => placeQuestion(place, index + 1, true))),
+    places.length === 0 ? null : h('p', { class: 'problem', role: 'status', 'data-key': 'merged' }, merged ? mergedNotes : ''),
     options.length === 0 ? null : h('div', { class: 'options', 'data-key': 'options', role: 'radiogroup', 'aria-labelledby': title }, ...options.map((_, index) => {
       const { text, recommended, scope } = logic.option(question, index);
       return h('button', { type: 'button', role: 'radio', 'aria-checked': String(index === picked), tabindex: index === at ? '0' : '-1', 'data-do': 'pick', 'data-question': id, 'data-index': index,
@@ -405,9 +412,9 @@ function questionCard(question, task, entry, time, autopilot, { at, picked, send
       h('span', { class: 'dot' }), h('span', { class: 'choice' }, text, recommended ? h('span', { class: 'chip good' }, 'recommended') : null, scope ? h('span', { class: 'chip' }, scope) : null),
       index < 9 ? h('kbd', {}, `⌥${index + 1}`) : null);
     })),
-    options.length === 0 ? null : h('div', { class: 'line send', 'data-key': 'send' },
-      button(sending ? 'Sending…' : 'Send reply', 'reply', { question: id }, { class: 'reply', disabled: picked < 0 || sending }),
-      h('span', { class: 'help keys' }, 'j k move · ↵ picks, and sends the picked answer')),
+    options.length + places.length === 0 ? null : h('div', { class: 'line send', 'data-key': 'send' },
+      button(send.label, send.action, { question: id }, { class: 'reply', disabled: send.disabled }),
+      h('span', { class: 'help keys' }, logic.keyHint(places.length, options.length))),
     question.held && autopilot && question.recommended !== null ? h('p', { class: 'help' }, 'You took over: autopilot does not answer this question.') : null);
 }
 
@@ -440,9 +447,11 @@ export const documentNote = (note, edit) => h('div', { class: 'review-note', 'da
   h('p', { class: 'label' }, logic.linesOf(note)), h('p', { class: 'words' }, note.text),
   edit ? h('div', { class: 'line' }, noteButton('Change', 'edit'), noteButton('Delete', 'delete')) : null);
 
-/** Makes the card of a question in the document. number is its place in the list, from 1. The reader sets the answer. */
-export const placeQuestion = (question, number) => h('section', { class: 'review-question', 'data-number': number, 'aria-label': `Question: ${logic.linesOf(question)}` },
-  h('p', { class: 'label' }, `Question · ${logic.linesOf(question)}`), body(question.text, question.html),
+/** Makes the card of a question in the document. number is its place in the list, from 1. inTask adds the lines that it is
+ * about, and lets the question have the focus. Tab goes only to one without answers to pick. showAnswer of the reader sets the answer. */
+export const placeQuestion = (question, number, inTask = false) => h('section', { class: 'review-question', 'data-number': number, 'data-key': `place${number}`,
+  tabindex: !inTask ? null : question.options.length === 0 ? '0' : '-1', 'aria-label': `Question: ${logic.linesOf(question)}` },
+  h('p', { class: 'label' }, `Question · ${logic.linesOf(question)}`), inTask && question.about ? h('div', { class: 'about' }, body('', question.about)) : null, body(question.text, question.html),
   question.options.length === 0 ? null : h('div', { class: 'options', role: 'radiogroup', 'aria-label': 'Answers' }, ...question.options.map((_, index) => {
     const { text, recommended } = logic.option(question, index);
     return h('button', { type: 'button', role: 'radio', 'data-index': index }, h('span', { class: 'dot' }),

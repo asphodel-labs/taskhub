@@ -57,8 +57,9 @@ type Task struct {
 	DraftQuestion int64
 	CreatedAt     int64
 	FinishedAt    int64
-	Review        bool // started with "Start review" in the inbox
-	Follow        bool // the agent hears of changes in the task's pull requests
+	Review        bool  // started with "Start review" in the inbox
+	Follow        bool  // the agent hears of changes in the task's pull requests
+	SnoozedUntil  int64 // the user does not want to see the task before, 0 or a past time if it is not snoozed
 }
 
 // Estimate is the time left that an agent reported, unchanged.
@@ -86,6 +87,17 @@ func (s *Store) Task(ctx context.Context, id int64) (Task, error) {
 // state running, or opening if the run has not started yet.
 func (s *Store) SetTaskState(ctx context.Context, id int64, to TaskState) error {
 	return s.write(ctx, func(tx *sql.Tx) error { return setTaskState(ctx, tx, id, to) })
+}
+
+// Snooze hides a task until a time in Unix milliseconds, or brings it back if that is 0. Its agent goes on.
+func (s *Store) Snooze(ctx context.Context, id, until int64) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		n, err := change(ctx, tx, "snooze task", `UPDATE tasks SET snoozed_until = ? WHERE id = ?`, until, id)
+		if err == nil && n == 0 {
+			return fmt.Errorf("task %d: %w", id, ErrNotFound)
+		}
+		return err
+	})
 }
 
 // SetDraft saves the text in a task's input box, or in the box for the router if id is 0, and the question that it was
@@ -146,10 +158,10 @@ func getTask(ctx context.Context, q querier, id int64) (Task, error) {
 	var t Task
 	var steps string
 	err := q.QueryRowContext(ctx, `SELECT id, title, project_path, state, stage, phrase, steps, steps_done,
-		left_min, coalesce(left_at, 0), autopilot, result, result_kind, unread, draft, draft_question, created_at, coalesce(finished_at, 0), is_review, coalesce(wait_until, 0), follow
+		left_min, coalesce(left_at, 0), autopilot, result, result_kind, unread, draft, draft_question, created_at, coalesce(finished_at, 0), is_review, coalesce(wait_until, 0), follow, snoozed_until
 		FROM tasks WHERE id = ?`, id).
 		Scan(&t.ID, &t.Title, &t.ProjectPath, &t.State, &t.Stage, &t.Phrase, &steps, &t.StepsDone,
-			&t.LeftMin, &t.LeftAt, &t.Autopilot, &t.Result, &t.ResultKind, &t.ToCheck, &t.Draft, &t.DraftQuestion, &t.CreatedAt, &t.FinishedAt, &t.Review, &t.WaitUntil, &t.Follow)
+			&t.LeftMin, &t.LeftAt, &t.Autopilot, &t.Result, &t.ResultKind, &t.ToCheck, &t.Draft, &t.DraftQuestion, &t.CreatedAt, &t.FinishedAt, &t.Review, &t.WaitUntil, &t.Follow, &t.SnoozedUntil)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
 	}

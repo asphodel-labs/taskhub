@@ -1,4 +1,4 @@
--- Added in version 24. The reviews of agterm at the changes of a pull request. A cancelled one has no row.
+-- Added in version 25. The reviews of agterm at the changes of a pull request. A cancelled one has no row.
 CREATE TABLE pull_reviews (
     id        TEXT    PRIMARY KEY,        -- of agterm
     url       TEXT    NOT NULL,           -- of the pull request, in lower case

@@ -25,6 +25,7 @@ The whole page works without a mouse. `?` shows all keys. While a text box has t
 | Tab, Shift+Tab | Next, previous button or link |
 
 - On an answer Enter picks it, and a second Enter sends it. In a document Enter only picks: `:send` sends all answers and notes.
+- At a question about lines of a document, also in the task, Enter only picks too. `i` goes to the field for your own words, and Esc leaves it. In the task, Enter then goes back to it. Tab leaves it too: in the task it goes on to the next question, and at the end to the button that sends. In the task, Option+1 to 9 pick an answer to the whole document.
 - In changes Enter writes a note on the line. `v` marks a line first: the note is then for all lines from there.
 - Letters count by their place on a US keyboard, so they also work with another layout, such as a Cyrillic one.
 - Moving through the answers keeps the question from autopilot. A key that only leaves the question does not.
@@ -38,7 +39,7 @@ The whole page works without a mouse. `?` shows all keys. While a text box has t
 
 - You can change the project, the title and the description. The description starts with your words, unchanged. Below them the router says the same in more detail, with open points as questions.
 - **Brainstorm first**, **Write a plan first** and **Final review** add these steps to the first text of the agent, in this order. They use the skills in `brainstorm_skill`, `plan_skill` and `peer_review_skill`. Without one, the agent gets a plain instruction.
-- **Peer chat** tells the agent to talk with another agent while it analyzes, plans and implements, with the skill in `peer_chat_skill`. If no other agent is available, it goes on alone and says so in the result.
+- **Peer chat** tells the agent to talk with another agent while it analyzes, plans and implements, with the skill in `peer_chat_skill`. Only with this option the hub starts the second agent of `agent.second` in the right pane. If no other agent is available, it goes on alone and says so in the result.
 - **Final review** repeats until no real problem is left. If its skill is not available, another agent reviews the changes, and the result says so. A task that changes no files gets no review.
 - The agent gets the title, your description and the steps, exactly as you submit them. Images of your message go along.
 - If you are typing, reading a document or answering a question when the form comes, it waits at the top of the list and counts under "Needs you". Esc closes an open form, and it stays there too.
@@ -101,6 +102,12 @@ With the worktree goes its local branch, if its changes are in the main branch o
 - You can write to the task at any time. To change the time, tell the agent.
 - The session must stay open: the hub cannot wake an agent whose session is closed. If the agent does not wake up, the task asks you.
 
+**Snooze a task.** Snooze… hides an open task that you want to deal with later: for 1 or 4 hours, until tomorrow 09:00 or until Monday 09:00.
+
+- Until then it is not in the list and does not count under "Needs you", also if its agent asks something. The filter "Snoozed" and the search show it.
+- The agent goes on, and so does autopilot if it is on. The session in agterm stays in the sidebar.
+- The task comes back at that time. It comes back earlier if you answer it or write to it on the page or in Chat, or click Bring back.
+
 **Review changes or a folder.** An agent can ask you to review a diff, or the files of a folder or worktree, in the review of agterm. The task then has a card "Needs your review" with the button **Open review**. It needs agterm 0.51.0 or later.
 
 - **Open review** shows it over the page. **Later** in agterm puts it back, and the card stays. Without the button you find it over the session of the agent.
@@ -115,8 +122,10 @@ With the worktree goes its local branch, if its changes are in the main branch o
 **Review a document.** An agent can ask you about a plan, a diff or a draft. The task then has a card "Needs your review" with the button Open document.
 
 - The document covers the page. Click a paragraph or a line to write a note, or "Whole file" at the top for a note on all of it. With the keyboard: `j` and `k` move, Enter writes a note, Tab or Cmd+Enter keeps it, and Esc goes back to the task. While you write a note, Esc cancels what you typed.
-- The agent can also ask about certain lines. Such a question is a card below them: pick an answer, click it again to take it back, or write your own. The card in the task says how many you have answered. You can send with questions still open; the agent is told which ones. Autopilot answers a document only if each question in it has a recommended answer.
-- Send notes, or Send answers if the document has questions, sends only what you wrote in the document. To add an answer, go back to the task: the notes go with every answer that you give there, with one that you pick, your own text, or an approval from Chat. The agent gets them in one message, with the line numbers.
+- The agent can also ask about certain lines. The card in the task shows each such question with the lines that it is about: pick an answer, click it again to take it back, or write your own. Send answers sends them, also without an answer to the whole document.
+- The same questions stand in the document, each below its lines. The answers are the same in both places: what you pick in the task is picked in the document, and the other way round.
+- The card in the task says how many you have answered. You can send with questions still open; the agent is told which ones. Autopilot answers a document only if each question in it has a recommended answer.
+- Send notes, or Send answers if the document has questions, sends only your answers to the questions about lines and your notes. To add an answer to the whole document, go back to the task: they go with every answer that you give there, with one that you pick, your own text, or an approval from Chat. The agent gets them in one message, with the line numbers.
 - The notes stay when you go back to the task or load the page again. After the first note autopilot does not answer this question any more, also if you delete the note.
 - The document can be open in two pages: the hub keeps the notes of both. If both change the same note, it gets both texts, and the page says so. If the hub cannot save your notes, the page says so too: they are then only in that page.
 - A question can end without your answer, for example because the agent asks a new one or its session ends. The conversation then says how many notes "were not sent with an answer". Open the document there and click "Put the notes into the text box" to send them as a text.
@@ -145,7 +154,7 @@ With the worktree goes its local branch, if its changes are in the main branch o
   - After comments or a request for changes, a review waits for the author and asks nothing of you. The agent cannot finish it while the pull request is open, unless it says that the review is over: after you approve the pull request, when nothing is left for the author, or when you end the review.
   - Such a review waits without a time: only news in the pull request or a message from you wakes the agent. If you wrote the review on GitHub yourself, tell the agent. The days of waiting do not count as work.
   - In a review it checks the changes and tells you what is left. New commits and comments count as soon as you have written a review or a comment there. A change of the checks from failed to passed, or back, always counts.
-  - When the pull request of a review is merged, the hub marks the task as done and closes its session, also if you have opened it or `close_after_hours` is `0`. With a second agent, the session closes an hour after that, or after you last had it open. Then its worktree goes as usual. It waits while the agent works, a text of yours waits, or you have the session open. A question of the agent that is still open is closed. A task that has an open pull request of its own goes on.
+  - When the pull request of a review is merged, the hub marks the task as done and closes its session, also if you have opened it or `close_after_hours` is `0`. Its worktree then goes as usual. If you opened a second pane in it, the session stays open. It waits while the agent works, a text of yours waits, or you have the session open. A question of the agent that is still open is closed. A task that has an open pull request of its own goes on.
   - When it is closed without a merge, the hub tells the agent, which finishes the review. You then click **Done**. If it is opened again before that, the agent hears that too.
   - Commits, comments and reviews from the account of `github_user` do not count: your agents use it too. From bots only reviews and comments at lines count.
   - Nothing happens after you clicked **Done**, or while the task has no session. If you go on with the task, the agent hears what it has missed.
@@ -222,7 +231,7 @@ With the worktree goes its local branch, if its changes are in the main branch o
 
 A right-click on a task in the list shows the same buttons in a menu, without opening the task. A task without buttons, such as a finished one whose session is closed, has no such menu.
 
-**A second agent** does not report to the hub, but the hub reads the questions on its screen, such as a permission for a command, and shows each one after a few seconds. Your click presses the key of that answer, if the question is still on the screen. Autopilot never answers these. Checked with Codex and Claude Code.
+**A second agent** starts only for a task that you submitted with **Peer chat**. It does not report to the hub, but the hub reads the questions on its screen, such as a permission for a command, and shows each one after a few seconds. Your click presses the key of that answer, if the question is still on the screen. Autopilot never answers these. Checked with Codex and Claude Code.
 
 - If a part of the question is not on the screen, or if it has no numbered answers or allows several, the hub only shows it. Open the session to answer.
 - A question for which you must type your own words is answered in the session too.

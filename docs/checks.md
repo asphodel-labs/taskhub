@@ -816,3 +816,20 @@ Run on 2026-12-31 with agterm 0.51.0 and Claude Code 2.1.358 (Haiku 5.5), in one
 
 - `review move` refuses `--window`, other than `review open`.
 - **Not checked:** clicks on Submit, Cancel and Later in agterm itself, a restart of agterm while a review is open, a phone, and an agterm older than 0.51.0.
+
+### Questions of a document in the task: pass in a browser
+
+Run on 2026-12-31 with the page of `serve --demo` and real key events of Playwright 1.66.1, in Chromium and in WebKit, at 1280 and at 390 pixels, in the light and the dark theme.
+
+| Check | Observed |
+|---|---|
+| A task with three questions about lines is opened | Each question stood with its lines. The first one had the focus |
+| Enter twice at an answer, `j`, a click on the picked answer, own words, Esc, `i`, Option+1 | Enter picked and sent nothing. The rest worked as `docs/usage.md` says |
+| Open the document after answers in the task, change one there, go back, load the page again | The answers were the same in both places each time |
+| Another page changes an answer | It was in the first page within 4 seconds |
+| The document cannot be read at first | The card was as before, with Open document. The questions came with a later poll |
+| Answers cannot be saved, then Send answers | Nothing was sent, the page said why, and the answers stayed |
+| Send answers, and Send reply with "Approve" and two answers | The card went away. The text for the agent had the answers and named the open question |
+
+- **Not checked:** a countdown of autopilot in such a card, because the sample data has none.
+- **Not checked:** the page inside agterm.

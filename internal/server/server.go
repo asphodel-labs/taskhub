@@ -234,6 +234,7 @@ func (s *Server) handler() http.Handler {
 		"/api/tasks/{id}/open":       s.open,
 		"/api/tasks/{id}/autopilot":  s.taskAutopilot,
 		"/api/tasks/{id}/follow":     s.setFollow,
+		"/api/tasks/{id}/snooze":     s.snooze,
 		"/api/tasks/{id}/draft":      s.draft,
 		"/api/tasks/{id}/confirm":    s.confirm,
 	} {

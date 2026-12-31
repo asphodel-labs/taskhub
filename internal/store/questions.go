@@ -92,10 +92,11 @@ type Question struct {
 	// Code is the review of agterm that the user answers with. Only OpenQuestion uses it; Store.CodeReview reads it.
 	Code *CodeReview
 	// These are set when a question with a document is read: its name, the number of saved notes, the number of
-	// questions in it, and how many of these have a saved answer.
+	// questions in it, how many of these have a saved answer, and a number that grows with each save of notes.
 	DocumentName   string
 	Notes          int
 	Asked, Replied int
+	Saves          int64
 	// CodeName is the name of a review of agterm. The numbers above are then of its notes and questions.
 	CodeName string
 	// Pane is where the second agent asks this on its screen, empty for every other question. SetDialog saves it.
@@ -571,12 +572,12 @@ func getQuestion(ctx context.Context, q querier, id int64) (Question, error) {
 		coalesce(documents.name, ''), (SELECT count(*) FROM json_each(documents.notes) WHERE value ->> 'question' IS NULL) + coalesce(json_array_length(code_reviews.notes), 0),
 		(SELECT count(*) FROM document_questions WHERE document_questions.question_id = questions.id) + coalesce(json_array_length(code_reviews.asked), 0),
 		(SELECT count(*) FROM json_each(documents.notes) WHERE value ->> 'question' IS NOT NULL) + coalesce(json_array_length(code_reviews.replies), 0),
-		coalesce(pane_id, ''), coalesce(code_reviews.name, '')
+		(SELECT coalesce(sum(number), 0) FROM note_saves WHERE note_saves.question_id = questions.id), coalesce(pane_id, ''), coalesce(code_reviews.name, '')
 		FROM questions LEFT JOIN documents ON documents.question_id = id LEFT JOIN dialogs ON dialogs.question_id = id
 		LEFT JOIN code_reviews ON code_reviews.question_id = id WHERE id = ?`, id).
 		Scan(&a.ID, &a.TaskID, &a.RunID, &a.Source, &a.Text, &options, &a.Recommended, &a.State, &a.Answer, &a.AnsweredBy,
 			&a.Held, &a.AutoAt, &a.OpenedAt, &a.ResolvedAt, &a.Hook.PID, &a.Hook.StartedAt, &a.AgentID, &a.PromptID, &a.Tool, &a.Input,
-			&a.DocumentName, &a.Notes, &a.Asked, &a.Replied, &a.Pane, &a.CodeName)
+			&a.DocumentName, &a.Notes, &a.Asked, &a.Replied, &a.Saves, &a.Pane, &a.CodeName)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Question{}, fmt.Errorf("question %d: %w", id, ErrNotFound)
 	}

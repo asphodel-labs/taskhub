@@ -68,6 +68,7 @@ type world struct {
 	store   *store.Store
 	project string
 	other   string // a second project
+	dir     string // of the database
 	clock   time.Duration
 
 	sessions []*session
@@ -91,7 +92,7 @@ type world struct {
 func newWorld(t *testing.T, agentConfig string) *world {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
-	w := &world{t: t, project: filepath.Join(root, "api"), other: filepath.Join(root, "web"), inputs: map[string]string{}, groups: "7 7\n"}
+	w := &world{t: t, project: filepath.Join(root, "api"), other: filepath.Join(root, "web"), dir: t.TempDir(), inputs: map[string]string{}, groups: "7 7\n"}
 	w.must(err)
 	for _, dir := range []string{w.project, w.other} {
 		w.must(os.MkdirAll(filepath.Join(dir, ".git"), 0o755))
@@ -101,7 +102,7 @@ func newWorld(t *testing.T, agentConfig string) *world {
 		"[[hubs.work.projects]]\npath = 'api'\nworkspace = 'services'\n", root, agentConfig), 0o600))
 	cfg, err := config.Load(file)
 	w.must(err)
-	w.store, err = store.Open(t.Context(), t.TempDir(), "work")
+	w.store, err = store.Open(t.Context(), w.dir, "work")
 	w.must(err)
 	t.Cleanup(func() { _ = w.store.Close() })
 	w.must(w.store.Bind(t.Context(), root, "W"))
@@ -289,6 +290,17 @@ func (w *world) newTask(title string) int64 {
 	id, err := w.store.CreateTask(w.t.Context(), title, w.project)
 	w.must(err)
 	return id
+}
+
+// peerChat makes a task one that the user has submitted with "Peer chat". It writes the form itself, because a real one
+// comes with a message for the task.
+func (w *world) peerChat(taskID int64) {
+	w.t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(w.dir, "hub.db"))
+	w.must(err)
+	_, err = db.ExecContext(w.t.Context(), `INSERT INTO forms (message_id, project_path, title, description, peer_chat, state, task_id, created_at)
+		VALUES (0, '', '', '', 1, 'submitted', ?, 0)`, taskID)
+	w.must(err, db.Close())
 }
 
 // run returns the run of a task, or of the router for 0, that has not ended.

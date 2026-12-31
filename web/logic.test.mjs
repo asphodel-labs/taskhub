@@ -237,7 +237,7 @@ test('which keys leave the text box', () => {
 });
 
 test('which keys leave a question to autopilot', () => {
-  assert.deepEqual(['ArrowLeft', '[', ']', 'Tab', 'Escape', ' ', ':', '?', '/', '^f', '^n'].filter((key) => !logic.isLeaving(key)), []);
+  assert.deepEqual(['ArrowLeft', '[', ']', 'Tab', 'Escape', ' ', ':', '?', '/', '^f', '^n', 'i'].filter((key) => !logic.isLeaving(key)), []);
   assert.deepEqual(['ArrowDown', 'ArrowUp', 'Enter', '^d', 'g', ''].filter(logic.isLeaving), []);
 });
 
@@ -262,6 +262,30 @@ test('the row with the focus after the list has changed', () => {
   assert.equal(logic.keepRow([], 'b', 1), -1);
 });
 
+test('a snoozed task', () => {
+  const until = now + 60 * minute;
+  const one = task({ id: 5, snoozed_until: until, needs_you: true, questions: [question()], run: { id: 'r', turn: 'busy', turn_no: 1, state: 'active', session: true } });
+  assert.deepEqual(logic.status(one, now), { key: 'snoozed', mark: 'wait', label: 'Snoozed', text: 'Until 13:00 · Needs your answer · Which one?' });
+  assert.equal(logic.status(one, until).key, 'needs');
+  assert.match(logic.headline(one, 0, now), /^Snoozed until 13:00\. /);
+  assert.equal(logic.nextNeed([one], [], { task: 0, form: 0 }, now), null);
+  assert.deepEqual(logic.nextNeed([one], [], { task: 0, form: 0 }, until), { task: 5 });
+  assert.equal(logic.hasDay('tasks', state([one]), now), true);
+  assert.equal(logic.hasDay('tasks', state([one]), until), false);
+  assert.equal(logic.summary(state([one, task()]), now), '1 at work · 1 snoozed');
+  assert.ok(namesOf({ task: one }).includes('bring back') && !namesOf({ task: one }).includes('snooze'));
+  const done = task({ state: 'done', result_kind: 'good', snoozed_until: until, run: {} });
+  assert.equal(logic.status(done, now).key, 'good'); // it was confirmed while it was snoozed
+  assert.ok(!namesOf({ task: done }).some((name) => ['snooze', 'bring back'].includes(name)));
+});
+
+test('the times of a snooze', () => {
+  const times = (...at) => logic.snoozeTimes(new Date(2030, 0, ...at).getTime()).map(({ until }) => new Date(until).toString().slice(0, 21));
+  assert.deepEqual(times(15, 12), ['Tue Jan 15 2030 13:00', 'Tue Jan 15 2030 16:00', 'Wed Jan 16 2030 09:00', 'Mon Jan 21 2030 09:00']);
+  assert.deepEqual(times(20, 12).slice(2), ['Mon Jan 21 2030 09:00']); // tomorrow is Monday
+  assert.deepEqual(times(21, 8).slice(2), ['Tue Jan 22 2030 09:00', 'Mon Jan 28 2030 09:00']);
+});
+
 test('the next thing that needs the user', () => {
   const tasks = [task({ id: 5, project: 'a', needs_you: true }), task({ id: 3, project: 'b', needs_you: true }), task({ id: 4, project: 'a' })];
   const forms = [{ id: 9 }];
@@ -271,7 +295,7 @@ test('the next thing that needs the user', () => {
   assert.equal(logic.nextNeed([task()], [], { task: 1, form: 0 }), null);
 });
 
-const hubIs = { tab: 'tasks', older: false, autopilot: false };
+const hubIs = { tab: 'tasks', older: false, autopilot: false, now };
 const namesOf = (on, hub = {}, own = null) => commands(on, { ...hubIs, ...hub }, own).map(({ name }) => name);
 const ofHub = ['new', 'autopilot all', 'help'];
 
@@ -300,7 +324,7 @@ test('the environment as lines', () => {
 
 test('the commands of a task', () => {
   const run = { id: 'r', turn: 'busy', turn_no: 2, state: 'active', session: true };
-  assert.deepEqual(namesOf({ task: task({ run }) }), ['session', 'autopilot', 'stop', 'close', ...ofHub]);
+  assert.deepEqual(namesOf({ task: task({ run }) }), ['session', 'autopilot', 'snooze', 'stop', 'close', ...ofHub]);
   assert.deepEqual(namesOf({ task: task({ run, state: 'done', to_check: true, needs_you: true }) }).slice(0, 2), ['done', 'session']);
   const [read] = commands({ task: task({ run, questions: [question({ id: 6, document: 'plan.md' })] }) }, hubIs);
   assert.deepEqual([read.name, read.data], ['document', { do: 'document', task: '1', question: '6' }]); // its task may not be the open one
@@ -844,6 +868,59 @@ test('answers to questions in a document', () => {
   notes = logic.setNote(notes, { ...asked, text: 'Later' });
   assert.deepEqual(logic.answerAt(notes, asked), { picked: -1, words: 'Later' });
   assert.equal(logic.setNote(notes, { ...asked, text: '' }).length, 1);
+});
+
+test('the questions of a document in the card of a task', () => {
+  const questions = [{ from: 1, to: 1, options: ['Yes (Recommended)', 'No'], recommended: 0 }, { from: 3, to: 4, options: [] }];
+  const first = { ...questions[0], question: 1 };
+  let notes = [{ from: 1, to: 1, text: 'a note' }];
+  assert.equal(logic.firstOpen(questions, notes), 0); // a note is no answer
+  notes = logic.setNote(notes, { ...first, text: logic.pickedText(notes, first, 1) });
+  assert.equal(logic.answerAt(notes, first).picked, 1);
+  assert.equal(logic.firstOpen(questions, notes), 1);
+  assert.equal(logic.pickedText(notes, first, 0), 'Yes');
+  assert.equal(logic.pickedText(notes, first, 1), ''); // taken back
+  assert.equal(logic.firstOpen(questions, [...notes, { from: 3, to: 4, text: 'Card', question: 2 }]), -1);
+  assert.equal(logic.firstOpen([], notes), -1);
+});
+
+test('when the page reads the document for the card', () => {
+  assert.equal(logic.mustRead({ asked: 0, saves: 2 }, undefined, false), false);
+  assert.equal(logic.mustRead({ asked: 1, saves: 0 }, undefined, false), true);
+  assert.equal(logic.mustRead({ asked: 1, saves: 2 }, { saves: 2 }, false), false);
+  assert.equal(logic.mustRead({ asked: 1, saves: 3 }, { saves: 2 }, false), true); // another page
+  assert.equal(logic.mustRead({ asked: 1, saves: 3 }, { saves: 2 }, true), false); // what the user types here goes first
+});
+
+test('a save of the page itself is no reason to read the document again', () => {
+  const known = { ...logic.pageNotes([], null), saves: 7 }; // 7 from pages before this one
+  const saved = (number) => logic.takeNotes(known, { ...known, number }, []);
+  const reads = (saves) => logic.mustRead({ asked: 1, saves }, known, false);
+  saved(1);
+  assert.equal(reads(8), false);
+  saved(2);
+  assert.equal(reads(9), false);
+  saved(5); // 3 and 4 were not taken over, because the user typed on
+  assert.equal(reads(12), false);
+  saved(6);
+  assert.equal(reads(14), true); // another page has saved too
+});
+
+test('the keys that a card names', () => {
+  assert.match(logic.keyHint(0, 2), /↵ picks, and sends the picked answer$/);
+  assert.doesNotMatch(logic.keyHint(2, 0), /sends/); // nothing there goes with Enter
+  assert.match(logic.keyHint(2, 1), /second ↵ sends only one to the whole document$/);
+});
+
+test('the button that sends a card', () => {
+  const of = (change) => logic.sendButton({ asked: 0, picked: -1, written: 0, sending: false, ...change });
+  assert.deepEqual(of({}), { label: 'Send reply', action: 'reply', disabled: true });
+  assert.deepEqual(of({ picked: 0 }), { label: 'Send reply', action: 'reply', disabled: false });
+  assert.deepEqual(of({ written: 1 }), { label: 'Send reply', action: 'reply', disabled: true }); // the document has its own button
+  assert.deepEqual(of({ asked: 2 }), { label: 'Send answers', action: 'send-notes', disabled: true });
+  assert.deepEqual(of({ asked: 2, written: 1 }), { label: 'Send answers', action: 'send-notes', disabled: false });
+  assert.deepEqual(of({ asked: 2, written: 1, picked: 0 }), { label: 'Send reply', action: 'reply', disabled: false }); // the notes go with it
+  assert.deepEqual(of({ asked: 2, written: 1, sending: true }), { label: 'Sending…', action: 'send-notes', disabled: true });
 });
 
 test('the block that a question stands below', () => {

@@ -630,7 +630,10 @@ func TestQuestionsInDocument(t *testing.T) {
 			t.Errorf("task = %s, want %s", body, want)
 		}
 	}
-	counts(`"notes":0,"asked":1,"replied":0`)
+	if got.Questions[0].About != "<p data-from=\"1\" data-to=\"1\">a</p>\n" {
+		t.Errorf("about = %q, want the line", got.Questions[0].About)
+	}
+	counts(`"notes":0,"asked":1,"replied":0,"saves":0`)
 	h.must(h.store.Answer(t.Context(), id, store.AuthorAutopilot, "Approve (Recommended)"))
 	if got := h.document(id); len(got.Notes) != 1 || got.Notes[0] != (store.Note{From: 1, To: 1, Text: "Yes", Question: 1}) {
 		t.Errorf("notes = %+v, want the answer of autopilot", got.Notes)
@@ -644,8 +647,8 @@ func TestNotesInState(t *testing.T) {
 	id := h.review(c)
 	h.post(200, fmt.Sprintf("/api/documents/%d/notes", id), "%s", notesBody(`[{"from":1,"to":1,"text":"why?"}]`))
 	for _, q := range []questionJSON{h.state().Tasks[0].Questions[0], h.task(1).Task.Questions[0]} {
-		if q.Document != "plan.md" || q.Notes != 1 {
-			t.Errorf("question = %+v, want plan.md with one note", q)
+		if q.Document != "plan.md" || q.Notes != 1 || q.Saves != 1 {
+			t.Errorf("question = %+v, want plan.md with one note from one save", q)
 		}
 	}
 	if m := h.task(1).Messages; m[0].Document != "" || m[1].Document != "plan.md" || m[1].Question != id {
@@ -1406,13 +1409,30 @@ func TestUnexpectedFailure(t *testing.T) {
 	}
 }
 
+func TestSnooze(t *testing.T) {
+	h := newHub(t, "work")
+	h.newTask()
+	until := time.Now().Add(time.Hour).UnixMilli()
+	h.post(http.StatusBadRequest, "/api/tasks/1/snooze", `{}`)
+	h.post(http.StatusBadRequest, "/api/tasks/1/snooze", `{"until":1000}`)
+	h.post(http.StatusNotFound, "/api/tasks/9/snooze", `{"until":%d}`, until)
+	h.post(http.StatusNoContent, "/api/tasks/1/snooze", `{"until":%d}`, until)
+	if got := h.task(1).Task.Snoozed; got != until {
+		t.Errorf("snoozed until %d, want %d", got, until)
+	}
+	h.post(http.StatusNoContent, "/api/tasks/1/snooze", `{"until":0}`)
+	if got := h.task(1).Task.Snoozed; got != 0 {
+		t.Errorf("snoozed until %d after it was brought back", got)
+	}
+}
+
 // TestRoutesNeedHub finds a new route that forgets the check.
 func TestRoutesNeedHub(t *testing.T) {
 	h := newHub(t, "work")
 	paths := map[string]string{"/api/state": "GET", "/api/tasks/1": "GET", "/api/documents/1": "GET", "/api/attachments": "POST"}
 	for _, p := range []string{"/api/send", "/api/autopilot", "/api/questions/1/answer", "/api/questions/1/hold", "/api/documents/1/notes", "/api/offers/1/send",
 		"/api/offers/1/dismiss", "/api/messages/1/resend", "/api/messages/1/arrived", "/api/messages/1/discard", "/api/messages/1/dismiss", "/api/tasks/1/stop",
-		"/api/tasks/1/restart", "/api/tasks/1/close", "/api/tasks/1/open", "/api/tasks/1/autopilot", "/api/tasks/1/follow", "/api/tasks/1/draft", "/api/tasks/1/confirm", "/api/chat/draft", "/api/chat/read", "/api/files/open", "/api/settings"} {
+		"/api/tasks/1/restart", "/api/tasks/1/close", "/api/tasks/1/open", "/api/tasks/1/autopilot", "/api/tasks/1/follow", "/api/tasks/1/snooze", "/api/tasks/1/draft", "/api/tasks/1/confirm", "/api/chat/draft", "/api/chat/read", "/api/files/open", "/api/settings"} {
 		paths[p] = "POST"
 	}
 	for _, path := range slices.Sorted(maps.Keys(paths)) {

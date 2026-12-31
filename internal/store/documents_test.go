@@ -28,6 +28,34 @@ func saveNotes(t *testing.T, s *Store, id int64, notes ...Note) {
 	p.save()
 }
 
+// TestSaves: the number of saves tells a page that another one has changed the notes, also if there are as many as before.
+func TestSaves(t *testing.T) {
+	s := newStore(t)
+	id := review(t, s, activeRun(t, s, newTask(t, s)))
+	last := question(t, s, id).Saves
+	if last != 0 {
+		t.Errorf("saves = %d, want none", last)
+	}
+	a, b := openPage(t, s, id), openPage(t, s, id)
+	for i, save := range []func(){
+		func() { a.write(3, "a"); a.save() },
+		func() { b.write(4, "b"); b.save() },
+		func() { b.write(4, "c"); b.save() },
+		func() { a.write(3, ""); a.save() },
+	} {
+		save()
+		if got := question(t, s, id).Saves; got <= last {
+			t.Errorf("save %d: saves = %d after %d, want more", i, got, last)
+		} else {
+			last = got
+		}
+	}
+	a.send()
+	if got := question(t, s, id).Saves; got != last {
+		t.Errorf("saves = %d after a save that has arrived before, want %d", got, last)
+	}
+}
+
 // openedPage is a page with an open document. It keeps its notes as the real one does.
 type openedPage struct {
 	t  *testing.T

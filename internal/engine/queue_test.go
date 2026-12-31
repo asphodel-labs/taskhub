@@ -140,24 +140,26 @@ func TestCloseEarlyLowerLimit(t *testing.T) {
 
 func TestCloseEarlyKeeps(t *testing.T) {
 	const second = "max_sessions = 1\n" + secondAgent
+	peer := func(w *world, run store.Run) { w.peerChat(run.TaskID); addSecond(w, run) }
 	for name, test := range map[string]struct {
 		config string
 		change func(*world, store.Run)
 		closed bool
 	}{
-		"quiet":                       {closed: true},
-		"selected":                    {change: func(w *world, run store.Run) { w.session(run.SessionID).Active = true }},
-		"just used":                   {change: func(w *world, run store.Run) { w.used(run, -time.Minute) }},
-		"on a phone":                  {change: func(w *world, run store.Run) { w.session(run.SessionID).Surfaces[0].Device = "iphone" }},
-		"agent works":                 {change: func(w *world, run store.Run) { w.session(run.SessionID).ActivePanes = []string{"left"} }},
-		"pane of the user":            {change: addSecond},
-		"open question":               {change: func(w *world, run store.Run) { w.permission(run) }},
-		"text waits":                  {change: func(w *world, run store.Run) { w.note(run.TaskID, "note") }},
-		"background":                  {change: func(w *world, run store.Run) { w.must(w.store.EndTurn(w.t.Context(), callerOf(run), "", 1)) }},
-		"second agent, used recently": {config: second, change: func(w *world, run store.Run) { addSecond(w, run); w.used(run, 59*time.Minute) }},
-		"second agent":                {config: second, change: func(w *world, run store.Run) { addSecond(w, run); w.used(run, 61*time.Minute) }, closed: true},
+		"quiet":                          {closed: true},
+		"selected":                       {change: func(w *world, run store.Run) { w.session(run.SessionID).Active = true }},
+		"just used":                      {change: func(w *world, run store.Run) { w.used(run, -time.Minute) }},
+		"on a phone":                     {change: func(w *world, run store.Run) { w.session(run.SessionID).Surfaces[0].Device = "iphone" }},
+		"agent works":                    {change: func(w *world, run store.Run) { w.session(run.SessionID).ActivePanes = []string{"left"} }},
+		"pane of the user":               {change: addSecond},
+		"open question":                  {change: func(w *world, run store.Run) { w.permission(run) }},
+		"text waits":                     {change: func(w *world, run store.Run) { w.note(run.TaskID, "note") }},
+		"background":                     {change: func(w *world, run store.Run) { w.must(w.store.EndTurn(w.t.Context(), callerOf(run), "", 1)) }},
+		"second agent, used recently":    {config: second, change: func(w *world, run store.Run) { peer(w, run); w.used(run, 59*time.Minute) }},
+		"second agent":                   {config: second, change: func(w *world, run store.Run) { peer(w, run); w.used(run, 61*time.Minute) }, closed: true},
+		"pane of the user, no Peer chat": {config: second, change: addSecond},
 		"second agent asks since a restart": {config: second, change: func(w *world, run store.Run) {
-			addSecond(w, run)
+			peer(w, run)
 			w.screens = map[string]string{"right": fmt.Sprintf(askScreen, "ls")}
 			w.restartServer()
 		}},

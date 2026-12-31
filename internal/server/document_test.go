@@ -90,6 +90,50 @@ func TestMarkdownLines(t *testing.T) {
 	}
 }
 
+func TestExcerptHTML(t *testing.T) {
+	const table = "a\n\n|b|c|\n|-|-|\n|d|e|\n|f|g|\n"
+	const list = "1. a\n2. b\n   - c\n   - d\n3. e\n"
+	for name, tt := range map[string]struct {
+		kind     store.DocumentKind
+		in       string
+		from, to int
+		want     []string // the elements with lines
+		has      string
+	}{
+		"part of a paragraph":      {store.DocumentMarkdown, "a\n\nb\nc\n\nd", 4, 4, []string{"p 3-4"}, "b\nc"},
+		"several blocks":           {store.DocumentMarkdown, "# a\n\nb\n\nc\n", 1, 3, []string{"h1 1-1", "p 3-3"}, ""},
+		"row of a table":           {store.DocumentMarkdown, table, 6, 6, []string{"thead 3-3", "tr 6-6"}, ">f</td>"},
+		"header of a table":        {store.DocumentMarkdown, table, 3, 3, []string{"thead 3-3"}, ">b</th>"},
+		"numbered list item":       {store.DocumentMarkdown, list, 5, 5, []string{"li 5-5"}, `<ol start="3">`},
+		"item without its list":    {store.DocumentMarkdown, list, 2, 2, []string{"li 2-2"}, ">b"},
+		"nested list item":         {store.DocumentMarkdown, list, 4, 4, []string{"li 2-2", "li 4-4"}, `<ol start="2">`},
+		"later part of an item":    {store.DocumentMarkdown, "- a\n\n  b\n\n  c\n- d\n", 5, 5, []string{"p 1-1", "p 5-5"}, ""},
+		"code":                     {store.DocumentMarkdown, "```\na\nb\nc\n```\n", 3, 4, []string{"span 3-3", "span 4-4"}, "<pre><code><span"},
+		"code after its last line": {store.DocumentMarkdown, "```\na\nb\n```\nc\n", 4, 4, []string{"span 3-3"}, ""},
+		"quote":                    {store.DocumentMarkdown, "> a\n>\n> b\n\nc\n", 3, 3, []string{"p 3-3"}, "<blockquote>"},
+		"front matter":             {store.DocumentMarkdown, "---\na: b\nc: d\n---\n# e\n", 3, 3, []string{"span 3-3"}, "c: d"},
+		"front matter and more":    {store.DocumentMarkdown, "---\na: b\n---\n# e\n\nf\n", 2, 4, []string{"span 2-2", "span 3-3", "h1 4-4"}, ""},
+		"after the front matter":   {store.DocumentMarkdown, "---\na: b\n---\n# e\n", 4, 4, []string{"h1 4-4"}, ""},
+		"empty line":               {store.DocumentMarkdown, "a\n\nb\n\nc\n", 4, 4, []string{"p 3-3"}, ""},
+		"empty lines at the start": {store.DocumentMarkdown, "\n\na\n", 1, 2, nil, ""},
+		"link named elsewhere":     {store.DocumentMarkdown, "[a][x]\n\n[x]: https://x.y\n", 1, 1, []string{"p 1-1"}, `<a href="https://x.y"`},
+		"diff":                     {store.DocumentDiff, "@@ -1,2 +1,2 @@\n a\n--- b\n+c\n", 3, 4, []string{"span 3-3", "span 4-4"}, `class="removed"`},
+		"text":                     {store.DocumentText, "a\n<b>\nc\n", 2, 2, []string{"span 2-2"}, "&lt;b&gt;"},
+		"script":                   {store.DocumentMarkdown, "a\n\n<script>b</script>\n", 3, 3, []string{"p 3-3"}, "&lt;script&gt;"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := store.Document{Name: "a", Kind: tt.kind, Body: tt.in}
+			html, err := excerptHTML(d, tt.from, tt.to)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := blocks(t, d, html); !slices.Equal(got, tt.want) || !strings.Contains(html, tt.has) || tt.want == nil && html != "" {
+				t.Errorf("%q, want %q and %q in %s", got, tt.want, tt.has, html)
+			}
+		})
+	}
+}
+
 func line(n int, class, text string) string {
 	if class != "" {
 		class = ` class="` + class + `"`

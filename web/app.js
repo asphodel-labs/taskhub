@@ -3,7 +3,7 @@ import { atEnd, drawInto, h, icon, mayFollow, patchChildren, setText } from '/do
 import { taskForm } from '/form.js';
 import { keyboard } from '/keys.js';
 import * as logic from '/logic.js';
-import { reader } from '/review.js';
+import { grow, reader, showAnswer } from '/review.js';
 import { settingsDialog } from '/settings.js';
 import * as view from '/view.js';
 
@@ -127,6 +127,9 @@ async function poll() {
     const next = res.status === 304 ? null : await res.json();
     const task = !taskRes || taskRes.status === 304 ? null : await taskRes.json();
     const day = !dayRes || dayRes.status === 304 ? null : await dayRes.json();
+    if (task) {
+      await readReviews(task.task); // before the card is there, so that it does not grow under the user's eyes
+    }
     if (mine !== newest || closed) {
       return;
     }
@@ -146,6 +149,9 @@ async function poll() {
     }
     if (next || task || day) {
       draw();
+    }
+    if (shown && await readReviews(shown.task) && !closed) {
+      drawSide();
     }
     if (next) {
       followForms();
@@ -365,6 +371,7 @@ function drawSide(onlyTimes = false) {
       return;
     }
     drawInto($('side'), shown ? view.conversation({ ...shown, time, autopilot: state.autopilot, state: pickOf, notes: (entry) => logic.unsentNotes(entry, noteDrafts.get(entry.question)) }) : [h('p', { class: 'empty', 'data-key': 'loading' }, 'Loading…')], true);
+    drawAnswers();
     if (shown && arriving) {
       arriving = false;
       arrive();
@@ -400,7 +407,14 @@ function drawSide(onlyTimes = false) {
     : [h('ol', { class: chat ? 'chat' : 'journal', 'data-key': tab }, ...view.withDays(lines, time))], true);
 }
 
-const pickOf = (question) => ({ at: question.recommended ?? 0, picked: -1, sending: running.has(`reply${question.id}`), notes: logic.noteLine(question, noteDrafts.get(question.id)), ...picks.get(question.id) });
+/** Returns what the page knows about the document of a question whose card has the questions in it, or null. */
+const reviewOf = ({ id, asked: count }) => (count > 0 ? reviews.get(id) ?? null : null);
+
+function pickOf(question) {
+  const known = reviewOf(question);
+  return { at: question.recommended ?? 0, picked: -1, sending: running.has(`reply${question.id}`) || (known?.sending ?? false),
+    notes: logic.noteLine(question, known ? { text: known } : noteDrafts.get(question.id)), places: known?.questions ?? [], written: known?.notes.length ?? 0, merged: known?.merged ?? false, ...picks.get(question.id) };
+}
 
 const receipts = logic.receipts((_, upTo) => post('/api/chat/read', { message: upTo }));
 
@@ -480,6 +494,14 @@ function focusSide() {
     return false;
   }
   const target = taskID && shown ? logic.keyTarget(shown.task.questions, 0) : null;
+  const known = target && reviewOf(target);
+  const open = known ? logic.firstOpen(known.questions, known.notes) : -1;
+  const place = $('side').querySelector(`[data-question="${target?.id}"] .review-question[data-number="${open + 1}"]`);
+  if (place) {
+    place.closest('.card').scrollIntoView({ block: 'start' });
+    focusPlace(stopOf(place));
+    return true;
+  }
   const option = target && $('side').querySelector(`[data-question="${target.id}"][role=radio][tabindex="0"]`);
   if (option) {
     option.focus(); // and comes into view
@@ -718,7 +740,7 @@ const actions = {
   'send-notes': async ({ question }) => {
     review.finish();
     await answer(Number(question), '');
-    if (review.shown()) {
+    if (review.shown()?.question === Number(question)) { // from the card, the user can have opened another one
       closeDocument();
       toEnd();
     }
@@ -829,8 +851,9 @@ async function act(data) {
   } catch (error) {
     if (!closed) {
       const reason = logic.refusal(error, false);
-      if (review.shown()) {
-        review.shown().problem = reason;
+      const opened = review.shown();
+      if (opened && Number(data.question ?? opened.question) === opened.question) {
+        opened.problem = reason;
       } else {
         say(reason, true, place);
       }
@@ -949,6 +972,78 @@ function focusOption(id, index) {
   option?.scrollIntoView({ block: 'nearest' }); // also if it had the focus already
 }
 
+/** Returns the element of a question in a document that the keys go to: its answer with the focus, or itself without any. */
+const stopOf = (place) => place.querySelector('[role=radio][tabindex="0"]') ?? place;
+
+/** Goes to an answer to a question in a document, or to the question if it has none to pick. */
+function focusPlace(node) {
+  node.focus({ preventScroll: true });
+  node.closest('.review-question').scrollIntoView({ block: 'nearest' }); // the lines and the question first
+  node.scrollIntoView({ block: 'nearest' });
+}
+
+const placeOf = (place) => {
+  const id = Number(place.closest('.card').dataset.question);
+  const number = Number(place.dataset.number);
+  const known = reviews.get(id);
+  return { id, known, question: { ...known?.questions[number - 1], question: number } };
+};
+
+/** Shows the answers in the cards of the task. They are the notes on the document, as in the open document. */
+function drawAnswers() {
+  for (const place of $('side').querySelectorAll('.review-question')) {
+    const { known, question } = placeOf(place);
+    showAnswer(place, question, known.notes, known.open && !known.sending);
+  }
+}
+
+/** Saves the answer to a question in a document, which the user has given in the task. */
+function answerPlace(place, textOf) {
+  const { id, known, question } = placeOf(place);
+  if (!known?.open || known.sending) {
+    return;
+  }
+  touch(id);
+  const { from, to, question: number } = question;
+  known.notes = logic.setNote(known.notes, { from, to, question: number, text: textOf(known.notes, question) });
+  keepNotes(known);
+  drawSide();
+}
+
+function pickPlace(radio) {
+  answerPlace(radio.closest('.review-question'), (notes, question) => logic.pickedText(notes, question, Number(radio.dataset.index)));
+  focusPlace(radio);
+}
+
+$('side').addEventListener('click', (event) => {
+  const radio = event.target.closest('.review-question [role=radio]');
+  if (radio && state && !closed) {
+    pickPlace(radio);
+  }
+});
+
+$('side').addEventListener('input', ({ target }) => {
+  const place = target.closest('.review-question');
+  if (place && !closed) {
+    const { scrollTop } = $('side');
+    answerPlace(place, () => target.value);
+    grow(target);
+    $('side').scrollTop = scrollTop; // the field was small for a moment
+  }
+});
+
+/** Handles a key in the field for own words of a question in a document: Esc and Cmd+Enter go back to the question,
+ * not to one of its answers, because Enter there would replace the words. Returns false for every other key. Tab is one of
+ * them: it goes on to the next question, and to the button that sends. */
+function pressWords(event, key) {
+  const place = event.target.closest('#side .review-question');
+  const leaves = place !== null && (key === 'Escape' || event.key === 'Enter' && event.metaKey);
+  if (leaves) {
+    focusPlace(place);
+  }
+  return leaves;
+}
+
 async function reply(id) {
   const question = questionOf(id);
   const index = picks.get(id)?.picked ?? -1;
@@ -981,13 +1076,34 @@ $('side').addEventListener('pointerdown', (event) => {
 
 /** Handles a key in the conversation of a task. Returns false if it is not for the answers of its questions. */
 function pressAnswer(event, key) {
-  const options = taskID ? [...$('side').querySelectorAll('[role=radio]')] : [];
-  const at = options.indexOf(event.target.closest('[role=radio]'));
+  const stops = '[role=radio]:not(:disabled), .review-question:is([tabindex="0"], :focus)'; // pressWords goes to any question
+  const options = taskID ? [...$('side').querySelectorAll(stops)] : [];
+  const at = options.indexOf(event.target.closest(stops));
   if (options.length > 0 && (key === 'ArrowDown' || key === 'ArrowUp')) {
     const first = options.filter(({ tabIndex }) => tabIndex === 0).at(key === 'ArrowDown' ? 0 : -1);
-    const { question, index } = (at < 0 ? first : options[logic.menuMove(key, at, options.length)]).dataset;
+    const next = at < 0 ? first : options[logic.menuMove(key, at, options.length)];
+    const place = next.closest('.review-question');
+    if (place) {
+      touch(placeOf(place).id);
+      focusPlace(next);
+      return true;
+    }
+    const { question, index } = next.dataset;
     touch(Number(question));
     focusOption(Number(question), Number(index));
+    return true;
+  }
+  if (key === 'Enter' && event.target !== options[at]) {
+    return false; // a link in a question, which Enter opens
+  }
+  const place = at >= 0 && key === 'Enter' ? options[at].closest('.review-question') : null;
+  if (place) {
+    const { known, question } = placeOf(place);
+    if (options[at] === place) {
+      place.querySelector('textarea').focus();
+    } else if (known && logic.enterOn(event.repeat, Number(options[at].dataset.index), logic.answerAt(known.notes, question).picked) === 'pick') {
+      pickPlace(options[at]);
+    }
     return true;
   }
   const question = at >= 0 && key === 'Enter' ? questionOf(Number(options[at].dataset.question)) : null;
@@ -1035,7 +1151,7 @@ $('search').addEventListener('input', () => {
 // --- the document of a question ---
 
 const notesKey = `taskhub ${hub} notes`;
-const reviews = new Map(); // of each question whose document was open here and can have notes: see openDocument
+const reviews = new Map(); // of each question whose card shows the questions in its document, or whose document was open here: see readReviews and openDocument
 const notSaved = new Map(); // of each question whose last notes were not saved: {error, box, line}, where line in box says it
 
 const noteDrafts = logic.drafts(sessionStorage, notesKey, async ({ task: question, text: sent }) => {
@@ -1083,7 +1199,7 @@ const noteDrafts = logic.drafts(sessionStorage, notesKey, async ({ task: questio
       notSaved.set(question, { error, box: current(), line });
       say(line, true);
     }
-    if (!saved && state) {
+    if (state) {
       drawSide();
     }
   }
@@ -1104,28 +1220,75 @@ function notesProblem(question) {
   return error && error.status !== 409 ? `Your last changes to the notes are only in this page, the hub did not save them: ${error.message}` : '';
 }
 
+/** Keeps the changed notes on a document until the hub has them. */
+function keepNotes(changed) {
+  changed.number += 1;
+  const { name, page, number, seen: seenSave, was, notes } = changed;
+  noteDrafts.keep(changed.question, { name, page, number, seen: seenSave, was, notes });
+}
+
 const review = reader({
   change(changed) {
-    changed.number += 1;
-    const { name, page, number, seen: seenSave, was, notes } = changed;
-    noteDrafts.keep(changed.question, { name, page, number, seen: seenSave, was, notes });
+    keepNotes(changed);
     drawDocument();
   },
   touch,
   back: closeDocument,
 });
 
-/** Opens the document of a question. Notes that the hub does not have yet are newer than those that it has. */
-async function openDocument(question) {
-  const task = taskID;
+/** Reads the document of a question. Notes that the hub does not have yet are newer than those that it has. saves is from
+ * the question, as the page knew it before. Returns null if the user has changed or sent the notes in the meantime: what
+ * was read can be older than they are. */
+async function readDocument(question, saves) {
+  const known = reviews.get(question);
+  const number = known?.number;
   await noteDrafts.flush(question);
   const { name, html, notes, questions, open } = await (await get(`/api/documents/${question}`)).json();
-  if (closed || task !== taskID) {
-    return;
+  if (reviews.get(question) !== known || known?.number !== number || known?.sending) {
+    return null;
   }
   const waiting = noteDrafts.get(question);
-  const opened = { ...logic.pageNotes(notes, waiting), question, name, html, questions, open, at: reviews.get(question)?.at ?? 0, sending: false, problem: waiting ? notesProblem(question) : '', merged: reviews.get(question)?.merged ?? false };
-  if (open || waiting) {
+  return { ...logic.pageNotes(notes, waiting), question, name, html, questions, open, saves, at: known?.at ?? 0, sending: false, problem: waiting ? notesProblem(question) : '', merged: known?.merged ?? false };
+}
+
+/** Reads the documents whose questions the cards of a task show. Returns whether it has read one. If that fails, the card
+ * only offers to open the document, and the next poll tries again. */
+async function readReviews(task) {
+  const read = await Promise.all(task.questions.map(async (question) => {
+    const { id, saves } = question;
+    const known = reviews.get(id);
+    if (review.shown()?.question === id || known?.sending || !logic.mustRead(question, known, noteDrafts.get(id) !== null)) {
+      return false;
+    }
+    try {
+      const fresh = await readDocument(id, saves);
+      if (closed || !fresh?.open) {
+        return false;
+      }
+      reviews.set(id, fresh);
+      return true;
+    } catch {
+      return false;
+    }
+  }));
+  return read.includes(true);
+}
+
+async function openDocument(question) {
+  const task = taskID;
+  let opened = null;
+  for (let reads = 0; !opened; reads += 1) {
+    const isSent = reviews.get(question)?.sending;
+    if (isSent || reads === 3) { // the user can go on typing in the card
+      tell(isSent ? 'Your answers are being sent. Open the document after that.' : 'Your answers changed while the document was read. Open it again.');
+      return;
+    }
+    opened = await readDocument(question, questionOf(question)?.saves);
+    if (closed || task !== taskID) {
+      return;
+    }
+  }
+  if (opened.open || noteDrafts.get(question)) {
     reviews.set(question, opened);
   }
   review.show(opened);
@@ -1181,6 +1344,7 @@ async function withNotes(question, send) {
     opened.sending = true;
     opened.problem = '';
     drawDocument();
+    drawSide();
   }
   try {
     await logic.saveNotes(noteDrafts, question, () => notSaved.get(question).error.message);
@@ -1189,6 +1353,9 @@ async function withNotes(question, send) {
   } finally {
     if (opened) {
       opened.sending = false;
+      if (reviews.has(question) && !closed) { // it was not sent
+        drawSide();
+      }
     }
   }
 }
@@ -1922,7 +2089,7 @@ function own({ row }) {
 }
 
 const keys = keyboard({
-  review, changes, form, act, target, find, nameOf, own, tell, focusSide, pressAnswer, pickDigit,
+  review, changes, form, act, target, find, nameOf, own, tell, focusSide, pressAnswer, pressWords, pickDigit,
   closed: () => closed,
   ready: () => state !== null,
   tab: () => tab,
@@ -1947,8 +2114,12 @@ const keys = keyboard({
       go('tasks');
     }
   },
-  write() {
-    (form.shown() ? $('task-form').elements.description : area).focus();
+  write(node) {
+    const place = node.closest('#side .review-question');
+    if (place) {
+      touch(placeOf(place).id);
+    }
+    (place ? place.querySelector('textarea') : form.shown() ? $('task-form').elements.description : area).focus();
   },
   back() {
     const isOpen = taskID !== 0 || form.shown() !== 0;

@@ -630,7 +630,10 @@ func TestQuestionsInDocument(t *testing.T) {
 			t.Errorf("task = %s, want %s", body, want)
 		}
 	}
-	counts(`"notes":0,"asked":1,"replied":0`)
+	if got.Questions[0].About != "<p data-from=\"1\" data-to=\"1\">a</p>\n" {
+		t.Errorf("about = %q, want the line", got.Questions[0].About)
+	}
+	counts(`"notes":0,"asked":1,"replied":0,"saves":0`)
 	h.must(h.store.Answer(t.Context(), id, store.AuthorAutopilot, "Approve (Recommended)"))
 	if got := h.document(id); len(got.Notes) != 1 || got.Notes[0] != (store.Note{From: 1, To: 1, Text: "Yes", Question: 1}) {
 		t.Errorf("notes = %+v, want the answer of autopilot", got.Notes)
@@ -644,8 +647,8 @@ func TestNotesInState(t *testing.T) {
 	id := h.review(c)
 	h.post(200, fmt.Sprintf("/api/documents/%d/notes", id), "%s", notesBody(`[{"from":1,"to":1,"text":"why?"}]`))
 	for _, q := range []questionJSON{h.state().Tasks[0].Questions[0], h.task(1).Task.Questions[0]} {
-		if q.Document != "plan.md" || q.Notes != 1 {
-			t.Errorf("question = %+v, want plan.md with one note", q)
+		if q.Document != "plan.md" || q.Notes != 1 || q.Saves != 1 {
+			t.Errorf("question = %+v, want plan.md with one note from one save", q)
 		}
 	}
 	if m := h.task(1).Messages; m[0].Document != "" || m[1].Document != "plan.md" || m[1].Question != id {

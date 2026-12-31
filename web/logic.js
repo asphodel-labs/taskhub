@@ -460,7 +460,8 @@ export function leaveBox(key, { isListed, picks, isFixed }) {
   return picks ? '' : key === 'Shift+Tab' ? 'list' : key === 'Tab' && !isFixed ? 'side' : '';
 }
 
-/** Says whether a key goes away from a question. Autopilot may go on with it then. */
+/** Says whether a key goes away from a question. Autopilot may go on with it then. i can also go to
+ * the field of a question in a document: what goes there takes the question over. */
 export const isLeaving = (key) => ['ArrowLeft', '[', ']', 'Tab', 'Shift+Tab', 'Escape', ' ', ':', '?', '/', '^f', '^n', 'i'].includes(key);
 
 /** Returns the text of the button that marks a draft as ready or makes a pull request a draft. */
@@ -694,6 +695,33 @@ export function answerAt(notes, question) {
   return { picked, words: picked < 0 ? text : '' };
 }
 
+/** Returns the text of the answer after a click on an option. One that is picked already is taken back. */
+export const pickedText = (notes, question, index) => (answerAt(notes, question).picked === index ? '' : option(question, index).text);
+
+/** Returns the position of the first question in a document without an answer, or -1. */
+export const firstOpen = (questions, notes) => questions.findIndex((question, index) => !noteAt(notes, { ...question, question: index + 1 }));
+
+/** Says whether the page must read the document of an open question for its card: it has questions, and the page does not
+ * know them yet or another page has changed the notes. What this page has not saved yet goes first. known is what the page
+ * has read, with saves from the question as it was then. takeNotes adds the page's own saves to it. */
+export const mustRead = ({ asked, saves }, known, unsaved) => asked > 0 && (!known || known.saves !== saves && !unsaved);
+
+/** Returns the button that sends what the user has done in a question's card: {label, action, disabled}. written is the
+ * number of answers and notes on the document, picked the picked answer to the question itself, or -1. */
+export function sendButton({ asked, picked, written, sending }) {
+  const notes = asked > 0 && picked < 0;
+  return { label: sending ? 'Sending…' : notes ? 'Send answers' : 'Send reply', action: notes ? 'send-notes' : 'reply', disabled: sending || picked < 0 && !(notes && written > 0) };
+}
+
+/** Returns what the keys do in a question's card. asked is the number of questions about lines in it, options the number of
+ * answers to the question itself. Only one of these is sent with Enter. */
+export function keyHint(asked, options) {
+  if (asked === 0) {
+    return 'j k move · ↵ picks, and sends the picked answer';
+  }
+  return `j k move · ↵ picks or writes an answer${options > 0 ? ' · a second ↵ sends only one to the whole document' : ''}`;
+}
+
 /** Returns the position of the block that a question stands below: the last one that starts before the end of its lines.
  * The first block is for the whole file and has the lines 0 to 0. */
 export const blockOf = (blocks, { to }) => blocks.findLastIndex(({ from }) => from <= to);
@@ -723,9 +751,10 @@ export const pageNotes = (notes, draft) => {
 };
 
 /** Takes over all notes that the hub has after it has saved those of the page. sent is what the page has saved. Returns
- * whether another page has changed some. */
+ * whether another page has changed some. saves of the hub is the sum of the last number of each page, so it has grown by
+ * what this page has added to its own. If another page has saved too, it has grown by more, and mustRead says so. */
 export function takeNotes(review, sent, notes) {
-  Object.assign(review, { was: notes, seen: sent.number, notes });
+  Object.assign(review, { was: notes, saves: review.saves + sent.number - review.seen, seen: sent.number, notes });
   return JSON.stringify(notes) !== JSON.stringify(sent.notes);
 }
 

@@ -236,7 +236,7 @@ test('which keys leave the text box', () => {
 });
 
 test('which keys leave a question to autopilot', () => {
-  assert.deepEqual(['ArrowLeft', '[', ']', 'Tab', 'Escape', ' ', ':', '?', '/', '^f', '^n'].filter((key) => !logic.isLeaving(key)), []);
+  assert.deepEqual(['ArrowLeft', '[', ']', 'Tab', 'Escape', ' ', ':', '?', '/', '^f', '^n', 'i'].filter((key) => !logic.isLeaving(key)), []);
   assert.deepEqual(['ArrowDown', 'ArrowUp', 'Enter', '^d', 'g', ''].filter(logic.isLeaving), []);
 });
 
@@ -867,6 +867,59 @@ test('answers to questions in a document', () => {
   notes = logic.setNote(notes, { ...asked, text: 'Later' });
   assert.deepEqual(logic.answerAt(notes, asked), { picked: -1, words: 'Later' });
   assert.equal(logic.setNote(notes, { ...asked, text: '' }).length, 1);
+});
+
+test('the questions of a document in the card of a task', () => {
+  const questions = [{ from: 1, to: 1, options: ['Yes (Recommended)', 'No'], recommended: 0 }, { from: 3, to: 4, options: [] }];
+  const first = { ...questions[0], question: 1 };
+  let notes = [{ from: 1, to: 1, text: 'a note' }];
+  assert.equal(logic.firstOpen(questions, notes), 0); // a note is no answer
+  notes = logic.setNote(notes, { ...first, text: logic.pickedText(notes, first, 1) });
+  assert.equal(logic.answerAt(notes, first).picked, 1);
+  assert.equal(logic.firstOpen(questions, notes), 1);
+  assert.equal(logic.pickedText(notes, first, 0), 'Yes');
+  assert.equal(logic.pickedText(notes, first, 1), ''); // taken back
+  assert.equal(logic.firstOpen(questions, [...notes, { from: 3, to: 4, text: 'Card', question: 2 }]), -1);
+  assert.equal(logic.firstOpen([], notes), -1);
+});
+
+test('when the page reads the document for the card', () => {
+  assert.equal(logic.mustRead({ asked: 0, saves: 2 }, undefined, false), false);
+  assert.equal(logic.mustRead({ asked: 1, saves: 0 }, undefined, false), true);
+  assert.equal(logic.mustRead({ asked: 1, saves: 2 }, { saves: 2 }, false), false);
+  assert.equal(logic.mustRead({ asked: 1, saves: 3 }, { saves: 2 }, false), true); // another page
+  assert.equal(logic.mustRead({ asked: 1, saves: 3 }, { saves: 2 }, true), false); // what the user types here goes first
+});
+
+test('a save of the page itself is no reason to read the document again', () => {
+  const known = { ...logic.pageNotes([], null), saves: 7 }; // 7 from pages before this one
+  const saved = (number) => logic.takeNotes(known, { ...known, number }, []);
+  const reads = (saves) => logic.mustRead({ asked: 1, saves }, known, false);
+  saved(1);
+  assert.equal(reads(8), false);
+  saved(2);
+  assert.equal(reads(9), false);
+  saved(5); // 3 and 4 were not taken over, because the user typed on
+  assert.equal(reads(12), false);
+  saved(6);
+  assert.equal(reads(14), true); // another page has saved too
+});
+
+test('the keys that a card names', () => {
+  assert.match(logic.keyHint(0, 2), /↵ picks, and sends the picked answer$/);
+  assert.doesNotMatch(logic.keyHint(2, 0), /sends/); // nothing there goes with Enter
+  assert.match(logic.keyHint(2, 1), /second ↵ sends only one to the whole document$/);
+});
+
+test('the button that sends a card', () => {
+  const of = (change) => logic.sendButton({ asked: 0, picked: -1, written: 0, sending: false, ...change });
+  assert.deepEqual(of({}), { label: 'Send reply', action: 'reply', disabled: true });
+  assert.deepEqual(of({ picked: 0 }), { label: 'Send reply', action: 'reply', disabled: false });
+  assert.deepEqual(of({ written: 1 }), { label: 'Send reply', action: 'reply', disabled: true }); // the document has its own button
+  assert.deepEqual(of({ asked: 2 }), { label: 'Send answers', action: 'send-notes', disabled: true });
+  assert.deepEqual(of({ asked: 2, written: 1 }), { label: 'Send answers', action: 'send-notes', disabled: false });
+  assert.deepEqual(of({ asked: 2, written: 1, picked: 0 }), { label: 'Send reply', action: 'reply', disabled: false }); // the notes go with it
+  assert.deepEqual(of({ asked: 2, written: 1, sending: true }), { label: 'Sending…', action: 'send-notes', disabled: true });
 });
 
 test('the block that a question stands below', () => {

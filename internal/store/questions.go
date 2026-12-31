@@ -90,10 +90,11 @@ type Question struct {
 	// Document is what the user reviews. Only OpenQuestion uses it, without its notes; Store.Document reads it.
 	Document *Document
 	// These are set when a question with a document is read: its name, the number of saved notes, the number of
-	// questions in it, and how many of these have a saved answer.
+	// questions in it, how many of these have a saved answer, and a number that grows with each save of notes.
 	DocumentName   string
 	Notes          int
 	Asked, Replied int
+	Saves          int64
 	// Pane is where the second agent asks this on its screen, empty for every other question. SetDialog saves it.
 	Pane string
 }
@@ -561,11 +562,12 @@ func getQuestion(ctx context.Context, q querier, id int64) (Question, error) {
 		held, coalesce(auto_at, 0), opened_at, coalesce(resolved_at, 0), coalesce(hook_pid, 0), coalesce(hook_started, 0), agent_id, prompt_id, tool, input,
 		coalesce(name, ''), (SELECT count(*) FROM json_each(notes) WHERE value ->> 'question' IS NULL),
 		(SELECT count(*) FROM document_questions WHERE document_questions.question_id = questions.id),
-		(SELECT count(*) FROM json_each(notes) WHERE value ->> 'question' IS NOT NULL), coalesce(pane_id, '')
+		(SELECT count(*) FROM json_each(notes) WHERE value ->> 'question' IS NOT NULL),
+		(SELECT coalesce(sum(number), 0) FROM note_saves WHERE note_saves.question_id = questions.id), coalesce(pane_id, '')
 		FROM questions LEFT JOIN documents ON documents.question_id = id LEFT JOIN dialogs ON dialogs.question_id = id WHERE id = ?`, id).
 		Scan(&a.ID, &a.TaskID, &a.RunID, &a.Source, &a.Text, &options, &a.Recommended, &a.State, &a.Answer, &a.AnsweredBy,
 			&a.Held, &a.AutoAt, &a.OpenedAt, &a.ResolvedAt, &a.Hook.PID, &a.Hook.StartedAt, &a.AgentID, &a.PromptID, &a.Tool, &a.Input,
-			&a.DocumentName, &a.Notes, &a.Asked, &a.Replied, &a.Pane)
+			&a.DocumentName, &a.Notes, &a.Asked, &a.Replied, &a.Saves, &a.Pane)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Question{}, fmt.Errorf("question %d: %w", id, ErrNotFound)
 	}

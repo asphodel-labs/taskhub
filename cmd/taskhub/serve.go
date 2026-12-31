@@ -245,7 +245,7 @@ func serveDemo(ctx context.Context, stdout io.Writer, listen func(port int) (net
 		return fmt.Errorf("create a folder for the demo: %w", err)
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
-	hub := config.Hub{Name: "demo." + rand.Text(), Title: "Demo", Root: "/projects"} // nothing is read there
+	hub := config.Hub{Name: "demo." + rand.Text(), Title: "Demo", Root: "/projects", MaxSessions: demo.MaxSessions} // nothing is read there
 	db, err := store.Open(ctx, dir, hub.Name)
 	if err != nil {
 		return err
@@ -262,7 +262,7 @@ func serveDemo(ctx context.Context, stdout io.Writer, listen func(port int) (net
 		return err
 	}
 	defer func() { _ = listener.Close() }() // Run has closed it, except after an early error
-	srv, err := server.New(server.Options{Hub: hub, Store: db, DataDir: dir, Window: agterm.NewWindow(noAgterm{}, "demo"),
+	srv, err := server.New(server.Options{Hub: hub, Store: db, DataDir: dir, Window: agterm.NewWindow(demo.Agterm{Store: db}, "demo"),
 		Wake: func() {}, Report: report, Skills: demo.Skills, GitHub: github.Client{User: demo.User}, Changes: &demo.Changes{}}, listener)
 	if err != nil {
 		return err
@@ -277,11 +277,4 @@ func serveDemo(ctx context.Context, stdout io.Writer, listen func(port int) (net
 	cancel()
 	wg.Wait()
 	return err
-}
-
-// noAgterm refuses every command: the demo has no sessions.
-type noAgterm struct{}
-
-func (noAgterm) Run(context.Context, string, string, ...string) (string, string, int, error) {
-	return `{"ok":false,"error":"the demo has no agterm"}`, "", 1, nil
 }

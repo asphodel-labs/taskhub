@@ -14,7 +14,8 @@ import (
 
 const (
 	codeAge     = time.Minute     // how long the answers of git are used
-	codeTimeout = 5 * time.Second // for all projects; the page waits 8 s
+	codeTimeout = 5 * time.Second // for all projects; the page waits 8 s for this and treeTimeout
+	treeTimeout = 2 * time.Second
 )
 
 // quietJSON is the last day on which a task was finished. The page shows it in Stats, and when nothing is open.
@@ -25,6 +26,9 @@ type quietJSON struct {
 	Failed  int        `json:"failed"` // the part of done that failed
 	Spans   []spanJSON `json:"spans"`
 	Code    []codeJSON `json:"code"`
+	// Sessions are those of tasks that are open now, null if agterm gave no answer; the hub's log has the reason.
+	Sessions    *int `json:"sessions"`
+	MaxSessions int  `json:"max_sessions"`
 }
 
 type spanJSON struct {
@@ -57,12 +61,41 @@ func (s *Server) quiet(r *http.Request) (any, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	out := quietJSON{From: day.From, EndedAt: day.EndedAt, Done: day.Done, Failed: day.Failed, Spans: []spanJSON{}}
+	out := quietJSON{From: day.From, EndedAt: day.EndedAt, Done: day.Done, Failed: day.Failed, Spans: []spanJSON{}, MaxSessions: s.Hub.MaxSessions}
 	for _, span := range day.Spans {
 		out.Spans = append(out.Spans, spanJSON{Task: span.TaskID, Title: span.Title, Project: s.project(span.ProjectPath), Stage: span.Stage, From: span.From, To: span.To})
 	}
+	if out.Sessions, err = s.openSessions(r.Context()); err != nil {
+		return nil, "", err
+	}
 	out.Code, err = s.code(r.Context(), day)
 	return out, etag(revision, time.Now().Add(codeAge).UnixMilli()), err // a commit does not change the revision
+}
+
+// openSessions counts the sessions of tasks that agterm has open, as the engine does for the limit. The database alone
+// also has some that are gone.
+func (s *Server) openSessions(ctx context.Context) (*int, error) {
+	saved, err := s.Store.TaskSessions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	limit, cancel := context.WithTimeout(ctx, treeTimeout)
+	defer cancel()
+	tree, err := s.Window.Tree(limit)
+	if ctx.Err() != nil {
+		return nil, ctx.Err() // the page is gone
+	}
+	if err != nil {
+		s.Report(fmt.Errorf("count the open sessions: %w", err))
+		return nil, nil
+	}
+	open := 0
+	for id := range saved {
+		if _, ok := tree.Local(id); ok {
+			open++
+		}
+	}
+	return &open, nil
 }
 
 // code returns the changes of the day in the projects that had work on it.

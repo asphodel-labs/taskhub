@@ -196,11 +196,16 @@ export function outcome({ projects }) {
 
 // --- the last day ---
 
+const numberList = (key, numbers) => h('dl', { class: 'numbers', 'data-key': key }, ...numbers.map(([value, label]) => h('div', {}, h('dt', {}, label), h('dd', {}, value))));
+
+/** Makes the part of Stats that says how full the hub is now. */
+export const fullness = (numbers) => h('section', { class: 'quiet', 'data-key': 'now' }, h('h3', {}, 'Right now'), numberList('fullness', numbers));
+
 /** Makes the page of the last day. A bar has its place in data attributes, which drawInto turns into styles. */
 export function lastDay({ day, numbers, hours, projects, stages, code }) {
   const part = (key, title, note, ...children) => h('section', { class: `quiet ${key}`, 'data-key': key },
     h('div', { class: 'line' }, h('h3', {}, title), note ? h('span', { class: 'note' }, note) : null), ...children);
-  const parts = [h('dl', { class: 'numbers', 'data-key': 'numbers' }, ...numbers.map(([value, label]) => h('div', {}, h('dt', {}, label), h('dd', {}, value))))];
+  const parts = [numberList('numbers', numbers)];
   if (projects.length > 0) {
     const bar = ({ id, place, size, label }) => h('button', { type: 'button', 'data-do': 'show', 'data-task': id, 'data-place': place, 'data-size': size, 'aria-label': label, title: label });
     const row = ({ project, lanes }) => h('div', { class: 'lane-row', 'data-key': `p${project}` }, projectName('span', project, { title: project }),

@@ -1221,6 +1221,13 @@ test('numbers of the last day', () => {
   assert.equal(dayOf([], { from: time(0, 0, 11) }).numbers[0][1], 'done on Friday, January 11');
 });
 
+test('how full the hub is', () => {
+  const tasks = [task({ state: 'new' }), task({ state: 'new' }), task({ state: 'opening' }), task(), task({ state: 'done' })];
+  assert.deepEqual(logic.fullness({ sessions: 25, max_sessions: 25 }, tasks), [['25', 'open sessions'], ['25', 'session limit'], ['2', 'queued tasks']]);
+  assert.deepEqual(logic.fullness({ sessions: 1, max_sessions: 7 }, tasks.slice(1)), [['1', 'open session'], ['7', 'session limit'], ['1', 'queued task']]);
+  assert.equal(logic.fullness({ sessions: null, max_sessions: 7 }, [])[0][0], '?');
+});
+
 test('lanes and hours of the last day', () => {
   const { hours, projects } = dayOf([
     span(1, 'planning', time(9, 30), time(10)), span(1, 'implementing', time(10), time(10, 30)), span(1, 'implementing', time(11), time(12)),

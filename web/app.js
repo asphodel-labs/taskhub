@@ -394,15 +394,16 @@ function drawSide(onlyTimes = false) {
     showsDay = isDay;
     $('side').scrollTop = 0;
   }
+  const fullness = tab === 'stats' && lastDay ? [view.fullness(logic.fullness(lastDay, state.tasks))] : [];
   if (isDay) {
     const day = logic.lastDay(lastDay, time);
     patchChildren($('side-head'), head(tab === 'stats' ? 'Stats' : 'All quiet', day.line));
-    drawInto($('side'), view.lastDay(day));
+    drawInto($('side'), [...fullness, ...view.lastDay(day)]);
     return;
   }
   if (tab === 'stats') {
     patchChildren($('side-head'), head('Stats', 'The last day on which a task was finished'));
-    drawInto($('side'), [h('p', { class: 'empty', 'data-key': 'empty' }, lastDay ? 'No task was finished yet.' : 'Loading…')]);
+    drawInto($('side'), [...fullness, h('p', { class: 'empty', 'data-key': 'empty' }, lastDay ? 'No task was finished yet.' : 'Loading…')]);
     return;
   }
   const chat = tab === 'chat';

@@ -119,8 +119,12 @@ func TestServeDemo(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	address, done := startDemo(ctx, t, freePort)
-	if name := hubOf(t, address); !strings.HasPrefix(name, "demo.") {
+	name := hubOf(t, address)
+	if !strings.HasPrefix(name, "demo.") {
 		t.Errorf("the hub is %q", name)
+	}
+	if _, stats := request(t, "GET", address+"/api/quiet", name, ""); !strings.Contains(stats, `"max_sessions":25`) || strings.Contains(stats, `"sessions":null`) || strings.Contains(stats, `"sessions":0`) {
+		t.Errorf("the numbers of sessions are missing: %s", stats)
 	}
 	cancel()
 	if err := <-done; err != nil {

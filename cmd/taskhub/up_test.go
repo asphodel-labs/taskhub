@@ -284,7 +284,8 @@ func (d *desk) down(hub string) {
 	}
 }
 
-// refused checks that up fails with a text and changes nothing in agterm.
+// refused checks that up fails with a text and changes nothing in agterm. A hub that runs can start its router meanwhile,
+// and then opens its page again.
 func (d *desk) refused(hub string, rebind bool, want string) {
 	d.t.Helper()
 	before := len(d.state().Calls)
@@ -292,8 +293,13 @@ func (d *desk) refused(hub string, rebind bool, want string) {
 	if err == nil || !strings.Contains(err.Error(), want) {
 		d.t.Errorf("up %s = %v, want %q", hub, err, want)
 	}
-	if calls := d.state().Calls[before:]; slices.ContainsFunc(calls, func(c string) bool { return !strings.HasPrefix(c, "session restart") }) {
-		d.t.Errorf("a refused up ran %q", calls)
+	calls := d.state().Calls
+	for i := before; i < len(calls); i++ {
+		again := strings.HasPrefix(calls[i], "session overlay") && i > 0 && strings.HasPrefix(calls[i-1], "session restart")
+		if !again && !strings.HasPrefix(calls[i], "session restart") {
+			d.t.Errorf("a refused up ran %q", calls[before:])
+			break
+		}
 	}
 }
 
@@ -657,12 +663,7 @@ func TestHubsStaySeparate(t *testing.T) {
 
 	// work has a new name in the config, and still runs under the old one
 	d.write(d.config)
-	calls := len(d.state().Calls)
 	d.up("work")
-	d.until("a start of the router", func() bool { // the hub does this itself, so it must not look like a call of the refused up
-		return slices.ContainsFunc(d.state().Calls[calls:], func(c string) bool { return strings.Contains(c, "--hub work launch router ") })
-	})
-	d.page("work")
 	d.write(strings.Replace(d.config, "[hubs.work]", "[hubs.job]", 1))
 	d.refused("job", false, "is used by the hub work")
 	other := d.freePort()

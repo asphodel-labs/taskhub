@@ -40,6 +40,7 @@ const askScreen = "────────\n Run %s?\n ❯ 1. Yes\n   2. No\n\n
 func TestSecondDialog(t *testing.T) {
 	w := newWorld(t, "agent.second = ['codex']")
 	w.newTask("a")
+	w.peerChat(1)
 	run := w.active(1)
 	s := w.session(run.SessionID)
 	s.Surfaces, s.HasSplit = append(s.Surfaces, pane{ID: "right-1", Kind: "right"}), true
@@ -91,5 +92,36 @@ func TestSecondDialog(t *testing.T) {
 	look()
 	if got := open(); len(got) != 0 {
 		t.Errorf("without an agent in the pane: %+v", got)
+	}
+}
+
+// TestSecondDialogOfOwnPane checks that a dialog in a right pane that the user has opened is no question of the task.
+func TestSecondDialogOfOwnPane(t *testing.T) {
+	for name, tt := range map[string]struct {
+		config   string
+		peerChat bool
+	}{
+		"without Peer chat":                {config: "agent.second = ['codex']"},
+		"Peer chat without a second agent": {peerChat: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, tt.config)
+			w.newTask("a")
+			if tt.peerChat {
+				w.peerChat(1)
+			}
+			s := w.session(w.active(1).SessionID)
+			s.Surfaces, s.HasSplit = append(s.Surfaces, pane{ID: "right-1", Kind: "right"}), true
+			w.screens = map[string]string{"right-1": fmt.Sprintf(askScreen, "ls")}
+			for range 3 {
+				w.clock += lookSecond
+				w.pass()
+			}
+			card, _, _, _, err := w.store.Conversation(t.Context(), 1)
+			w.must(err)
+			if len(card.Questions) != 0 {
+				t.Errorf("questions = %+v", card.Questions)
+			}
+		})
 	}
 }

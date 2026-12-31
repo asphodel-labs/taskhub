@@ -219,9 +219,9 @@ func writeCards(cards []ReviewCard) (path string, err error) {
 	return file.Name(), nil
 }
 
-// MoveReview shows an open review over another session.
+// MoveReview shows an open review over another session of its window. The command takes no --window.
 func (w *Window) MoveReview(ctx context.Context, id, session string) error {
-	_, err := w.onSession(ctx, "", session, "review", "move", id)
+	_, err := run(ctx, w.runner, "", "review", "move", id, "--target", session)
 	return reviewError(err)
 }
 

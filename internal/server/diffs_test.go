@@ -185,7 +185,7 @@ func TestShowReview(t *testing.T) {
 	h.post(http.StatusConflict, path, "") // the hub has no session
 	h.active(0)
 	h.post(http.StatusNoContent, path, "")
-	if want := []string{"review move R --target session-0 --window W --json"}; !slices.Equal(a.calls, want) {
+	if want := []string{"review move R --target session-0 --json"}; !slices.Equal(a.calls, want) {
 		t.Errorf("calls = %q, want %q", a.calls, want)
 	}
 	for reply, want := range map[string]string{"overlay already open": "close it first", "review.move: no such review: R": "is over", "review.move: x": "cannot show it here: x"} {

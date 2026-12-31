@@ -316,6 +316,13 @@ func (a *agterm) do(args []string, stdin, dir string) (result object, refused st
 		s := &session{id: a.newID("S"), pane: a.newID("P"), window: value("--window"), name: value("--name"), cwd: value("--cwd"), parent: value("--parent"), workspace: value("--workspace-name")}
 		a.sessions = append(a.sessions, s)
 		return object{"id": s.id}, ""
+	case "review move":
+		i := slices.IndexFunc(a.sessions, func(s *session) bool { return s.id == value("--target") })
+		if i < 0 || slices.Contains(args, "--window") {
+			return nil, "review.move: wrong arguments"
+		}
+		a.sessions[i].shows = args[2]
+		return nil, ""
 	case "review show":
 		if a.review == nil || a.review.id != args[2] {
 			return nil, "review.show: no such review: " + args[2]
@@ -364,8 +371,6 @@ func (a *agterm) onSession(s *session, args []string, value func(string) string,
 		a.review.data = object{"id": a.review.id, "state": "open"}
 		s.shows = a.review.id
 		return object{"id": a.review.id}, ""
-	case "review move":
-		s.shows = args[2]
 	case "session status":
 		s.status = args[2]
 	case "session select":

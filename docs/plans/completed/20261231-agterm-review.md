@@ -130,11 +130,11 @@ In a sample repository, over the session of this task, with commands and not wit
 - [x] **Open review** in the server and on the page, with the text for a taken place; one whole path in `internal/e2e`
 
 ### Task 8: texts and documents
-- [ ] `agent.md`, `CLAUDE.md`, `docs/usage.md`, README and `docs/checks.md`, in each part for what it changes
-- [ ] delete `docs/backlog/changes-in-the-review-of-agterm.md`, move this plan to `completed/`
+- [x] `agent.md`, `CLAUDE.md`, `docs/usage.md`, README and `docs/checks.md`, in each part for what it changes
+- [x] delete `docs/backlog/changes-in-the-review-of-agterm.md`, move this plan to `completed/`
 
 ## Checks for both parts
 
 - [ ] `make test`, `make lint`, `go test -race ./...`
-- [ ] a run in a test hub with a window of its own, without your hubs
+- [x] a run in a test hub with a window of its own, without your hubs
 - [ ] review with `revmux` until no real problem is left

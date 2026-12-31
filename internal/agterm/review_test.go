@@ -2,7 +2,10 @@ package agterm
 
 import (
 	"errors"
+	"io/fs"
+	"os"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -69,4 +72,29 @@ func TestReviewErrors(t *testing.T) {
 	if got := Refusal(errors.Join(ErrRefused)); got != "" {
 		t.Errorf("refusal without a reason = %q", got)
 	}
+}
+
+func TestOpenCode(t *testing.T) {
+	first := 1
+	r := fake(t, fixture(t, "review_open.json"), ok(`{}`), refused("overlay already open"))
+	w := NewWindow(r, "W")
+	card := ReviewCard{ReviewPlace: ReviewPlace{"a.go", "new", 3, 4}, Text: "Which?", Options: []string{"a", "b"}, Recommended: &first}
+	if id, err := w.OpenCode(t.Context(), "S", "/p", []string{"--folder", "/p"}, "p", []ReviewCard{card}); err != nil || id == "" {
+		t.Errorf("open = %q, %v", id, err)
+	}
+	args := r.calls[0].args
+	i := slices.Index(args, "--cards")
+	if i < 0 {
+		t.Fatalf("args = %q, want cards", args)
+	}
+	if _, err := os.Stat(args[i+1]); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the file with the cards is still there: %v", err)
+	}
+	if err := w.MoveReview(t.Context(), "R", "S0"); err != nil {
+		t.Error(err)
+	}
+	if err := w.MoveReview(t.Context(), "R", "S0"); !errors.Is(err, ErrOverlayOpen) {
+		t.Errorf("a taken place: %v, want ErrOverlayOpen", err)
+	}
+	checkCalls(t, r.calls[1:2], call{"", []string{"review", "move", "R", "--target", "S0", "--json"}})
 }

@@ -793,3 +793,26 @@ Run on 2026-12-30 with Claude Code 2.1.358 (Haiku) and agterm 0.49.1. The phone 
 | Bracketed paste with `zmx send`: two lines with `ü`, an emoji and `@x`; 421 lines | `InputShows` was true, and Claude answered after Return. The phone kept the lead |
 
 - **Not checked:** the iPhone app of agterm itself.
+
+### Reviews of agterm: pass
+
+Run on 2026-12-31 with agterm 0.51.0 and Claude Code 2.1.358 (Haiku 5.5), in one hub with a window of its own. The test build differed from the product in the folder for config and data, and in a stand-in for `gh`, so nothing went to GitHub; the pull request was in a local folder. The page ran in the Chromium of Playwright 1.60.0. Notes, answers and the end of a review were commands of `agtermctl`. For an end by the user, the stand-in for `agtermctl` changed `"by": "control"` to `"by": "user"`.
+
+| Check | Observed |
+|---|---|
+| **Diff** in the Inbox | The review opened over the page. A second click said that something is open and opened nothing |
+| Four notes: an added line, a removed line, a line far from a change, a whole deleted file | The row said "4 notes not sent" |
+| Submit | The page opened **Changes** and asked. The two notes that GitHub does not show had a box, ticked |
+| No, then **Diff** again | Nothing was sent, and the new review had the four notes |
+| Send | One request to the stand-in for `gh`: two comments at lines, two notes in the text |
+| Cancel by the user, cancel by a command | The notes were gone; the note stayed |
+| Restart of the hub while the review was open, with a note written meanwhile | The hub had the note after the start |
+| An agent asked in plain words for a review of a branch, with questions at an added and at a removed line | It used `review-code`. The task showed "Needs your review" |
+| **Open review**, `review later`, **Open review** twice | It was over the page, back over the agent, and over the page again. The second click changed nothing |
+| Submit with a note and two answers | The agent got one message with path, side and lines, and repeated the answers in its result |
+| Review of a folder, answered in the text box | The review closed, and the agent got the words and "Not answered." for its question |
+| A new review before the first was answered | The first one closed, and its note was in the conversation |
+| Cancel by the user, submit by a command | The agent was told that this approves nothing. It did not take the submit by a command for an answer |
+
+- `review move` refuses `--window`, other than `review open`.
+- **Not checked:** clicks on Submit, Cancel and Later in agterm itself, a restart of agterm while a review is open, a phone, and an agterm older than 0.51.0.

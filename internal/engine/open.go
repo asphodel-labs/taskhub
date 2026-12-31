@@ -143,7 +143,11 @@ func (e *Engine) open(ctx context.Context, run *store.Run, sessions []agterm.Ses
 	if left == "" {
 		return nil
 	}
-	if len(e.Hub.SecondCommand) > 0 {
+	second, err := e.hasSecond(ctx, task.ID)
+	if err != nil {
+		return err
+	}
+	if second {
 		if ready, err := e.openSecond(ctx, session); err != nil || !ready {
 			return err
 		}
@@ -239,6 +243,14 @@ func (e *Engine) projectSession(ctx context.Context, path string, sessions []agt
 		e.projects[path] = id
 	}
 	return id, err
+}
+
+// hasSecond says whether the hub starts a second agent for a task: only if the user has chosen "Peer chat".
+func (e *Engine) hasSecond(ctx context.Context, taskID int64) (bool, error) {
+	if len(e.Hub.SecondCommand) == 0 {
+		return false, nil
+	}
+	return e.Store.PeerChat(ctx, taskID)
 }
 
 // openSecond starts the second agent in the right pane, unless a program already runs there. It returns

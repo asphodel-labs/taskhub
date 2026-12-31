@@ -38,7 +38,7 @@ The whole page works without a mouse. `?` shows all keys. While a text box has t
 
 - You can change the project, the title and the description. The description starts with your words, unchanged. Below them the router says the same in more detail, with open points as questions.
 - **Brainstorm first**, **Write a plan first** and **Final review** add these steps to the first text of the agent, in this order. They use the skills in `brainstorm_skill`, `plan_skill` and `peer_review_skill`. Without one, the agent gets a plain instruction.
-- **Peer chat** tells the agent to talk with another agent while it analyzes, plans and implements, with the skill in `peer_chat_skill`. If no other agent is available, it goes on alone and says so in the result.
+- **Peer chat** tells the agent to talk with another agent while it analyzes, plans and implements, with the skill in `peer_chat_skill`. Only with this option the hub starts the second agent of `agent.second` in the right pane. If no other agent is available, it goes on alone and says so in the result.
 - **Final review** repeats until no real problem is left. If its skill is not available, another agent reviews the changes, and the result says so. A task that changes no files gets no review.
 - The agent gets the title, your description and the steps, exactly as you submit them. Images of your message go along.
 - If you are typing, reading a document or answering a question when the form comes, it waits at the top of the list and counts under "Needs you". Esc closes an open form, and it stays there too.
@@ -135,7 +135,7 @@ With the worktree goes its local branch, if its changes are in the main branch o
   - After comments or a request for changes, a review waits for the author and asks nothing of you. The agent cannot finish it while the pull request is open, unless it says that the review is over: after you approve the pull request, when nothing is left for the author, or when you end the review.
   - Such a review waits without a time: only news in the pull request or a message from you wakes the agent. If you wrote the review on GitHub yourself, tell the agent. The days of waiting do not count as work.
   - In a review it checks the changes and tells you what is left. New commits and comments count as soon as you have written a review or a comment there. A change of the checks from failed to passed, or back, always counts.
-  - When the pull request of a review is merged, the hub marks the task as done and closes its session, also if you have opened it or `close_after_hours` is `0`. With a second agent, the session closes an hour after that, or after you last had it open. Then its worktree goes as usual. It waits while the agent works, a text of yours waits, or you have the session open. A question of the agent that is still open is closed. A task that has an open pull request of its own goes on.
+  - When the pull request of a review is merged, the hub marks the task as done and closes its session, also if you have opened it or `close_after_hours` is `0`. Its worktree then goes as usual. If you opened a second pane in it, the session stays open. It waits while the agent works, a text of yours waits, or you have the session open. A question of the agent that is still open is closed. A task that has an open pull request of its own goes on.
   - When it is closed without a merge, the hub tells the agent, which finishes the review. You then click **Done**. If it is opened again before that, the agent hears that too.
   - Commits, comments and reviews from the account of `github_user` do not count: your agents use it too. From bots only reviews and comments at lines count.
   - Nothing happens after you clicked **Done**, or while the task has no session. If you go on with the task, the agent hears what it has missed.
@@ -207,7 +207,7 @@ With the worktree goes its local branch, if its changes are in the main branch o
 
 A right-click on a task in the list shows the same buttons in a menu, without opening the task. A task without buttons, such as a finished one whose session is closed, has no such menu.
 
-**A second agent** does not report to the hub, but the hub reads the questions on its screen, such as a permission for a command, and shows each one after a few seconds. Your click presses the key of that answer, if the question is still on the screen. Autopilot never answers these. Checked with Codex and Claude Code.
+**A second agent** starts only for a task that you submitted with **Peer chat**. It does not report to the hub, but the hub reads the questions on its screen, such as a permission for a command, and shows each one after a few seconds. Your click presses the key of that answer, if the question is still on the screen. Autopilot never answers these. Checked with Codex and Claude Code.
 
 - If a part of the question is not on the screen, or if it has no numbered answers or allows several, the hub only shows it. Open the session to answer.
 - A question for which you must type your own words is answered in the session too.

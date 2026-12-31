@@ -123,6 +123,15 @@ func (s *Store) SaveForm(ctx context.Context, id int64, in FormInput) error {
 	})
 }
 
+// PeerChat says whether the user has submitted a task with "Peer chat". A task without a form has no such choice.
+func (s *Store) PeerChat(ctx context.Context, taskID int64) (chosen bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM forms WHERE task_id = ? AND peer_chat = 1)`, taskID).Scan(&chosen)
+	if err != nil {
+		return false, fmt.Errorf("read peer chat of task %d: %w", taskID, err)
+	}
+	return chosen, nil
+}
+
 // DiscardForm closes a form without a task.
 func (s *Store) DiscardForm(ctx context.Context, id int64) error {
 	return s.write(ctx, func(tx *sql.Tx) error {

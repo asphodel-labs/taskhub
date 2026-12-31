@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -74,6 +75,18 @@ func TestForm(t *testing.T) {
 	h.post(http.StatusConflict, "/api/forms/1/discard", "")
 	if a := h.state().Chat[0].Actions[0]; string(a.Result) != `{"form":1,"state":"submitted","task":1}` {
 		t.Errorf("result in Chat = %s", a.Result)
+	}
+}
+
+func TestPeerChat(t *testing.T) {
+	h := newFormHub(t)
+	router := h.active(0)
+	for i, chosen := range []bool{true, false} {
+		h.form(router)
+		h.post(http.StatusOK, fmt.Sprintf("/api/forms/%d/submit", i+1), `{"project":"api","title":"a","description":"a","peer_chat":%t,"peer_review":true}`, chosen)
+		if got, err := h.store.PeerChat(t.Context(), int64(i+1)); err != nil || got != chosen {
+			t.Errorf("Peer chat = %v, %v, want %v", got, err, chosen)
+		}
 	}
 }
 

@@ -18,7 +18,7 @@ const groups = [
   ['Agents', [
     ['router_command', 'Router', 'words', 'Command. Only --model and --effort may follow the program'],
     ['agent_command', 'Agent of a task', 'words', 'Command, with any options'],
-    ['second_command', 'Second agent', 'words', 'Command for the right pane. Empty: no second agent'],
+    ['second_command', 'Second agent', 'words', 'Command for the right pane of a task with Peer chat. Empty: no second agent'],
     ['env', 'Environment', 'env', 'One NAME=value on each line, for the router and the agents'],
   ]],
   ['Skills', [

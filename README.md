@@ -131,7 +131,7 @@ github_user = "octocat"
 | `exclude` | Folders to leave out, relative to `root` | none |
 | `router.command` | Command of the router. Only `--model` and `--effort` may follow the program | `["claude", "--model", "opus", "--effort", "low"]` |
 | `agent.command` | Command of the agent of a task, with any options | `["claude"]` |
-| `agent.second` | Command of a second agent in the right pane | none |
+| `agent.second` | Command of a second agent in the right pane, for tasks with **Peer chat** | none |
 | `github_user` | GitHub account for the hub, its agents and the second agent. `gh` must be logged in to it: `gh auth status` shows the accounts, `gh auth login` adds one. The hub never uses the active account of `gh` instead. Two hubs may name the same account | required |
 | `review_skill` | Skill for **Start review** in the Inbox, such as `pr` or `review:pr`, without a slash. The agents of the hub must have it. It decides how to review, also whether to run tests | none: a prepared text, which takes test results from the CI |
 | `brainstorm_skill`, `plan_skill`, `peer_chat_skill`, `peer_review_skill` | Skills for the options in the form of a new task, the last one for **Final review**, written like `review_skill` | none: a plain instruction |

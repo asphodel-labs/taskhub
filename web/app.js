@@ -1032,13 +1032,14 @@ $('side').addEventListener('input', ({ target }) => {
   }
 });
 
-/** Handles a key in the field for own words of a question in a document: Esc and Cmd+Enter go back to the question. Returns
- * false for every other key. Tab is one of them: it goes on to the next question, and to the button that sends. */
+/** Handles a key in the field for own words of a question in a document: Esc and Cmd+Enter go back to the question,
+ * not to one of its answers, because Enter there would replace the words. Returns false for every other key. Tab is one of
+ * them: it goes on to the next question, and to the button that sends. */
 function pressWords(event, key) {
   const place = event.target.closest('#side .review-question');
   const leaves = place !== null && (key === 'Escape' || event.key === 'Enter' && event.metaKey);
   if (leaves) {
-    focusPlace(stopOf(place));
+    focusPlace(place);
   }
   return leaves;
 }
@@ -1075,7 +1076,7 @@ $('side').addEventListener('pointerdown', (event) => {
 
 /** Handles a key in the conversation of a task. Returns false if it is not for the answers of its questions. */
 function pressAnswer(event, key) {
-  const stops = '[role=radio]:not(:disabled), .review-question[tabindex]';
+  const stops = '[role=radio]:not(:disabled), .review-question:is([tabindex="0"], :focus)'; // pressWords goes to any question
   const options = taskID ? [...$('side').querySelectorAll(stops)] : [];
   const at = options.indexOf(event.target.closest(stops));
   if (options.length > 0 && (key === 'ArrowDown' || key === 'ArrowUp')) {

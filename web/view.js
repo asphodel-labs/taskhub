@@ -441,9 +441,9 @@ export const documentNote = (note, edit) => h('div', { class: 'review-note', 'da
   edit ? h('div', { class: 'line' }, noteButton('Change', 'edit'), noteButton('Delete', 'delete')) : null);
 
 /** Makes the card of a question in the document. number is its place in the list, from 1. inTask adds the lines that it is
- * about, and lets the keys reach a question without answers to pick. showAnswer of the reader sets the answer. */
+ * about, and lets the question have the focus. Tab goes only to one without answers to pick. showAnswer of the reader sets the answer. */
 export const placeQuestion = (question, number, inTask = false) => h('section', { class: 'review-question', 'data-number': number, 'data-key': `place${number}`,
-  tabindex: inTask && question.options.length === 0 ? '0' : null, 'aria-label': `Question: ${logic.linesOf(question)}` },
+  tabindex: !inTask ? null : question.options.length === 0 ? '0' : '-1', 'aria-label': `Question: ${logic.linesOf(question)}` },
   h('p', { class: 'label' }, `Question · ${logic.linesOf(question)}`), inTask && question.about ? h('div', { class: 'about' }, body('', question.about)) : null, body(question.text, question.html),
   question.options.length === 0 ? null : h('div', { class: 'options', role: 'radiogroup', 'aria-label': 'Answers' }, ...question.options.map((_, index) => {
     const { text, recommended } = logic.option(question, index);

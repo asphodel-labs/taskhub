@@ -146,6 +146,27 @@ github_user = "me"`
 	}
 }
 
+// A project has a key with the same name.
+func TestEditRemovesWorkspace(t *testing.T) {
+	const line = "workspace = \"agents\"\n"
+	path := editHome(t, strings.Replace(twoHubs, "port = 7801\n", "port = 7801\n"+line, 1))
+	file := readSettings(t, path, "work")
+	if file.Settings.Workspace != "agents" {
+		t.Fatalf("workspace = %q, want agents", file.Settings.Workspace)
+	}
+	file.Settings.Workspace = ""
+	hub, err := Edit(path, "work", file.Version, file.Settings, accept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hub.workspace != "projects" {
+		t.Errorf("the workspace of the hub = %q, want projects", hub.workspace)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != twoHubs {
+		t.Errorf("the file is %v\n%s\nwant\n%s", err, data, twoHubs)
+	}
+}
+
 func TestEditOtherLayouts(t *testing.T) {
 	const required = "title = 'W'\nroot = '~/work'\nwindow = 'w'\nport = 1\ngithub_user = 'me'\n"
 	change := func(s *Settings) { s.AgentCommand = []string{"claude", "-v"}; s.Env = map[string]string{"A": "2"} }

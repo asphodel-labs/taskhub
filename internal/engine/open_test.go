@@ -117,6 +117,34 @@ func TestOpenOnlyInTheWorkspace(t *testing.T) {
 	}
 }
 
+// The folder of another project in the config can be gone.
+func TestOpenWithAnotherProjectGone(t *testing.T) {
+	w := newWorld(t, "[[hubs.work.projects]]\npath = 'gone'\n")
+	w.sessions = []*session{{ID: "mine", Name: "api", Cwd: w.project, workspace: "services", Surfaces: []pane{{ID: "p", Kind: "left"}}}}
+	id := w.newTask("Fix it")
+	w.pass()
+	if len(w.sessions) != 2 || w.sessions[1].Parent != "mine" {
+		t.Fatalf("sessions = %+v, want one more under the project's", w.sessions)
+	}
+	w.wantCalls("session new", "p2: "+w.launchLine(id))
+}
+
+// The user can exclude a project while its session is open and a task waits.
+func TestOpenExcludedProject(t *testing.T) {
+	w := newWorld(t, "exclude = ['api']\n")
+	w.sessions = []*session{{ID: "mine", Name: "api", Cwd: w.project, workspace: "services", Surfaces: []pane{{ID: "p", Kind: "left"}}}}
+	id := w.newTask("Fix it")
+	for range maxAttempts {
+		if err := w.engine.Pass(t.Context()); err == nil {
+			t.Error("pass without an error")
+		}
+	}
+	if got := w.task(id).State; got != store.TaskLost || len(w.calls) > 0 {
+		t.Errorf("task = %s, calls = %q, want lost without a session", got, w.calls)
+	}
+	w.wantNote(id, "is no longer a project of this hub")
+}
+
 // The session of a task stays where it is, also in another workspace.
 func TestOpenAgainInAnotherWorkspace(t *testing.T) {
 	w := newWorld(t, "")

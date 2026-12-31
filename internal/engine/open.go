@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/asphodel-labs/taskhub/internal/agterm"
-	"github.com/asphodel-labs/taskhub/internal/config"
 	"github.com/asphodel-labs/taskhub/internal/github"
 	"github.com/asphodel-labs/taskhub/internal/launch"
 	"github.com/asphodel-labs/taskhub/internal/store"
@@ -219,15 +218,10 @@ func (e *Engine) projectSession(ctx context.Context, path string, sessions []agt
 	if id := e.projects[path]; id != "" {
 		return id, nil
 	}
-	projects, err := e.Hub.Projects()
+	project, err := e.Hub.Project(path)
 	if err != nil {
 		return "", err
 	}
-	i := slices.IndexFunc(projects, func(p config.Project) bool { return p.Path == path })
-	if i < 0 {
-		return "", fmt.Errorf("%s is no longer a project of this hub", path)
-	}
-	project := projects[i]
 	for _, s := range sessions {
 		if s.Parent != "" || s.Workspace != project.Workspace {
 			continue

@@ -174,6 +174,36 @@ func TestProjectsRefusesOverride(t *testing.T) {
 	}
 }
 
+func TestProjectIgnoresOtherOverrides(t *testing.T) {
+	h := projectsHub(t, "api", "docs", "old", "web")
+	h.exclude = []string{"old"}
+	symlink(t, filepath.Join(h.Root, "web"), filepath.Join(h.Root, "site"))
+	h.overrides = []fileProject{
+		{Path: "gone", Workspace: "wrong"},
+		{Path: "../outside", Workspace: "wrong"},
+		{Path: "old", Workspace: "wrong"},
+		{Path: "api", Workspace: " services ", Description: "API and jobs"},
+		{Path: "site", Description: "through a symlink inside the root"},
+		{Path: "./api", Workspace: "listed twice"},
+	}
+	for _, want := range []Project{
+		{Name: "api", Workspace: "services", Description: "API and jobs"},
+		{Name: "docs", Workspace: "agents"},
+		{Name: "web", Workspace: "agents", Description: "through a symlink inside the root"},
+	} {
+		want.Path = filepath.Join(h.Root, want.Name)
+		if got, err := h.Project(want.Path); err != nil || got != want {
+			t.Errorf("Project(%s) = %+v, %v, want %+v", want.Name, got, err, want)
+		}
+	}
+	for _, name := range []string{"old", "gone"} {
+		_, err := h.Project(filepath.Join(h.Root, name))
+		wantError(t, err, "is no longer a project of this hub")
+	}
+	_, err := h.Projects()
+	wantError(t, err, `project "gone"`)
+}
+
 func TestRootReplacedAfterLoad(t *testing.T) {
 	home := testHome(t, "work/api/.git", "personal/api/.git", "personal/secret/.git")
 	cfg, err := load(t, hub("work", "~/work", "work", 7801, "")+hub("personal", "~/personal", "personal", 7802, ""))
@@ -195,6 +225,8 @@ func TestRootReplacedAfterLoad(t *testing.T) {
 
 	const want = "was replaced after the config was loaded"
 	_, err = h.Projects()
+	wantError(t, err, want)
+	_, err = h.Project(stored)
 	wantError(t, err, want)
 	for _, path := range []string{"api", stored, filepath.Join(home, "personal", "api")} {
 		_, err := h.Resolve(path)

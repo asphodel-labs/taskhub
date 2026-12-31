@@ -48,10 +48,41 @@ func (h Hub) Projects() ([]Project, error) {
 			return nil, fmt.Errorf("project %q: listed twice", o.Path)
 		}
 		overridden[p.Path] = true
-		p.Workspace = cmp.Or(strings.TrimSpace(o.Workspace), h.workspace)
-		p.Description = o.Description
+		o.apply(p)
 	}
 	return projects, nil
+}
+
+// Project returns the project at path, which is a Project.Path. Unlike Projects it ignores the overrides of other
+// projects, also those that are wrong: one of them must not stop the work in this project.
+func (h Hub) Project(path string) (Project, error) {
+	overrides := h.overrides
+	h.overrides = nil
+	projects, err := h.Projects()
+	if err != nil {
+		return Project{}, err
+	}
+	i := slices.IndexFunc(projects, func(p Project) bool { return p.Path == path })
+	if i < 0 {
+		return Project{}, fmt.Errorf("%s is no longer a project of this hub", path)
+	}
+	for _, o := range overrides {
+		resolved, err := h.Resolve(o.Path)
+		if err != nil {
+			continue
+		}
+		if found, err := find(projects[i:i+1], resolved); err == nil && found == 0 {
+			o.apply(&projects[i])
+			break
+		}
+	}
+	return projects[i], nil
+}
+
+// apply gives a project the values of its override. The scan has set the workspace of the hub.
+func (o fileProject) apply(p *Project) {
+	p.Workspace = cmp.Or(strings.TrimSpace(o.Workspace), p.Workspace)
+	p.Description = o.Description
 }
 
 // Resolve returns the absolute path of a project with symlinks resolved.

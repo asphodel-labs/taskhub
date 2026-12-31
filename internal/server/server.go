@@ -7,6 +7,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -58,6 +59,13 @@ type Options struct {
 	GitHub  github.Client // without a Runner nothing is checked
 	Git     execx.Runner  // nil: the page shows no changes in the code, branches are not followed, and worktrees stay
 	Changes execx.Runner  // runs git and gh for the changes of a pull request
+	// Config is the path of the config file; empty: the page has no settings.
+	Config string
+	// CheckTheme refuses the name of a theme that cannot be used, and Themes returns all names.
+	CheckTheme func(name string) error
+	Themes     func() ([]string, error)
+	// Restart starts the server and the engine again with changed settings, once Run has returned.
+	Restart func(config.Hub)
 	// Skills returns the skills that an agent has in the folder of a project.
 	Skills func(ctx context.Context, dir string) ([]skills.Skill, error)
 }
@@ -69,6 +77,7 @@ type Server struct {
 	page     []byte
 	// uploadAge is replaced in tests.
 	uploadAge time.Duration
+	id        string        // another one after each start
 	refresh   chan struct{} // asks for a check of the pull requests and the inbox now
 	lastRead  atomic.Int64  // when a page asked last, in Unix milliseconds
 
@@ -77,6 +86,9 @@ type Server struct {
 
 	reviewMu sync.Mutex
 	reviews  map[string]bool // that are on their way to GitHub now, by their attempt
+
+	settingsMu sync.Mutex // held while the config file is changed
+	restarts   bool       // with other settings, so this server takes no more of them
 
 	codeMu   sync.Mutex // held while git works
 	lastCode codeCache
@@ -100,11 +112,11 @@ func New(o Options, l net.Listener) (*Server, error) {
 	var page bytes.Buffer
 	if err := t.Execute(&page, struct {
 		config.Hub
-		HasTheme bool
-	}{o.Hub, o.Theme != ""}); err != nil {
+		HasTheme, HasSettings bool
+	}{o.Hub, o.Theme != "", o.Config != ""}); err != nil {
 		return nil, fmt.Errorf("prepare the page: %w", err)
 	}
-	return &Server{Options: o, listener: l, page: page.Bytes(), uploadAge: uploadAge, refresh: make(chan struct{}, 1), stops: map[turn]time.Time{}, reviews: map[string]bool{}}, nil
+	return &Server{Options: o, listener: l, page: page.Bytes(), uploadAge: uploadAge, id: rand.Text(), refresh: make(chan struct{}, 1), stops: map[turn]time.Time{}, reviews: map[string]bool{}}, nil
 }
 
 // Run answers requests until the context ends or the listener fails, and closes the listener.
@@ -162,7 +174,7 @@ func (s *Server) handler() http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(s.page) // the browser is gone if this fails
 	})
-	for _, name := range []string{"style.css", "app.js", "changes.js", "commands.js", "dom.js", "form.js", "keys.js", "logic.js", "review.js", "view.js", "icon.svg"} {
+	for _, name := range []string{"style.css", "app.js", "changes.js", "commands.js", "dom.js", "form.js", "keys.js", "logic.js", "review.js", "settings.js", "view.js", "icon.svg"} {
 		mux.HandleFunc("GET /"+name, func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, web.Files, name) })
 	}
 	if s.Theme != "" {
@@ -179,10 +191,12 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/skills", s.api(s.skills))
 	mux.HandleFunc("GET /api/documents/{id}", s.api(s.document))
 	mux.HandleFunc("GET /api/projects", s.api(s.projects))
+	mux.HandleFunc("GET /api/settings", s.api(s.settings))
 	mux.HandleFunc("POST /api/attachments", s.api(s.upload))
 	for path, do := range map[string]action{
 		"/api/send":                  s.send,
 		"/api/autopilot":             s.hubAutopilot,
+		"/api/settings":              s.saveSettings,
 		"/api/chat/draft":            s.chatDraft,
 		"/api/chat/read":             s.markChatRead,
 		"/api/questions/{id}/answer": s.answer,

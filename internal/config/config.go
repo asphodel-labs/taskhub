@@ -2,7 +2,6 @@
 package config
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"maps"
@@ -160,9 +159,9 @@ func Load(path string) (*Config, error) {
 }
 
 func parse(data []byte, home string) (*Config, error) {
-	var fc fileConfig
-	if err := toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields().Decode(&fc); err != nil {
-		return nil, decodeError(err)
+	fc, err := decode(data)
+	if err != nil {
+		return nil, err
 	}
 	if len(fc.Hubs) == 0 {
 		return nil, errors.New("no hubs")

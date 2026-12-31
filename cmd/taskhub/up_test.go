@@ -1015,6 +1015,50 @@ func TestUpTheme(t *testing.T) {
 	}
 }
 
+// TestSaveSettings: the server starts again with what the user saves on the page, in the same process.
+func TestSaveSettings(t *testing.T) {
+	d := newDesk(t)
+	d.up("work")
+	before := d.server("work")
+	address := fmt.Sprintf("http://127.0.0.1:%d", d.port["work"])
+	var known struct {
+		Server, Version string
+		Settings        map[string]any
+	}
+	read := func() bool {
+		r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, address+"/api/settings", nil)
+		d.must(err)
+		r.Header.Set("X-Taskhub-Hub", "work")
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			return false // it starts again now
+		}
+		defer func() { _ = res.Body.Close() }()
+		d.must(json.NewDecoder(res.Body).Decode(&known))
+		return true
+	}
+	for _, title := range []string{"Second", "Third"} {
+		if !read() {
+			t.Fatal("the server does not answer")
+		}
+		old := known.Server
+		known.Settings["title"] = title
+		body, err := json.Marshal(map[string]any{"version": known.Version, "settings": known.Settings})
+		d.must(err)
+		if code, text := request(t, http.MethodPost, address+"/api/settings", "work", string(body)); code != http.StatusNoContent {
+			t.Fatalf("save = %d %s", code, text)
+		}
+		d.until("the new start", func() bool { return read() && known.Server != old })
+		if _, page := request(t, http.MethodGet, address+"/", "work", ""); !strings.Contains(page, "<title>"+title+"</title>") {
+			t.Errorf("the page has not the title %s", title)
+		}
+	}
+	if now := d.server("work"); now != before {
+		t.Errorf("the process is %+v, want %+v", now, before)
+	}
+	d.up("work") // finds the hub as it was
+}
+
 // TestDownWrongProcess: a saved pid proves nothing.
 func TestDownWrongProcess(t *testing.T) {
 	d := newDesk(t)

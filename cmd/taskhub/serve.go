@@ -95,7 +95,7 @@ func serve(ctx context.Context, hubName string, runner execx.Runner, listen func
 	if err != nil {
 		return err
 	}
-	defer func() { _ = listener.Close() }() // Run has closed it, except after an early error
+	defer func() { _ = listener.Close() }() // the last one; Run has closed it, except after an early error
 
 	db, err := store.Open(ctx, dir, hubName)
 	if err != nil {
@@ -107,20 +107,73 @@ func serve(ctx context.Context, hubName string, runner execx.Runner, listen func
 		return err
 	}
 
-	e := engine.New(engine.Options{Hub: hub, Store: db, Runner: runner, WindowID: window.ID, Binary: binary, Report: report})
-	srv, err := server.New(server.Options{Hub: hub, Store: db, DataDir: dir, Binary: binary, Window: window, Theme: colors, Wake: e.Wake, Report: report,
-		GitHub: github.Client{Runner: runner, Env: hub.Env, User: hub.GitHubUser},
-		Skills: skills.Client{Runner: runner, Command: hub.AgentCommand, Env: hub.Env}.List, Git: runner, Changes: runner}, listener)
+	path, err := config.DefaultPath()
 	if err != nil {
 		return err
 	}
+	// The user can change the settings on the page. The lock, the database and the window stay: Edit cannot move a hub.
+	for {
+		next := make(chan config.Hub, 1)
+		e := engine.New(engine.Options{Hub: hub, Store: db, Runner: runner, WindowID: window.ID, Binary: binary, Report: report})
+		srv, err := server.New(server.Options{Hub: hub, Store: db, DataDir: dir, Binary: binary, Window: window, Theme: colors, Wake: e.Wake, Report: report,
+			GitHub: github.Client{Runner: runner, Env: hub.Env, User: hub.GitHubUser},
+			Skills: skills.Client{Runner: runner, Command: hub.AgentCommand, Env: hub.Env}.List, Git: runner, Changes: runner,
+			Config: path, CheckTheme: checkTheme, Themes: themes, Restart: func(changed config.Hub) { next <- changed }}, listener)
+		if err != nil {
+			return err
+		}
+		changed, err := runBoth(ctx, e, srv, next)
+		if changed == nil {
+			return err
+		}
+		if err != nil { // such as a request that took too long: the hub must still come back
+			report(err)
+		}
+		hub = *changed
+		if colors, err = loadTheme(hub.Theme); err != nil {
+			return err
+		}
+		again, err := listen(hub.Port)
+		if err != nil {
+			return err
+		}
+		listener = again
+	}
+}
+
+// runBoth runs the engine and the server until the context ends, one of them fails, or the hub gets other settings,
+// which it returns.
+func runBoth(ctx context.Context, e *engine.Engine, srv *server.Server, next <-chan config.Hub) (*config.Hub, error) {
 	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var changed *config.Hub
 	var wg sync.WaitGroup
 	wg.Go(func() { e.Run(ctx) })
-	err = srv.Run(ctx)
+	wg.Go(func() {
+		select {
+		case <-ctx.Done():
+		case hub := <-next:
+			changed = &hub
+			cancel()
+		}
+	})
+	err := srv.Run(ctx)
 	cancel()
 	wg.Wait() // the engine uses the database
+	return changed, err
+}
+
+func checkTheme(name string) error {
+	_, err := loadTheme(name)
 	return err
+}
+
+func themes() ([]string, error) {
+	dir, err := theme.Dir()
+	if err != nil {
+		return nil, err
+	}
+	return theme.Names(dir)
 }
 
 // loadTheme returns the style sheet for the theme of a hub, or "" if it has none.

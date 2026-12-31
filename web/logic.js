@@ -1427,3 +1427,59 @@ export function noteGroups(notes) {
   }
   return { open: notes.filter(({ attempt }) => !attempt), unsure: [...attempts].map(([attempt, list]) => ({ attempt, notes: list })) };
 }
+
+/** Splits a command into its words. A word with spaces stands in quotes; a backslash keeps the character after it, except in single quotes. */
+export function splitWords(text) {
+  const words = [];
+  let word = null; // null between two words
+  let quote = '';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === quote) {
+      quote = '';
+    } else if (c === '\\' && quote !== "'") {
+      if (++i === text.length) {
+        throw new Error('nothing follows the last backslash');
+      }
+      word = (word ?? '') + text[i];
+    } else if (quote) {
+      word += c;
+    } else if (c === '"' || c === "'") {
+      quote = c;
+      word ??= '';
+    } else if (/\s/.test(c)) {
+      if (word !== null) {
+        words.push(word);
+      }
+      word = null;
+    } else {
+      word = (word ?? '') + c;
+    }
+  }
+  if (quote) {
+    throw new Error(`the quote ${quote} is not closed`);
+  }
+  return word === null ? words : [...words, word];
+}
+
+/** Writes words so that splitWords finds the same ones. */
+export const joinWords = (words) => words.map((word) => (/^[^\s"'\\]+$/.test(word) ? word : `"${word.replace(/["\\]/g, '\\$&')}"`)).join(' ');
+
+export const envText = (env) => Object.entries(env ?? {}).map(([name, value]) => `${name}=${value}`).join('\n');
+
+/** Reads lines like NAME=value. */
+export function readEnv(text) {
+  const env = {};
+  for (const line of text.split('\n').filter((one) => one.trim() !== '')) {
+    const at = line.indexOf('=');
+    const name = line.slice(0, Math.max(at, 0)).trim();
+    if (!name) {
+      throw new Error(`“${line.trim()}” is not like NAME=value`);
+    }
+    if (Object.hasOwn(env, name)) {
+      throw new Error(`${name} is there twice`);
+    }
+    env[name] = line.slice(at + 1);
+  }
+  return env;
+}

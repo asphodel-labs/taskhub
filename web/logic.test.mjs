@@ -274,6 +274,29 @@ const hubIs = { tab: 'tasks', older: false, autopilot: false };
 const namesOf = (on, hub = {}, own = null) => commands(on, { ...hubIs, ...hub }, own).map(({ name }) => name);
 const ofHub = ['new', 'autopilot all', 'help'];
 
+test('the settings are a command only for a hub with a config', () => {
+  assert.deepEqual(namesOf({}, { settings: true }), ['new', 'autopilot all', 'settings', 'help']);
+  assert.deepEqual(namesOf({}), ofHub);
+});
+
+test('the words of a command', () => {
+  assert.deepEqual(logic.splitWords(` codex  --no-daemon "Say \\"READY\\"." 'a\\b' x\\ y "" --m='1 2'\n`), ['codex', '--no-daemon', 'Say "READY".', 'a\\b', 'x y', '', '--m=1 2']);
+  assert.deepEqual(logic.splitWords('  '), []);
+  for (const words of [[], ['claude', '--model', 'opus'], ['a b', '', 'it\'s', '"', '\\', 'two\nlines', '--x=~/y']]) {
+    assert.deepEqual(logic.splitWords(logic.joinWords(words)), words);
+  }
+  assert.equal(logic.joinWords(['codex', 'Say READY.']), 'codex "Say READY."');
+  assert.throws(() => logic.splitWords('codex "x'), /not closed/);
+  assert.throws(() => logic.splitWords('codex \\'), /backslash/);
+});
+
+test('the environment as lines', () => {
+  assert.equal(logic.envText({ A: '1', B: 'x=y' }), 'A=1\nB=x=y');
+  assert.deepEqual(logic.readEnv('A=1\n\n B = x=y\nC='), { A: '1', B: ' x=y', C: '' });
+  assert.throws(() => logic.readEnv('A'), /NAME=value/);
+  assert.throws(() => logic.readEnv('A=1\nA=2'), /twice/);
+});
+
 test('the commands of a task', () => {
   const run = { id: 'r', turn: 'busy', turn_no: 2, state: 'active', session: true };
   assert.deepEqual(namesOf({ task: task({ run }) }), ['session', 'autopilot', 'stop', 'close', ...ofHub]);

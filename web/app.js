@@ -4,6 +4,7 @@ import { taskForm } from '/form.js';
 import { keyboard } from '/keys.js';
 import * as logic from '/logic.js';
 import { reader } from '/review.js';
+import { settingsDialog } from '/settings.js';
 import * as view from '/view.js';
 
 const pollEvery = 1000;
@@ -789,6 +790,7 @@ const actions = {
     }
   },
   help: () => keys.help(),
+  settings: () => settings.open(),
 };
 
 /** Does what a click asks for. The same click counts again only when the hub has answered and the page shows it. */
@@ -1391,7 +1393,7 @@ function followForms() {
     closeForm();
     say('This new task was submitted or discarded in another page.');
   }
-  const busy = review.shown() || form.shown() || $('dialog').open || !menu.hidden || area.value.trim() !== '' || document.activeElement?.closest('input, select, .card');
+  const busy = review.shown() || form.shown() || $('dialog').open || $('settings').open || !menu.hidden || area.value.trim() !== '' || document.activeElement?.closest('input, select, .card');
   const next = busy ? null : logic.formToOpen(fresh, taskID !== 0 || changes.shown());
   if (next) {
     openForm(next.id);
@@ -1428,6 +1430,10 @@ async function submitForm() {
     }
   }
 }
+
+// --- the settings ---
+
+const settings = settingsDialog({ get, post, restarted: () => location.reload() }); // the page has the title and the colors from the server
 
 // --- the box: one text for the router, and one for each task ---
 
@@ -1903,7 +1909,7 @@ const keys = keyboard({
   ready: () => state !== null,
   tab: () => tab,
   task: () => taskID,
-  hub: () => ({ tab, older, autopilot: state.autopilot }),
+  hub: () => ({ tab, older, autopilot: state.autopilot, settings: $('settings-open') !== null }),
   box: () => ({ isListed: !$('skills').hidden, picks: !$('skills').hidden && picker.found.length > 0, isFixed: area.readOnly }),
   stay() {
     takesFocus = false;

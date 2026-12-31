@@ -4,6 +4,7 @@ For the install, the config and the first start see the [README](../README.md).
 
 - [Keyboard](#keyboard)
 - [Daily use](#daily-use)
+- [Settings](#settings)
 
 ## Keyboard
 
@@ -225,3 +226,15 @@ taskhub --hub work down   # stops the server, the agents keep running
 ```
 
 To stop the agents too, close their sessions, on the page before `down` or in agterm.
+
+## Settings
+
+The button beside Autopilot, or `:settings`, opens the settings of the hub. They are the keys of `config.toml`, which the [README](../README.md#config) explains. **Save and restart the hub**, or Cmd+Enter, writes them to the file and starts the server again. The page then loads again by itself.
+
+- Agents go on while the server starts again. A router or agent that runs already keeps its old command, environment and account.
+- Only the values that you change are written. Comments and the other hubs in the file stay as they are.
+- If a value is wrong, nothing is saved, and the reason stands above the buttons.
+- An empty field means the default, which it shows in gray.
+- A command is written as in a shell: a word with spaces stands in quotes. Variables and `$(…)` have no meaning there.
+- Root, window and port are only shown, because the hub moves with them: see [Change, move or delete a hub](../README.md#change-move-or-delete-a-hub).
+- The page cannot change a file with inline tables, such as `env = { A = "1" }`. It says so, and leaves the file as it is.

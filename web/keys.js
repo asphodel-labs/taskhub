@@ -367,6 +367,9 @@ export function keyboard(on) {
     }
     const field = event.target.closest('input, textarea, select');
     const key = logic.keyOf(event, field !== null);
+    if ($('settings').open) {
+      return; // it has its own keys
+    }
     if (dialog.open) {
       pressInDialog(event, key, field);
       return;

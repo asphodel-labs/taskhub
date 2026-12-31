@@ -137,7 +137,8 @@ github_user = "octocat"
 
 - A project is a folder with a `.git` folder in it. Linked worktrees and submodules are not projects, and links to other folders are not followed.
 - An unknown key is an error.
-- After a change, run `down` and `up` for the hub. A router or agent that runs already keeps its old command and environment, see [Change, move or delete a hub](#change-move-or-delete-a-hub).
+- You can change most keys on the page too, with the button for the settings beside Autopilot: see [docs/usage.md](docs/usage.md#settings).
+- After a change in the file, run `down` and `up` for the hub. A router or agent that runs already keeps its old command and environment, see [Change, move or delete a hub](#change-move-or-delete-a-hub).
 - `taskhub --help` shows the commands, and `taskhub up --help` those of `up`.
 
 ## First start
@@ -220,7 +221,7 @@ If an agent must not be able to reach some data, use another macOS user or anoth
 
 ## Change, move or delete a hub
 
-**Title, theme, project settings, commands, `env`, `github_user`:** change the config, then `down` and `up`. This restarts only the server. A router, agent or second agent that runs already keeps its old command and environment, and so its old accounts; only new ones get the change. For another account:
+**Title, theme, project settings, commands, `env`, `github_user`:** change them in the settings on the page, which restarts the server by itself. Or change the config, then `down` and `up`. Both restart only the server. A router, agent or second agent that runs already keeps its old command and environment, and so its old accounts; only new ones get the change. For another account:
 
 1. Finish the open tasks, or close their sessions on the page.
 2. `taskhub --hub work down`

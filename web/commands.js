@@ -88,11 +88,12 @@ function ofItem(item) {
   ];
 }
 
-const ofHub = ({ tab, older, autopilot }, isCovered) => [
+const ofHub = ({ tab, older, autopilot, settings }, isCovered) => [
   command('new', 'New task', { do: 'new' }),
   !isCovered && ['pulls', 'inbox'].includes(tab) && command('refresh', 'Ask GitHub again', { do: 'refresh' }),
   !isCovered && tab === 'done' && command('older', older ? 'Show only the last 24 hours' : 'Show older tasks', { do: 'older' }),
   command('autopilot all', autopilot ? 'Switch it off for all tasks' : 'Switch it on for all tasks', { do: 'autopilot', on: !autopilot }), // on is for again()
+  settings && command('settings', 'Settings of this hub', { do: 'settings' }),
   command('help', 'All keys', { do: 'help' }),
 ];
 

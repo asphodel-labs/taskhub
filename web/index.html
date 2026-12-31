@@ -29,6 +29,7 @@
   <symbol id="i-good" viewBox="0 0 16 16"><path d="m3.4 8.4 3 3 6.2-6.6"/></symbol>
   <symbol id="i-bad" viewBox="0 0 16 16"><path d="m4.2 4.2 7.6 7.6m0-7.6-7.6 7.6"/></symbol>
   <symbol id="i-fold" viewBox="0 0 16 16"><path d="m4.4 6.2 3.6 3.6 3.6-3.6"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 16 16"><path d="M2 4.6h6.2M12 4.6h2M2 11.4h2M8 11.4h6"/><circle cx="10.1" cy="4.6" r="1.8"/><circle cx="5.9" cy="11.4" r="1.8"/></symbol>
   <symbol id="i-gone" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><path d="m4.2 11.8 7.6-7.6"/></symbol>
 </svg>
 
@@ -37,7 +38,8 @@
     <h1 class="hub"><span class="hub-word">Hub</span> {{.Title}}</h1>
     <button type="button" class="switch" id="autopilot" data-do="autopilot" aria-pressed="false"
       title="Autopilot for all tasks: gives the recommended answer after a countdown"><svg class="icon" aria-hidden="true"><use href="#i-autopilot"/></svg>Autopilot <b>off</b></button>
-  </div>
+    {{if .HasSettings}}<button type="button" id="settings-open" data-do="settings" aria-label="Settings" title="Settings of this hub"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
+    {{end}}  </div>
   <div class="end">
     <button type="button" class="need" id="need" data-do="need" aria-pressed="false">0 need you</button>
     <nav aria-label="Views" id="tabs">
@@ -108,6 +110,7 @@
   <ul id="commands" role="listbox" aria-label="Commands"></ul>
 </div>
 <dialog id="dialog"></dialog>
+<dialog id="settings" aria-labelledby="settings-title"></dialog>
 <noscript><p class="closed">This page needs JavaScript.</p></noscript>
 </body>
 </html>

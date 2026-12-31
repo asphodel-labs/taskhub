@@ -33,6 +33,19 @@ func Dir() (string, error) {
 	return filepath.Join(filepath.Dir(program), "..", "Resources", "ghostty", "themes"), nil
 }
 
+// Names returns the names of the themes in dir.
+func Names(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("list the themes of agterm: %w", err)
+	}
+	names := []string{}
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names, nil
+}
+
 // Load returns the style sheet for a theme in dir. It comes after style.css and replaces its colors.
 func Load(dir, name string) (string, error) {
 	if strings.ContainsRune(name, filepath.Separator) || !filepath.IsLocal(name) {

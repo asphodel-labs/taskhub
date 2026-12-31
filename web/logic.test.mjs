@@ -1128,17 +1128,38 @@ test('groups of the labels', () => {
 test('what follows the submit of a review in agterm', () => {
   const item = { submitted: 'R', url: 'https://github.com/Acme/Shop/pull/7' };
   const other = { submitted: 'Q', url: 'https://github.com/acme/shop/pull/8' };
-  const review = { id: 'R', url: 'https://github.com/acme/shop/pull/7', notes: [{ text: 'why?' }] };
-  const after = (items, left, asked = false, open = '') => logic.afterDiff({ items, left }, { id: 'R', asked }, open);
-  assert.equal(after([other], [{ ...review, id: 'Q' }]), null); // not submitted yet
-  assert.deepEqual(after([other, item], []), { item });
-  assert.equal(after([item], [], true), null); // it asks once
-  assert.deepEqual(after([other], [review]), { left: review });
-  assert.deepEqual(after([], [review], true), { left: review }); // it left the inbox after the question
-  for (const [items, left, want] of [[[item], [], { item }], [[], [review], { left: review }]]) {
-    assert.equal(after(items, left, false, 'Shop#8'), null); // the user reads the changes of another one
-    assert.deepEqual(after(items, left, false, 'Shop#7'), want);
-  }
+  const after = (items, asked = false, open = '') => logic.afterDiff(items, { id: 'R', asked }, open);
+  assert.equal(after([other]), null); // not submitted yet
+  assert.equal(after([other, item]), item);
+  assert.equal(after([item], true), null); // it asks once
+  assert.equal(after([item], false, 'Shop#8'), null); // the user reads the changes of another one
+  assert.equal(after([item], false, 'Shop#7'), item);
+});
+
+test('a browser shows each review that has left the inbox once', () => {
+  const kept = new Map();
+  const storage = { getItem: (name) => kept.get(name) ?? null, setItem: (name, value) => kept.set(name, value), removeItem: (name) => kept.delete(name) };
+  const load = () => logic.shownReviews(storage, 'left');
+  const [a, b] = [7, 8].map((number) => ({ id: `R${number}`, url: `https://github.com/acme/shop/pull/${number}` }));
+  let shown = load();
+  assert.equal(shown.next([], ''), null);
+  assert.equal(shown.next([a, b], ''), a);
+  assert.equal(shown.next([a, b], ''), a); // it is shown only when its dialog opens
+  assert.equal(shown.next([a, b], 'Shop#8'), b); // the changes of that one are open
+  assert.equal(shown.next([a, b], 'Shop#9'), null);
+  const tab = load();
+  shown.add('R7');
+  assert.equal(shown.next([a, b], ''), b);
+  assert.equal(shown.next([a, b], 'Shop#7'), null);
+  assert.equal(tab.next([a, b], ''), b); // another tab knows it at once
+  shown = load(); // the page is loaded again
+  assert.equal(shown.next([a, b], ''), b);
+  shown.add('R8');
+  assert.equal(load().next([a, b], ''), null);
+  assert.equal(load().next([b], ''), null); // the hub does not return the first one any more
+  assert.deepEqual([...kept], [['left', '["R8"]']]);
+  assert.equal(load().next([], ''), null);
+  assert.equal(kept.size, 0);
 });
 
 test('filters of the inbox', () => {

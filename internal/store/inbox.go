@@ -63,8 +63,8 @@ type Inbox struct {
 	Left      []LeftReview
 }
 
-// LeftReview is a review of agterm that the user has submitted, for a pull request that is not in Items any more. So the
-// user can neither send its notes nor see them in the changes.
+// LeftReview is a review of agterm that the user has submitted, for a pull request that is neither in Items or Own nor an
+// open one of a task. So the page has no Changes for it, and the user can neither send its notes nor see them there.
 type LeftReview struct {
 	ID    string     // of agterm
 	URL   string     // of the pull request, in lower case
@@ -214,7 +214,10 @@ func (s *Store) StartReview(ctx context.Context, item InboxItem, words func(Inbo
 	return taskID, started, err
 }
 
-const inItems = `hidden = 0 AND own = 0 AND url COLLATE NOCASE NOT IN (SELECT url FROM pulls)`
+const (
+	inItems = `hidden = 0 AND own = 0 AND url COLLATE NOCASE NOT IN (SELECT url FROM pulls)`
+	inOwn   = `own = 1 AND url COLLATE NOCASE NOT IN (SELECT url FROM pulls)`
+)
 
 // inboxOf returns what the page shows: no hidden item, and no pull request that a task has created. Those of the user are apart.
 func inboxOf(ctx context.Context, tx *sql.Tx) (box Inbox, err error) {
@@ -236,7 +239,7 @@ func inboxOf(ctx context.Context, tx *sql.Tx) (box Inbox, err error) {
 	if box.Items, err = readInbox(ctx, tx, inItems); err != nil {
 		return box, err
 	}
-	if box.Own, err = readInbox(ctx, tx, `own = 1 AND url COLLATE NOCASE NOT IN (SELECT url FROM pulls)`); err != nil {
+	if box.Own, err = readInbox(ctx, tx, inOwn); err != nil {
 		return box, err
 	}
 	box.Left, err = leftReviews(ctx, tx)
@@ -245,7 +248,8 @@ func inboxOf(ctx context.Context, tx *sql.Tx) (box Inbox, err error) {
 
 func leftReviews(ctx context.Context, tx *sql.Tx) (left []LeftReview, err error) {
 	rows, err := tx.QueryContext(ctx, `SELECT r.id, r.url, n.path, n.side, n.line, n.start_line, n.text FROM pull_reviews r JOIN pull_notes n ON n.url = r.url
-		WHERE r.submitted = 1 AND n.sent = 0 AND n.attempt = '' AND n.text <> '' AND r.url NOT IN (SELECT lower(url) FROM inbox WHERE `+inItems+`)
+		WHERE r.submitted = 1 AND n.sent = 0 AND n.attempt = '' AND n.text <> '' AND r.url NOT IN (SELECT lower(url) FROM inbox WHERE `+inItems+` OR `+inOwn+`)
+		AND r.url NOT IN (SELECT lower(url) FROM pulls WHERE state IN ('', 'OPEN'))
 		ORDER BY r.rowid, n.path, n.line, n.created_at, n.id`)
 	if err != nil {
 		return nil, fmt.Errorf("read the notes that were not sent: %w", err)

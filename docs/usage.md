@@ -187,7 +187,7 @@ With the worktree goes its local branch, if its changes are in the main branch o
 - **Diff** shows the changes of a pull request in the review of agterm, over the page. It needs agterm 0.51.0 or later.
   - The notes are the same as in **Changes**: those that you have not sent are in the review, and the hub reads what you write there about every 2 seconds. A note whose lines have changed since stays only in **Changes**. Several notes at the same lines become one there.
   - After Submit, the page where you clicked **Diff** opens **Changes** and asks whether the notes go to GitHub, as **Send notes…** does. If you say no, they stay, and the row in the Inbox says how many were not sent.
-  - If the pull request leaves the Inbox before the notes are sent, for example because it was merged, that page shows them once, so that you can copy them. Nothing goes to GitHub then.
+  - If the pull request leaves the Inbox before the notes are sent, for example because it was merged, the page shows them, so that you can copy them. Each browser in which the page is open shows them once, also if you clicked **Diff** in another one or have loaded the page again. Nothing goes to GitHub then. The page does not do this while the tab PRs has the pull request as open: the notes are in **Changes** there.
   - A note at a line that GitHub does not show, or on a whole file, goes into the text of the review. The question has a box for it, which is ticked at the start.
   - Cancel discards the notes, after agterm has asked. Notes from **Changes** that are in the review are then gone too. If the review ends in another way, such as with its window, the notes stay.
   - Your clone keeps its files and branches: only commits are fetched.

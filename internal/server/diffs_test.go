@@ -93,7 +93,10 @@ func TestOpenDiff(t *testing.T) {
 	if item.Submitted != "R" || item.Notes != 2 {
 		t.Errorf("after submit = %+v", item)
 	}
-	// a task has the pull request too, so the inbox does not show it
+	if got := h.state().Inbox.Left; len(got) != 0 {
+		t.Errorf("left = %+v, but its task has an open pull request with Changes", got)
+	}
+	h.must(h.store.SavePull(t.Context(), 1, store.PullStatus{State: "MERGED"}, ""))
 	left := []leftReviewJSON{{ID: "R", URL: "https://github.com/o/r/pull/7", Notes: []leftNoteJSON{
 		{Path: "a.txt", Side: "RIGHT", Line: 2, StartLine: 2, Text: "copy"}, {Path: "a.txt", Side: "RIGHT", Line: 3, StartLine: 2, Text: "both"}}}}
 	if got := h.state().Inbox.Left; !reflect.DeepEqual(got, left) {

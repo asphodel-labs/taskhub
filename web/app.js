@@ -36,6 +36,8 @@ let arriving = false; // the open task has not been drawn yet
 let takesFocus = false; // it gets the focus then: the user has not gone elsewhere since
 let changesFrom = 'list'; // where the user was before the changes of a pull request: 'list' or 'side'
 let diff = null; // the last review in agterm that this page has opened: {id, asked}, where asked says whether followDiff has asked
+const leftKey = `taskhub ${hub} left`;
+const shownLeft = logic.shownReviews(localStorage, leftKey);
 let closed = false; // another server has this address now
 const bars = new Map(); // of each task: what logic.steady needs
 const picks = new Map(); // of each question: what the user has done in its options, {at, picked}
@@ -96,6 +98,7 @@ function close() {
   sessionStorage.removeItem(pullNotesKey);
   sessionStorage.removeItem(repliesKey);
   localStorage.removeItem(changesKey);
+  localStorage.removeItem(leftKey);
   document.title = `${title}: reopen`;
   const parts = [h('h1', {}, `This is no longer the hub “${title}”`),
     h('p', {}, 'Another program answers at this address now. Nothing more is shown or sent from this page. Close it and open the hub again.')];
@@ -1510,23 +1513,34 @@ function leaveChanges() {
 /** Says whether something is open that nothing else may cover or replace by itself. */
 const isBusy = () => review.shown() || form.shown() || $('dialog').open || $('settings').open || !menu.hidden;
 
-/** After the user has submitted the review that this page has opened, asks whether its notes go to GitHub. If its pull request leaves
- * the inbox before they are sent, also after the question, shows them once to copy. While something else is open, also the changes of
+/** After the user has submitted the review that this page has opened, asks whether its notes go to GitHub. Also shows once the notes of
+ * each review whose pull request the page does not have any more, whoever opened it. While something else is open, also the changes of
  * another pull request, this waits: each poll tries again. */
 function followDiff() {
-  const next = diff && !isBusy() ? logic.afterDiff(state.inbox, diff, changes.shown() ? changes.name() : '') : null;
-  if (next?.item) {
+  if (isBusy()) {
+    return;
+  }
+  const open = changes.shown() ? changes.name() : '';
+  const item = diff && logic.afterDiff(state.inbox.items, diff, open);
+  if (item) {
     diff.asked = true;
-    if (next.item.notes > 0) {
-      showChanges(`/api/inbox/${next.item.id}`, next.item.url, true);
+    if (item.notes > 0) {
+      showChanges(`/api/inbox/${item.id}`, item.url, true);
     }
-  } else if (next && !document.activeElement?.matches('textarea, input')) { // the next key of a user who types would close the dialog
-    diff = null;
-    showLeft(next.left);
+    return;
+  }
+  // the next key of a user who types would close the dialog, the question of a running click would replace it, and nobody sees a tab in the background
+  if (document.activeElement?.matches('textarea, input') || running.size > 0 || document.hidden) {
+    return;
+  }
+  const left = shownLeft.next(state.inbox.left, open);
+  if (left) {
+    showLeft(left);
+    shownLeft.add(left.id);
   }
 }
 
-/** Shows the notes of a pull request that is not in the inbox any more, so that the user can copy them. */
+/** Shows the notes of a pull request that the page does not have any more, so that the user can copy them. */
 function showLeft({ url, notes }) {
   const list = h('div', { class: 'to-send' }, ...notes.map((note) => h('div', { class: 'review-note' },
     h('p', { class: 'label' }, `${note.path}, ${logic.placeName(note)}`), h('p', { class: 'words' }, note.text))));

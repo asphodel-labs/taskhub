@@ -1113,19 +1113,29 @@ export const waitsForUser = ({ reason }) => reason !== 'open';
 /** Returns the number of items that wait for the user, and for which there is no task. */
 export const inboxCount = ({ items }) => items.filter((item) => waitsForUser(item) && item.task === 0).length;
 
-/** Says what the page does about the review of agterm that it has opened, {id, asked}, once the user has submitted it: {item} to ask
- * whether its notes go to GitHub, {left} to show the notes because its pull request is not in the inbox any more, or null for nothing
- * now. open names the pull request whose changes are open, or is empty: those of another one stay. */
-export function afterDiff({ items, left }, { id, asked }, open) {
-  const item = items.find(({ submitted }) => submitted === id);
-  const gone = left.find((review) => review.id === id);
-  if (!item && !gone || open && open.toLowerCase() !== pullName((item ?? gone).url).toLowerCase()) {
-    return null;
-  }
-  if (item) {
-    return asked ? null : { item };
-  }
-  return { left: gone };
+/** Says whether the page may show something about a pull request. open names the one whose changes are open, or is empty: those of another one stay. */
+const isFree = (url, open) => !open || same(open, pullName(url));
+
+/** Returns the item whose notes the page asks about: the user has submitted the review of agterm that this page has opened, {id, asked},
+ * and was not asked yet. null means nothing now. open is as in isFree. */
+export const afterDiff = (items, { id, asked }, open) => items.find(({ submitted, url }) => !asked && submitted === id && isFree(url, open)) ?? null;
+
+/** Keeps in storage which reviews of the inbox's left this browser has shown. Another tab can add some, so each call reads it. */
+export function shownReviews(storage, name) {
+  const read = () => JSON.parse(storage.getItem(name) ?? '[]');
+  const write = (ids) => (ids.length > 0 ? storage.setItem(name, JSON.stringify(ids)) : storage.removeItem(name));
+  return {
+    /** Returns the first review of left that was not shown, or null, and forgets those that are not in left any more. open is as in isFree. */
+    next(left, open) {
+      const all = read();
+      const ids = all.filter((id) => left.some((review) => review.id === id));
+      if (ids.length < all.length) {
+        write(ids);
+      }
+      return left.find(({ id, url }) => !ids.includes(id) && isFree(url, open)) ?? null;
+    },
+    add: (id) => write([...read(), id]),
+  };
 }
 
 /** Says whether an item of the inbox has all words of the search. #12 is the number of its task. */

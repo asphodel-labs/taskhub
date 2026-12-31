@@ -35,7 +35,7 @@ let shown = null; // the last answer of /api/tasks/{id} for it: {now, task, mess
 let arriving = false; // the open task has not been drawn yet
 let takesFocus = false; // it gets the focus then: the user has not gone elsewhere since
 let changesFrom = 'list'; // where the user was before the changes of a pull request: 'list' or 'side'
-let diff = ''; // the review in agterm that this page has opened, until the user has submitted it
+let diff = null; // the last review in agterm that this page has opened: {id, asked}, where asked says whether followDiff has asked
 let closed = false; // another server has this address now
 const bars = new Map(); // of each task: what logic.steady needs
 const picks = new Map(); // of each question: what the user has done in its options, {at, picked}
@@ -690,7 +690,7 @@ const actions = {
   'inbox-diff': async ({ id, url }) => {
     say(`Fetching ${logic.pullName(url)}…`);
     const { review } = await (await call('POST', `/api/inbox/${id}/diff`, undefined, {}, false, diffTimeout)).json();
-    diff = review;
+    diff = { id: review, asked: false };
     say(`${logic.pullName(url)} is open in agterm, over this page.`);
   },
   confirm: ({ task, finished }) => post(`/api/tasks/${task}/confirm`, { finished_at: Number(finished) }),
@@ -1510,16 +1510,28 @@ function leaveChanges() {
 /** Says whether something is open that nothing else may cover or replace by itself. */
 const isBusy = () => review.shown() || form.shown() || $('dialog').open || $('settings').open || !menu.hidden;
 
-/** After the user has submitted the review that this page has opened, asks whether its notes go to GitHub. While
- * something else is open this waits: each poll tries again. */
+/** After the user has submitted the review that this page has opened, asks whether its notes go to GitHub. If its pull request leaves
+ * the inbox before they are sent, also after the question, shows them once to copy. While something else is open, also the changes of
+ * another pull request, this waits: each poll tries again. */
 function followDiff() {
-  const item = diff && !isBusy() && state.inbox.items.find(({ submitted }) => submitted === diff);
-  if (item) {
-    diff = '';
-    if (item.notes > 0) {
-      showChanges(`/api/inbox/${item.id}`, item.url, true);
+  const next = diff && !isBusy() ? logic.afterDiff(state.inbox, diff, changes.shown() ? changes.name() : '') : null;
+  if (next?.item) {
+    diff.asked = true;
+    if (next.item.notes > 0) {
+      showChanges(`/api/inbox/${next.item.id}`, next.item.url, true);
     }
+  } else if (next && !document.activeElement?.matches('textarea, input')) { // the next key of a user who types would close the dialog
+    diff = null;
+    showLeft(next.left);
   }
+}
+
+/** Shows the notes of a pull request that is not in the inbox any more, so that the user can copy them. */
+function showLeft({ url, notes }) {
+  const list = h('div', { class: 'to-send' }, ...notes.map((note) => h('div', { class: 'review-note' },
+    h('p', { class: 'label' }, `${note.path}, ${logic.placeName(note)}`), h('p', { class: 'words' }, note.text))));
+  confirm(`${logic.several(notes.length, 'note')} not sent to ${logic.pullName(url)}`,
+    'This pull request is no longer in the Inbox: it can be merged, closed or hidden. Nothing here was sent to GitHub. Copy what you need now, because the page shows it only once.', 'Close', null, list);
 }
 
 function showChanges(path, url, send = false) {

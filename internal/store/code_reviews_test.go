@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/asphodel-labs/taskhub/internal/agterm"
 )
 
 func codeReview(t *testing.T, s *Store, c Caller, id string) CodeReview {
@@ -23,16 +25,25 @@ func TestAnswerWithCodeNotes(t *testing.T) {
 	if err := s.Answer(t.Context(), r.QuestionID, AuthorUser, " "); !errors.Is(err, ErrEmptyText) {
 		t.Errorf("an empty answer without notes: %v, want ErrEmptyText", err)
 	}
-	if err := s.SaveCodeNotes(t.Context(), r, []CodeNote{{Path: "a.go", From: 3, To: 3, Text: "Why? "}}, nil); err != nil {
-		t.Fatal(err)
-	}
-	before := revision(t, s)
-	r, err := s.CodeReview(t.Context(), r.QuestionID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SaveCodeNotes(t.Context(), r, r.Notes, r.Replies); err != nil || revision(t, s) != before {
-		t.Errorf("the same notes changed the database: %v", err)
+	// as the engine does in each pass: only a change raises the revision
+	for _, now := range []agterm.Review{
+		{},
+		{Replies: []agterm.ReviewReply{{Card: "A1", Text: "Red"}}},
+		{Replies: []agterm.ReviewReply{{Card: "A1", Picks: []string{}, Text: "Red"}}, Notes: []agterm.ReviewNote{{Text: "Split it."}}},
+		{Notes: []agterm.ReviewNote{{ReviewPlace: agterm.ReviewPlace{Path: "a.go", First: 3, Last: 3}, Text: "Why? "}}},
+	} {
+		for pass := range 2 {
+			var err error
+			if r, err = s.CodeReview(t.Context(), r.QuestionID); err != nil {
+				t.Fatal(err)
+			}
+			before := revision(t, s)
+			notes, replies := WrittenIn(now)
+			err = s.SaveCodeNotes(t.Context(), r, notes, replies)
+			if changed := revision(t, s) != before; err != nil || changed != (pass == 0 && len(notes)+len(replies) > 0) {
+				t.Errorf("pass %d of %+v changed the database: %v, %v", pass, now, changed, err)
+			}
+		}
 	}
 	if q := question(t, s, r.QuestionID); q.Notes != 1 || q.Asked != 1 || q.Replied != 0 || q.CodeName != "main...HEAD" || q.DocumentName != "" {
 		t.Errorf("question = %+v", q)

@@ -47,7 +47,9 @@ type CodeReply struct {
 }
 
 // WrittenIn returns the notes of the user in a review of agterm, and the answers to its questions.
+// Without any, the lists are empty and not nil, as they come back from the database: SaveCodeNotes compares them.
 func WrittenIn(r agterm.Review) (notes []CodeNote, replies []CodeReply) {
+	notes, replies = []CodeNote{}, []CodeReply{}
 	for _, n := range r.Notes {
 		notes = append(notes, CodeNote{Path: n.Path, Old: n.Side == "old", From: n.First, To: n.Last, Text: n.Text})
 	}
@@ -189,7 +191,7 @@ func codeReviewOf(ctx context.Context, q querier, questionID int64) (CodeReview,
 // SaveCodeNotes keeps what the user has written in a review so far. If a text of the user has answered the question, the
 // notes saved until then went with it, and only what is new is added to the conversation.
 func (s *Store) SaveCodeNotes(ctx context.Context, old CodeReview, notes []CodeNote, replies []CodeReply) error {
-	if len(notes)+len(old.Notes) == 0 && len(replies)+len(old.Replies) == 0 || reflect.DeepEqual(notes, old.Notes) && reflect.DeepEqual(replies, old.Replies) {
+	if reflect.DeepEqual(notes, old.Notes) && reflect.DeepEqual(replies, old.Replies) {
 		return nil
 	}
 	return s.write(ctx, func(tx *sql.Tx) error {

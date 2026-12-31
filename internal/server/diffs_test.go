@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/asphodel-labs/taskhub/internal/agterm"
 	"github.com/asphodel-labs/taskhub/internal/execx"
+	"github.com/asphodel-labs/taskhub/internal/github"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
@@ -19,8 +21,8 @@ const ofPull = "/api/inbox/1/changes"
 // newDiffHub returns a hub with a pull request in the inbox, and what agtermctl answers about its reviews.
 func newDiffHub(t *testing.T) (*hub, *reviewAgterm) {
 	t.Helper()
-	h, _ := newChangesHub(t)
-	a := &reviewAgterm{hub: h, replies: map[string]string{"open": `{"id":"R"}`}}
+	h, gh := newChangesHub(t)
+	a := &reviewAgterm{hub: h, gh: gh, replies: map[string]string{"open": `{"id":"R"}`}}
 	h.start(Options{Hub: h.server.Hub, Store: h.store, DataDir: h.server.DataDir, Window: agterm.NewWindow(a, "W"), Wake: h.server.Wake, Report: h.server.Report, GitHub: h.server.GitHub, Changes: h.server.Changes})
 	h.must(h.store.SaveInbox(t.Context(), []store.InboxItem{
 		{URL: "https://github.com/O/r/pull/7", Kind: store.InboxPull, Reason: store.InboxReview, ProjectPath: "/p"},
@@ -74,6 +76,15 @@ func TestOpenDiff(t *testing.T) {
 	if want := []string{"whole false true", "copy false false", "both true false", "far false true"}; !slices.Equal(places, want) {
 		t.Errorf("places = %q, want %q", places, want)
 	}
+	h.post(http.StatusOK, ofPull+"/send", "%s", sendBody(fmt.Sprintf(`{"id":%q,"version":1,"in_text":true},{"id":%q,"version":1,"in_text":true}`, c.Notes[0].ID, c.Notes[3].ID)))
+	var sent struct {
+		Body     string
+		Comments []github.Comment
+	}
+	h.must(json.Unmarshal([]byte(a.gh.sent[0][strings.Index(a.gh.sent[0], "{"):]), &sent))
+	if want := "`a.txt`: whole\n\n`a.txt:9`: far"; sent.Body != want || len(sent.Comments) != 0 {
+		t.Errorf("sent %+v, want only the text %q", sent, want)
+	}
 
 	a.replies["show"] = `{"id":"R","review":{"id":"R","state":"submitted","answer":{"by":"user","notes":[{"path":"a.txt","side":"new","lines":"2-3","text":"both"}]}}}`
 	h.must(h.server.readDiffs(t.Context()))
@@ -81,6 +92,12 @@ func TestOpenDiff(t *testing.T) {
 	h.must(err)
 	if item.Submitted != "R" || item.Notes != 2 {
 		t.Errorf("after submit = %+v", item)
+	}
+	// a task has the pull request too, so the inbox does not show it
+	left := []leftReviewJSON{{ID: "R", URL: "https://github.com/o/r/pull/7", Notes: []leftNoteJSON{
+		{Path: "a.txt", Side: "RIGHT", Line: 2, StartLine: 2, Text: "copy"}, {Path: "a.txt", Side: "RIGHT", Line: 3, StartLine: 2, Text: "both"}}}}
+	if got := h.state().Inbox.Left; !reflect.DeepEqual(got, left) {
+		t.Errorf("left = %+v\nwant %+v", got, left)
 	}
 	a.calls = nil
 	h.must(h.server.readDiffs(t.Context()))
@@ -150,6 +167,7 @@ func TestDiffFails(t *testing.T) {
 // reviewAgterm is agtermctl. replies has the result of each command of review; a text that is no JSON is a refusal, and an empty one no answer.
 type reviewAgterm struct {
 	*hub
+	gh      *changesGH
 	replies map[string]string
 	calls   []string
 	dir     string // where a review was opened

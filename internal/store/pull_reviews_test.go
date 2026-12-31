@@ -1,7 +1,10 @@
 package store
 
 import (
+	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -97,4 +100,72 @@ func TestPullReview(t *testing.T) {
 	read(at(3, "three"))
 	end(ReviewLost, "")
 	want("both|x", "page now|x", "three|new")
+}
+
+// Only a submitted review with notes that were not sent is left, and only if the page shows no item for its pull request.
+func TestLeftReviews(t *testing.T) {
+	const url = "https://github.com/Acme/Shop/pull/7" // the reviews and notes have it in lower case
+	item := InboxItem{URL: url, Kind: InboxPull, Reason: InboxReview, ProjectPath: "/p"}
+	both := []string{"RIGHT a.go:0-0 whole", "LEFT a.go:2-3 lines"}
+	for name, tt := range map[string]struct {
+		items []InboxItem
+		do    func(s *Store) error
+		end   ReviewEnd
+		open  bool
+		want  []string
+	}{
+		"in the inbox": {items: []InboxItem{item}},
+		"gone":         {want: both},
+		"hidden":       {items: []InboxItem{item}, do: func(s *Store) error { return s.HideInboxItem(t.Context(), 1) }, want: both},
+		"own":          {items: []InboxItem{{URL: url, Kind: InboxPull, Reason: InboxOpen, ProjectPath: "/p", Own: true}}, want: both},
+		"of a task": {items: []InboxItem{item}, do: func(s *Store) error {
+			_, err := s.AddPull(t.Context(), activeRun(t, s, newTask(t, s)), url)
+			return err
+		}, want: both},
+		"not submitted": {open: true},
+		"lost":          {end: ReviewLost},
+		"one deleted": {do: func(s *Store) error {
+			_, err := s.SavePullNote(t.Context(), url, PullNote{ID: "a"}, PullNoteWrite{"p", 3, 1})
+			return err
+		}, want: both[1:]},
+		"one may have arrived": {do: func(s *Store) error {
+			return s.ClaimPullNotes(t.Context(), url, "x", map[string]int64{"a": 1})
+		}, want: both[1:]},
+		"all sent": {do: func(s *Store) error {
+			return errors.Join(s.ClaimPullNotes(t.Context(), url, "x", map[string]int64{"a": 1, "b": 1}), s.EndPullNotes(t.Context(), url, "x", false))
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, ctx := newStore(t), t.Context()
+			_, err1 := s.SavePullNote(ctx, url, PullNote{ID: "a", Path: "a.go", Side: "RIGHT", Text: "whole"}, PullNoteWrite{"p", 1, 0})
+			_, err2 := s.SavePullNote(ctx, url, PullNote{ID: "b", Path: "a.go", Side: "LEFT", Line: 3, StartLine: 2, Text: "lines"}, PullNoteWrite{"p", 2, 0})
+			review := PullReview{ID: "R", URL: url}
+			err := errors.Join(err1, err2, s.AddPullReview(ctx, review), s.SaveInbox(ctx, tt.items, ""))
+			if err == nil && !tt.open {
+				err = s.EndPullReview(ctx, review, tt.end)
+			}
+			if err == nil && tt.do != nil {
+				err = tt.do(s)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, _, err := s.Page(ctx, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, r := range p.Inbox.Left {
+				if r.ID != "R" || r.URL != strings.ToLower(url) {
+					t.Errorf("review = %+v", r)
+				}
+				for _, n := range r.Notes {
+					got = append(got, fmt.Sprintf("%s %s:%d-%d %s", n.Side, n.Path, n.StartLine, n.Line, n.Text))
+				}
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("left = %q, want %q", got, tt.want)
+			}
+		})
+	}
 }

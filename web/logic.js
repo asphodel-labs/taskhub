@@ -1113,6 +1113,21 @@ export const waitsForUser = ({ reason }) => reason !== 'open';
 /** Returns the number of items that wait for the user, and for which there is no task. */
 export const inboxCount = ({ items }) => items.filter((item) => waitsForUser(item) && item.task === 0).length;
 
+/** Says what the page does about the review of agterm that it has opened, {id, asked}, once the user has submitted it: {item} to ask
+ * whether its notes go to GitHub, {left} to show the notes because its pull request is not in the inbox any more, or null for nothing
+ * now. open names the pull request whose changes are open, or is empty: those of another one stay. */
+export function afterDiff({ items, left }, { id, asked }, open) {
+  const item = items.find(({ submitted }) => submitted === id);
+  const gone = left.find((review) => review.id === id);
+  if (!item && !gone || open && open.toLowerCase() !== pullName((item ?? gone).url).toLowerCase()) {
+    return null;
+  }
+  if (item) {
+    return asked ? null : { item };
+  }
+  return { left: gone };
+}
+
 /** Says whether an item of the inbox has all words of the search. #12 is the number of its task. */
 export function matchesInbox(item, search) {
   const { kind, reason } = inboxLabels(item);

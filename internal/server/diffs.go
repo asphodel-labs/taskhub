@@ -187,7 +187,7 @@ func (s *Server) readDiffs(ctx context.Context) error {
 func (s *Server) readDiff(ctx context.Context, r store.PullReview) error {
 	now, err := s.Window.Review(ctx, r.ID)
 	switch {
-	case errors.Is(err, agterm.ErrNoReview): // agterm was started again
+	case errors.Is(err, agterm.ErrNoReview): // it ended while the hub did not run, and agterm keeps only the last 32
 		return s.Store.EndPullReview(ctx, r, store.ReviewLost)
 	case err != nil:
 		return err

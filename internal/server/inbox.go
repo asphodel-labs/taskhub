@@ -13,9 +13,24 @@ import (
 const maxInboxTitle = 80 // characters in the title of a task that starts from the inbox
 
 type inboxJSON struct {
-	Items     []inboxItemJSON `json:"items"`
-	Error     string          `json:"error"` // why the last check failed
-	CheckedAt int64           `json:"checked_at"`
+	Items     []inboxItemJSON  `json:"items"`
+	Error     string           `json:"error"` // why the last check failed
+	CheckedAt int64            `json:"checked_at"`
+	Left      []leftReviewJSON `json:"left"` // as in store.Inbox
+}
+
+type leftReviewJSON struct {
+	ID    string         `json:"id"`
+	URL   string         `json:"url"`
+	Notes []leftNoteJSON `json:"notes"`
+}
+
+type leftNoteJSON struct {
+	Path      string `json:"path"` // this and the next ones as in store.PullNote
+	Side      string `json:"side"`
+	Line      int    `json:"line"`
+	StartLine int    `json:"start_line"`
+	Text      string `json:"text"`
 }
 
 type inboxItemJSON struct {
@@ -45,7 +60,7 @@ type labelJSON struct {
 }
 
 func (s *Server) inboxJSON(box store.Inbox) inboxJSON {
-	out := inboxJSON{Items: []inboxItemJSON{}, Error: box.Error, CheckedAt: box.CheckedAt}
+	out := inboxJSON{Items: []inboxItemJSON{}, Error: box.Error, CheckedAt: box.CheckedAt, Left: []leftReviewJSON{}}
 	for _, i := range box.Items {
 		labels := []labelJSON{}
 		for _, name := range i.Labels {
@@ -54,6 +69,13 @@ func (s *Server) inboxJSON(box store.Inbox) inboxJSON {
 		out.Items = append(out.Items, inboxItemJSON{ID: i.ID, URL: i.URL, Kind: i.Kind, Reason: i.Reason, Title: i.Title, Author: i.Author, Bot: i.Bot, Draft: i.Draft, Labels: labels,
 			Mergeable: i.Mergeable, Review: i.Review, Checks: i.Checks, Queued: i.Queued,
 			Project: s.project(i.ProjectPath), UpdatedAt: i.UpdatedAt, Task: i.TaskID, Notes: i.Notes, Submitted: i.Submitted})
+	}
+	for _, r := range box.Left {
+		left := leftReviewJSON{ID: r.ID, URL: r.URL}
+		for _, n := range r.Notes {
+			left.Notes = append(left.Notes, leftNoteJSON{Path: n.Path, Side: n.Side, Line: n.Line, StartLine: n.StartLine, Text: n.Text})
+		}
+		out.Left = append(out.Left, left)
 	}
 	return out
 }

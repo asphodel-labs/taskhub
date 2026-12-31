@@ -1125,6 +1125,22 @@ test('groups of the labels', () => {
   assert.deepEqual(logic.labelGroups([]), []);
 });
 
+test('what follows the submit of a review in agterm', () => {
+  const item = { submitted: 'R', url: 'https://github.com/Acme/Shop/pull/7' };
+  const other = { submitted: 'Q', url: 'https://github.com/acme/shop/pull/8' };
+  const review = { id: 'R', url: 'https://github.com/acme/shop/pull/7', notes: [{ text: 'why?' }] };
+  const after = (items, left, asked = false, open = '') => logic.afterDiff({ items, left }, { id: 'R', asked }, open);
+  assert.equal(after([other], [{ ...review, id: 'Q' }]), null); // not submitted yet
+  assert.deepEqual(after([other, item], []), { item });
+  assert.equal(after([item], [], true), null); // it asks once
+  assert.deepEqual(after([other], [review]), { left: review });
+  assert.deepEqual(after([], [review], true), { left: review }); // it left the inbox after the question
+  for (const [items, left, want] of [[[item], [], { item }], [[], [review], { left: review }]]) {
+    assert.equal(after(items, left, false, 'Shop#8'), null); // the user reads the changes of another one
+    assert.deepEqual(after(items, left, false, 'Shop#7'), want);
+  }
+});
+
 test('filters of the inbox', () => {
   const items = [item({ id: 1 }), item({ id: 2, author: 'Renovate', bot: true, labels: [{ name: 'bug', color: 3 }, { name: 'deps', color: 4 }] }), item({ id: 3, author: '', labels: [] })];
   const all = { by: '', author: '', label: '', draft: '' };

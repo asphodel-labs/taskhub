@@ -17,6 +17,7 @@ import (
 // reviewer is agtermctl. It opens the review R, or gives a refusal.
 type reviewer struct {
 	refusal string
+	failure string // what agtermctl itself says when it cannot open the review
 	old     bool   // it does not know reviews
 	review  string // what "review show" gives, or a refusal
 	calls   []string
@@ -38,6 +39,9 @@ func (r *reviewer) Run(ctx context.Context, _, name string, args ...string) (str
 		return `{"ok":true,"result":{}}`, "", 0, nil
 	case r.refusal != "":
 		return `{"ok":false,"error":"` + r.refusal + `"}`, "", 1, nil
+	}
+	if r.failure != "" {
+		return "", r.failure, 1, nil
 	}
 	r.dir = execx.Dir(ctx)
 	if r.opened != nil {
@@ -116,8 +120,10 @@ func TestReviewCodeKeepsNotes(t *testing.T) {
 				t.Fatal(err)
 			}
 			r.calls, r.review = nil, tt.review
-			if _, err := s.run("review-code", "And this?", "--diff", "a"); (err != nil) != (name == "no answer") {
-				t.Errorf("review-code: %v", err)
+			if name == "no answer" {
+				s.refused("busy. "+closedToo, "review-code", "And this?", "--diff", "a")
+			} else {
+				s.ok("review-code", "And this?", "--diff", "a")
 			}
 			if !slices.Equal(r.calls, tt.calls) {
 				t.Errorf("calls = %q, want %q", r.calls, tt.calls)
@@ -126,6 +132,35 @@ func TestReviewCodeKeepsNotes(t *testing.T) {
 			left, err := s.store.CodeReviews(t.Context())
 			if err != nil || len(left) == 0 || left[0].QuestionID != 1 || left[0].State != store.QuestionClosed || len(left[0].Notes) != 1 || left[0].Notes[0].Text != tt.want {
 				t.Errorf("reviews = %+v, %v, want the first one for the engine with the note %q", left, err, tt.want)
+			}
+		})
+	}
+}
+
+const closedToo = "Your earlier question and its review are closed, so ask again"
+
+// The older review goes first, so the agent must learn that it is gone also if the new one does not open.
+func TestReviewCodeRefusesAfterAnother(t *testing.T) {
+	for name, tt := range map[string]struct {
+		reviewer
+		want string
+	}{
+		"refusal":     {reviewer{refusal: "review.open: no changes to review"}, "nothing was asked: no changes to review. "},
+		"taken place": {reviewer{refusal: "overlay already open"}, "review` instead. "},
+		"git failed":  {reviewer{failure: "Error: git diff failed: bad revision"}, "bad revision. "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, r := newSession(t, false), &reviewer{}
+			s.env.Git = r
+			s.ok("review-code", "Right?", "--diff", "a")
+			r.review, r.refusal, r.failure = `{"state":"open"}`, tt.refusal, tt.failure
+			s.refused(tt.want+closedToo, "review-code", "And this?", "--diff", "b")
+			if q, err := s.store.Question(t.Context(), 1); err != nil || q.State != store.QuestionClosed {
+				t.Errorf("question = %+v, %v, want it closed", q, err)
+			}
+			// the next refusal closes nothing
+			if _, err := s.run("review-code", "And this?", "--diff", "b"); err == nil || strings.Contains(err.Error(), closedToo) {
+				t.Errorf("again: %v", err)
 			}
 		})
 	}

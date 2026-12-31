@@ -60,6 +60,15 @@ type Inbox struct {
 	Colors    map[string]int // of the labels, by their name in lower case
 	Error     string         // why the last check failed; the items are then those of the one before
 	CheckedAt int64          // 0 before the first check
+	Left      []LeftReview
+}
+
+// LeftReview is a review of agterm that the user has submitted, for a pull request that is not in Items any more. So the
+// user can neither send its notes nor see them in the changes.
+type LeftReview struct {
+	ID    string     // of agterm
+	URL   string     // of the pull request, in lower case
+	Notes []PullNote // that were not sent, at least one. Only their place and text are set
 }
 
 // SaveInbox replaces the items of the inbox. One that is still there keeps its task, and stays hidden if nothing has
@@ -205,6 +214,8 @@ func (s *Store) StartReview(ctx context.Context, item InboxItem, words func(Inbo
 	return taskID, started, err
 }
 
+const inItems = `hidden = 0 AND own = 0 AND url COLLATE NOCASE NOT IN (SELECT url FROM pulls)`
+
 // inboxOf returns what the page shows: no hidden item, and no pull request that a task has created. Those of the user are apart.
 func inboxOf(ctx context.Context, tx *sql.Tx) (box Inbox, err error) {
 	if box.Error, err = getMeta(ctx, tx, metaInboxError); errors.Is(err, sql.ErrNoRows) {
@@ -222,11 +233,37 @@ func inboxOf(ctx context.Context, tx *sql.Tx) (box Inbox, err error) {
 	if box.Colors, err = labelColors(ctx, tx); err != nil {
 		return box, err
 	}
-	if box.Items, err = readInbox(ctx, tx, `hidden = 0 AND own = 0 AND url COLLATE NOCASE NOT IN (SELECT url FROM pulls)`); err != nil {
+	if box.Items, err = readInbox(ctx, tx, inItems); err != nil {
 		return box, err
 	}
-	box.Own, err = readInbox(ctx, tx, `own = 1 AND url COLLATE NOCASE NOT IN (SELECT url FROM pulls)`)
+	if box.Own, err = readInbox(ctx, tx, `own = 1 AND url COLLATE NOCASE NOT IN (SELECT url FROM pulls)`); err != nil {
+		return box, err
+	}
+	box.Left, err = leftReviews(ctx, tx)
 	return box, err
+}
+
+func leftReviews(ctx context.Context, tx *sql.Tx) (left []LeftReview, err error) {
+	rows, err := tx.QueryContext(ctx, `SELECT r.id, r.url, n.path, n.side, n.line, n.start_line, n.text FROM pull_reviews r JOIN pull_notes n ON n.url = r.url
+		WHERE r.submitted = 1 AND n.sent = 0 AND n.attempt = '' AND n.text <> '' AND r.url NOT IN (SELECT lower(url) FROM inbox WHERE `+inItems+`)
+		ORDER BY r.rowid, n.path, n.line, n.created_at, n.id`)
+	if err != nil {
+		return nil, fmt.Errorf("read the notes that were not sent: %w", err)
+	}
+	defer func() { _ = rows.Close() }() // rows.Err has its failure
+	for rows.Next() {
+		var r LeftReview
+		var n PullNote
+		if err := rows.Scan(&r.ID, &r.URL, &n.Path, &n.Side, &n.Line, &n.StartLine, &n.Text); err != nil {
+			return nil, fmt.Errorf("read a note that was not sent: %w", err)
+		}
+		if len(left) == 0 || left[len(left)-1].ID != r.ID {
+			left = append(left, r)
+		}
+		last := &left[len(left)-1]
+		last.Notes = append(last.Notes, n)
+	}
+	return left, rows.Err()
 }
 
 func readInbox(ctx context.Context, tx *sql.Tx, where string, args ...any) (items []InboxItem, err error) {

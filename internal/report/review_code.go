@@ -50,11 +50,16 @@ func (c Call) reviewCode(ctx context.Context) (string, error) {
 	window := agterm.NewWindow(c.Git, id)
 	ctx, cancel := context.WithTimeout(ctx, reviewTimeout)
 	defer cancel()
-	if err := c.closeReviews(ctx, window); err != nil {
-		return "", err
+	closed, err := c.closeReviews(ctx, window)
+	if err == nil {
+		q.Code.ID, err = window.OpenCode(ctx, run.SessionID, dir, what, name, cards)
+		err = c.notOpened(err)
 	}
-	if q.Code.ID, err = window.OpenCode(ctx, run.SessionID, dir, what, name, cards); err != nil {
-		return "", c.notOpened(err)
+	if err != nil && closed {
+		err = fmt.Errorf("%w. Your earlier question and its review are closed, so ask again", err)
+	}
+	if err != nil {
+		return "", err
 	}
 	if _, err := c.Store.OpenQuestion(ctx, c.Caller, q); err != nil {
 		return "", errors.Join(err, window.CancelReview(context.WithoutCancel(ctx), q.Code.ID))
@@ -64,35 +69,37 @@ func (c Call) reviewCode(ctx context.Context) (string, error) {
 
 // closeReviews makes room for a new review: the older question is replaced, as with need. It saves the notes of the user
 // first, because a cancelled review gives none back. The hub adds them to the conversation. After an error it also closes the review.
-func (c Call) closeReviews(ctx context.Context, window *agterm.Window) error {
+// closed says whether an open question was closed, also after an error.
+func (c Call) closeReviews(ctx context.Context, window *agterm.Window) (closed bool, err error) {
 	open, err := c.Store.CodeReviewsOf(ctx, c.Caller)
 	if err != nil {
-		return err
+		return closed, err
 	}
 	for _, r := range open {
 		// first the question, so that the hub does not take the cancel for the end of a review that still counts
 		if err := c.Store.CloseQuestion(ctx, r.QuestionID); err != nil {
-			return err
+			return closed, err
 		}
+		closed = closed || r.State == store.QuestionOpen
 		now, err := window.Review(ctx, r.ID)
 		if errors.Is(err, agterm.ErrNoReview) || err == nil && now.State == agterm.ReviewCancelled {
 			continue
 		}
 		if err != nil {
-			return err
+			return closed, err
 		}
 		notes, replies := store.WrittenIn(now)
 		if err := c.Store.SaveCodeNotes(ctx, r, notes, replies); err != nil {
-			return err
+			return closed, err
 		}
 		if now.State == agterm.ReviewSubmitted {
 			continue
 		}
 		if err := window.CancelReview(ctx, r.ID); err != nil && !errors.Is(err, agterm.ErrRefused) { // a refusal: it is over
-			return err
+			return closed, err
 		}
 	}
-	return nil
+	return closed, nil
 }
 
 func (c Call) notOpened(err error) error {

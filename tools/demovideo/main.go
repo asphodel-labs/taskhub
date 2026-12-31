@@ -41,7 +41,7 @@ func play(ctx context.Context, name string, in io.Reader, out io.Writer) (err er
 		return fmt.Errorf("create a folder for the story: %w", err)
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
-	hub := config.Hub{Name: "video", Title: "Demo", Root: "/projects"} // nothing is there, so a form can keep only its project
+	hub := config.Hub{Name: "video", Title: "Demo", Root: "/projects", MaxSessions: demo.MaxSessions} // nothing is there, so a form can keep only its project
 	db, err := store.Open(ctx, dir, hub.Name)
 	if err != nil {
 		return err
@@ -58,7 +58,7 @@ func play(ctx context.Context, name string, in io.Reader, out io.Writer) (err er
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
-	srv, err := server.New(server.Options{Hub: hub, Store: db, DataDir: dir, Window: agterm.NewWindow(noAgterm{}, "video"),
+	srv, err := server.New(server.Options{Hub: hub, Store: db, DataDir: dir, Window: agterm.NewWindow(demo.Agterm{Store: db}, "video"),
 		Wake: func() {}, Report: func(err error) { fmt.Fprintln(os.Stderr, "demovideo:", err) },
 		Skills: demo.Skills, GitHub: github.Client{User: demo.User}, Changes: &demo.Changes{}}, listener)
 	if err != nil {
@@ -96,11 +96,4 @@ func play(ctx context.Context, name string, in io.Reader, out io.Writer) (err er
 			}
 		}
 	}
-}
-
-// noAgterm refuses every command: the story has no sessions.
-type noAgterm struct{}
-
-func (noAgterm) Run(context.Context, string, string, ...string) (string, string, int, error) {
-	return `{"ok":false,"error":"the demo has no agterm"}`, "", 1, nil
 }

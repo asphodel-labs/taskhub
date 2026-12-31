@@ -326,6 +326,13 @@ export function lastDay({ from, ended_at: ended, done, failed, spans, code }, no
   };
 }
 
+/** Returns how full the hub is now, as numbers for Stats. sessions is null if agterm gave no answer. */
+export function fullness({ sessions, max_sessions: limit }, tasks) {
+  const queued = tasks.filter(({ state }) => state === 'new').length;
+  return [[sessions === null ? '?' : String(sessions), sessions === 1 ? 'open session' : 'open sessions'], [String(limit), 'session limit'],
+    [String(queued), queued === 1 ? 'queued task' : 'queued tasks']];
+}
+
 /** Returns how many periods there are at the same time at most. */
 function atOnce(periods) {
   let count = 0;

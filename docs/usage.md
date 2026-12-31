@@ -189,6 +189,7 @@ With the worktree goes its local branch, if its changes are in the main branch o
 
 **Stats.** The tab Stats shows the last day on which a task was finished: how many were done, the hours of work, what ran at the same time, the stages that took the time, and how much code changed. When nothing is open, the tab Tasks shows it too.
 
+- At the top, only in the tab Stats, is how full the hub is now: the open sessions of tasks, `max_sessions`, which is how many may be open at once, and the queued tasks. A `?` means that agterm did not answer.
 - Time in which a task waited for you, or was closed, is not work. Click a bar to open its task.
 - The code is what everyone committed on that day to the main branch of the projects that had work, without merge commits. taskhub reads the local branch and the one of `origin` as you fetched it last.
 - Tasks without a result are not in the numbers, also those whose session was closed.

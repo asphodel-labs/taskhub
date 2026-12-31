@@ -40,6 +40,7 @@ func (h *hub) quiet() (q quietJSON) {
 
 func TestQuiet(t *testing.T) {
 	h, g := newHub(t, "work"), &fakeGit{}
+	h.tree = `{"workspaces":[]}`
 	h.server.Git = g
 	if q := h.quiet(); q.EndedAt != 0 || q.Spans == nil || q.Code == nil || g.calls != 0 {
 		t.Errorf("without a task = %+v, %d calls of git", q, g.calls)
@@ -72,6 +73,24 @@ func TestQuiet(t *testing.T) {
 	}
 	if len(h.failed) != 1 || !strings.Contains(h.failed[0], "fatal: broken") {
 		t.Errorf("reported %q", h.failed)
+	}
+}
+
+// TestQuiet_sessions: only the sessions of tasks count that agterm really has.
+func TestQuiet_sessions(t *testing.T) {
+	h := newHub(t, "work")
+	for range 3 {
+		h.active(h.newTask())
+	}
+	h.active(0) // the router
+	h.tree = `{"workspaces":[{"sessions":[{"id":"session-0"},{"id":"session-1"},{"id":"of the user"}]},
+		{"sessions":[{"id":"session-2"},{"id":"session-3","remoteHost":"other"}]}]}`
+	if q := h.quiet(); q.Sessions == nil || *q.Sessions != 2 || q.MaxSessions != 25 {
+		t.Errorf("quiet = %+v, want 2 of 25 sessions", q)
+	}
+	h.fails = "broken"
+	if q := h.quiet(); q.Sessions != nil || len(h.failed) != 1 || !strings.Contains(h.failed[0], "broken") {
+		t.Errorf("without agterm: sessions = %v, reported %q", q.Sessions, h.failed)
 	}
 }
 

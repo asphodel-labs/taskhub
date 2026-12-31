@@ -210,7 +210,7 @@ function drawHeader() {
     if (name === 'stats') {
       continue; // it has no number
     }
-    setText(node.querySelector('.count'), ['chat', 'pulls', 'inbox'].includes(name) && counts[name] === 0 ? '' : String(counts[name]));
+    setText(node.querySelector('.count'), ['chat', 'pulls', 'inbox'].includes(name) && String(counts[name]) === '0' ? '' : String(counts[name]));
   }
   const chat = $('tabs').querySelector('[data-tab=chat]');
   chat.classList.toggle('new', fresh > 0);
@@ -309,9 +309,10 @@ function drawInbox(time) {
   const items = state.inbox.items.filter((item) => logic.waitsForUser(item) !== others);
   const search = $('search').value;
   const found = logic.inboxGroups(items.filter((item) => logic.keepsInbox(item, inboxFilter) && logic.matchesInbox(item, search)));
-  const which = (key, label, on) => h('button', { type: 'button', class: 'filter', 'data-key': key, 'data-do': 'inbox-which', 'aria-pressed': String(others === on) },
-    label, ' ', h('span', { class: 'count' }, String(state.inbox.items.filter((item) => logic.waitsForUser(item) !== on).length)));
-  patchChildren($('filters'), [which('waiting', 'For you', false), which('others', 'Other PRs', true), refreshButton(),
+  const which = (key, label, on, count) => h('button', { type: 'button', class: 'filter', 'data-key': key, 'data-do': 'inbox-which', 'aria-pressed': String(others === on) },
+    label, ' ', h('span', { class: 'count' }, count));
+  patchChildren($('filters'), [which('waiting', 'For you', false, logic.inboxCount(state.inbox)),
+    which('others', 'Other PRs', true, String(state.inbox.items.filter((item) => !logic.waitsForUser(item)).length)), refreshButton(),
     checked ? h('span', { class: 'time', 'data-key': 'checked' }, `checked ${logic.duration(time - checked)} ago`) : null, inboxFilters(items)].filter(Boolean));
   for (const select of $('filters').querySelectorAll('select')) {
     const value = select.name === 'author' && inboxFilter.by ? `by:${inboxFilter.by}` : inboxFilter[select.name];

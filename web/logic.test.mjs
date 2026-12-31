@@ -1109,7 +1109,9 @@ test('labels, number and search of the inbox', () => {
   assert.deepEqual(logic.inboxLabels(item()), { kind: 'Issue', reason: 'Assigned to you', start: 'Start task' });
   assert.deepEqual(logic.inboxLabels(item({ kind: 'pull', reason: 'review' })), { kind: 'Pull request', reason: 'Review requested', start: 'Start review' });
   assert.deepEqual(logic.inboxLabels(item({ kind: 'pull', reason: 'open' })), { kind: 'Pull request', reason: 'Open', start: 'Start review' });
-  assert.equal(logic.inboxCount({ items: [item(), item({ task: 3 }), item({ reason: 'open' }), item()] }), 2);
+  assert.equal(logic.inboxCount({ items: [item(), item({ task: 3 }), item({ reason: 'open' }), item()] }), '3 (2)');
+  assert.equal(logic.inboxCount({ items: [item({ task: 3 })] }), '1 (0)');
+  assert.equal(logic.inboxCount({ items: [item({ reason: 'open' })] }), '0');
   assert.equal(logic.matchesInbox(item({ draft: true }), 'draft'), true);
   assert.equal(logic.pullName('https://github.com/o/docs/discussions/40'), 'docs#40');
   for (const [search, found] of [['', true], ['slow MIRA', true], ['shop#7', true], ['#4', true], ['#7', false], ['assigned issue', true], ['bug', true], ['review', false]]) {

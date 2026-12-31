@@ -1117,8 +1117,11 @@ export const inboxLabels = ({ kind, reason }) => ({ kind: kinds[kind], reason: r
 /** Says whether an item waits for the user. The others are open pull requests to look through. */
 export const waitsForUser = ({ reason }) => reason !== 'open';
 
-/** Returns the number of items that wait for the user, and for which there is no task. */
-export const inboxCount = ({ items }) => items.filter((item) => waitsForUser(item) && item.task === 0).length;
+/** Returns the numbers for the tab and its filter: how many items wait for the user, and in brackets how many of them have no task. Nothing waits: '0'. */
+export function inboxCount({ items }) {
+  const waiting = items.filter(waitsForUser);
+  return waiting.length === 0 ? '0' : `${waiting.length} (${waiting.filter(({ task }) => task === 0).length})`;
+}
 
 /** Says whether the page may show something about a pull request. open names the one whose changes are open, or is empty: those of another one stay. */
 const isFree = (url, open) => !open || same(open, pullName(url));

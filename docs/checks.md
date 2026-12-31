@@ -379,7 +379,11 @@ Agents started in **auto mode** on this machine, where the classifier decides mo
 - With `additionalDirectories` or `--add-dir`, `ls` of the folder worked. Still refused: `Read` of an image in another folder, `Read` and `cat` of a file next to the image folder, and `touch` and `rm` in the image folder.
 - **Conclusion:** `launch router` creates the image folder before it starts Claude, and names it in `additionalDirectories`.
 
-### Routing cases: 28 of 29, then the failed one 4 of 4
+### Routing cases: 29 of 29
+
+- Ran on 2026-12-31 with Claude Code 2.1.358, after `router.md` got the rule to mark words from an image: 29 of 29 (45 s, 2.92 USD). The description for "Fix this error" had the text of the error in quotes, as copied from the image.
+
+The run before that, on the same day:
 
 - Ran on 2026-12-31 with Claude Code 2.1.358, after the router got the images of the user: 28 of 29 (61 s, 2.92 USD). The two added cases have a screenshot of an error: "Fix this error", where only the image names the project, and "Which function fails here?".
 - The first of them failed: Claude Code refused both `start` commands, each with a `--detail` of several lines. The name of the case had a comma, so the path of the temporary folder needed quotes. "new work, project named" also had one command refused, and passed with a second one. The case without the comma, and the other one with an image, then passed 4 of 4 each (0.80 USD) without a refused command. That the comma is the cause is likely, but was not checked alone.

@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -497,4 +499,166 @@ func TestOldStaysOpen(t *testing.T) {
 			}
 		})
 	}
+}
+
+// exited ends Claude in the session of a run, as a restart of the Mac does: the session stays.
+func (w *world) exited(run store.Run) {
+	w.t.Helper()
+	w.setClaude(run, deadProcess(w.t))
+	w.session(run.SessionID).Shell = "fish"
+	w.pass()
+	if got, err := w.store.Run(w.t.Context(), run.ID); err != nil || got.State != store.RunEnded || got.SessionID != run.SessionID {
+		w.t.Fatalf("run = %+v, %v, want it ended with its session", got, err)
+	}
+}
+
+// runs puts a program into the left pane.
+func (w *world) runs(run store.Run, command ...string) {
+	s := w.session(run.SessionID)
+	s.Shell, s.Foreground = "", command
+}
+
+func (w *world) setClaude(run store.Run, p store.Process) {
+	w.t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(w.dir, "hub.db"))
+	w.must(err)
+	_, err = db.ExecContext(w.t.Context(), `UPDATE runs SET pid = ?, pid_started = ? WHERE id = ?`, p.PID, p.StartedAt, run.ID)
+	w.must(err, db.Close())
+}
+
+// Claude has ended in the session of a done task before the hub closes it.
+func TestCloseAfterClaudeEnded(t *testing.T) {
+	for name, test := range map[string]struct {
+		config string
+		before func(*world, store.Run)
+		after  func(*world, store.Run)
+		wait   time.Duration
+		closed bool
+	}{
+		"old":     {config: secondAgent, wait: 24*time.Hour + time.Minute, closed: true},
+		"not old": {config: secondAgent, wait: 23 * time.Hour},
+		"off":     {config: "close_after_hours = 0\n" + secondAgent, wait: 48 * time.Hour},
+		"never opened": {config: secondAgent, before: func(w *world, run store.Run) {
+			s := w.session(run.SessionID)
+			s.LastSelectedAt, s.HasSplit, s.Surfaces = 0, false, s.Surfaces[:1]
+		}, wait: logTime, closed: true},
+		"background work ended too": {config: secondAgent, before: func(w *world, run store.Run) {
+			w.must(w.store.EndTurn(w.t.Context(), callerOf(run), "", 1))
+		}, wait: 25 * time.Hour, closed: true},
+		"queue": {config: "max_sessions = 1\nclose_after_hours = 0\n" + secondAgent, after: func(w *world, _ store.Run) { w.newTask("Next") },
+			wait: secondQuiet + time.Minute, closed: true},
+		"open now": {config: secondAgent, after: func(w *world, run store.Run) { w.session(run.SessionID).Active = true }, wait: 25 * time.Hour},
+		"agterm started the agent again": {config: secondAgent, after: func(w *world, run store.Run) {
+			w.runs(run, "claude", "--settings", "/data/agent-settings.json", "--", "Fix it")
+		}, wait: 25 * time.Hour, closed: true},
+		"program of the user": {config: secondAgent, after: func(w *world, run store.Run) { w.runs(run, "claude", "--resume") }, wait: 25 * time.Hour},
+		"program of the user, queue": {config: "max_sessions = 1\n" + secondAgent, after: func(w *world, run store.Run) {
+			w.runs(run, "npm", "start")
+			w.newTask("Next")
+		}, wait: 25 * time.Hour},
+		"unknown program": {config: secondAgent, after: func(w *world, run store.Run) { w.runs(run) }, wait: 25 * time.Hour},
+		"another conversation in the same Claude": {config: secondAgent, after: func(w *world, run store.Run) {
+			this, err := store.ThisProcess()
+			w.must(err)
+			w.setClaude(run, this)
+		}, wait: 25 * time.Hour},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, test.config)
+			run := w.visited()
+			if test.before != nil {
+				test.before(w, run)
+			}
+			w.exited(run)
+			if test.after != nil {
+				test.after(w, run)
+			}
+			w.restartServer()
+			w.clock += test.wait
+			w.passes()
+			if got := slices.Equal(w.closed, []string{run.SessionID}); got != test.closed || len(w.closed) > 1 {
+				t.Fatalf("closed %q, want %v", w.closed, test.closed)
+			}
+			if test.closed && name != "queue" { // there, the other task has the place
+				w.send(run.TaskID, "more")
+				w.wantNewSession(run, "more")
+			}
+		})
+	}
+}
+
+// Without the end of a turn, the age counts from the start of the run.
+func TestCloseAfterClaudeEndedInTurn(t *testing.T) {
+	for _, opened := range []bool{true, false} {
+		w := newWorld(t, "")
+		run := w.active(w.newTask("Fix it"))
+		w.finish(run)
+		if opened {
+			w.used(run, 0)
+		}
+		w.exited(run)
+		w.clock += 23 * time.Hour
+		w.passes()
+		w.wantClosed()
+		w.clock += 2 * time.Hour
+		w.passes()
+		w.wantClosed(run.SessionID)
+	}
+}
+
+// The user closes the session after Claude has ended. The hub forgets it, and is idle again.
+func TestForgetClosedAfterClaudeEnded(t *testing.T) {
+	w := newWorld(t, secondAgent)
+	run := w.visited()
+	w.exited(run)
+	w.sessions = nil
+	w.pass()
+	if got, err := w.store.Run(t.Context(), run.ID); err != nil || got.SessionID != "" {
+		t.Errorf("run = %+v, %v, want no session", got, err)
+	}
+	reads := w.reads
+	w.pass()
+	if w.reads != reads {
+		t.Error("the hub still asks agterm")
+	}
+}
+
+// agterm does not close the session of an ended run. The hub does not try again.
+func TestCloseAfterClaudeEndedFails(t *testing.T) {
+	w := newWorld(t, secondAgent)
+	run := w.visited()
+	w.exited(run)
+	w.clock += 25 * time.Hour
+	w.before = func(command string) error {
+		if command == "session close" {
+			return errors.New("no answer")
+		}
+		return nil
+	}
+	if err := w.engine.Pass(t.Context()); err == nil {
+		t.Error("pass without an error")
+	}
+	w.before = nil
+	w.restartServer()
+	w.passes()
+	w.wantClosed()
+}
+
+// A later run works in the session of an ended one. Only the later one decides whether it closes.
+func TestEndedRunBeforeLaterOne(t *testing.T) {
+	w := newWorld(t, secondAgent)
+	first := w.visited()
+	w.exited(first)
+	w.must(w.store.SetTaskState(t.Context(), first.TaskID, store.TaskNew))
+	_, err := w.store.StartRun(t.Context(), first.TaskID)
+	w.must(err, w.store.SetRunSession(t.Context(), w.run(first.TaskID).ID, first.SessionID, first.PaneID))
+	w.launch(w.run(first.TaskID))
+	w.bind(w.run(first.TaskID))
+	run := w.run(first.TaskID)
+	w.finish(run)
+	w.must(w.store.EndTurn(t.Context(), callerOf(run), "", 1)) // something runs in the background
+	w.runs(run, "claude", "--settings", "/data/agent-settings.json")
+	w.clock += 25 * time.Hour
+	w.passes()
+	w.wantClosed()
 }

@@ -211,11 +211,12 @@ With the worktree goes its local branch, if its changes are in the main branch o
 
 **Buttons of a task.** Open session shows its terminal, Stop interrupts the agent, Close session ends it, and Start again continues a task whose session was closed: the new agent gets your waiting text or, if there is none, a note of the hub to read the conversation of the task and go on. A finished task closes its session by itself after you clicked Done, if you never opened it and it has no second agent.
 
-**Old sessions of done tasks** close by themselves too, 24 hours after you clicked Done, or after you last had the session open or its agent last worked, if that is later. `close_after_hours` in the config changes the time. The task, its result and its conversation stay on the page. If you write to it again, a new agent starts, which can read that conversation. A session stays open while:
+**Old sessions of done tasks** close by themselves too, 24 hours after you clicked Done, or after you last had the session open or its agent last worked, if that is later. `close_after_hours` in the config changes the time. The task, its result and its conversation stay on the page. If you write to it again, a new agent starts, which can read that conversation. This also applies if Claude has already ended in the session, such as after a restart of the Mac. A session stays open while:
 
 - a pull request of the task is open, or its branch is not merged,
 - a text or a question of the task is open,
 - an agent reports work, or something runs or may run in the background, such as after you interrupted the agent,
+- its agent has ended, but you went on in the same Claude, such as with `/clear`, or another program of yours runs in the left pane, where the agent was,
 - you have it open, or it has a terminal that the hub did not open.
 
 **Place in agterm.** The hub opens the session of a task in the workspace `projects`, below the first session there in the folder of the project. If there is none, it opens one first. `workspace` in the config changes the name. Sessions that are already open stay where they are.

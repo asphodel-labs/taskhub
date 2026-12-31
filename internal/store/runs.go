@@ -505,20 +505,21 @@ func (s *Store) EndRun(ctx context.Context, runID, reason string, log LogRead) e
 }
 
 // EndFinished ends a run as EndRun does, if MayClose still allows it, and says whether it did. After that
-// the hub closes the session: a later text of the user starts a new run in a new session.
+// the hub closes the session: a later text of the user starts a new run in a new session. For a run that has ended before,
+// it only saves that the hub closes the session, and does not use log.
 func (s *Store) EndFinished(ctx context.Context, runID, reason string, log LogRead, idleSince time.Time, rule CloseRule) (ended bool, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
-		run, err := runIn(ctx, tx, runID, RunActive)
+		run, err := runIn(ctx, tx, runID, RunActive, RunEnded)
 		if err != nil {
 			return err
 		}
-		if log.Path != run.LogPath || log.From != run.LogOffset {
+		if run.State == RunActive && (log.Path != run.LogPath || log.From != run.LogOffset) {
 			return fmt.Errorf("run %s: %w", runID, ErrLogMoved)
 		}
 		if ended, err = mayClose(ctx, tx, runID, idleSince, rule); err != nil || !ended {
 			return err
 		}
-		if _, err := change(ctx, tx, "mark session", `UPDATE runs SET closing = 1 WHERE id = ?`, runID); err != nil {
+		if _, err := change(ctx, tx, "mark session", `UPDATE runs SET closing = 1 WHERE id = ?`, runID); err != nil || run.State == RunEnded {
 			return err
 		}
 		return endRun(ctx, tx, runID, reason, log)

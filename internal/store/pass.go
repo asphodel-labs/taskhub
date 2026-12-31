@@ -11,6 +11,8 @@ import (
 type Work struct {
 	New  []Task // need a session
 	Runs []Run  // have not ended, the oldest first
+	// Left are the last runs of done tasks that have ended without a decision of the hub to close their session.
+	Left []Run
 	// RouterWaits says that a text for the router waits, is being sent, has no confirmed author yet, or
 	// was given to its run by a hook without proof so far.
 	RouterWaits bool
@@ -43,6 +45,20 @@ func (s *Store) Work(ctx context.Context) (w Work, err error) {
 				return err
 			}
 			w.Runs = append(w.Runs, run)
+		}
+		left, err := queryTexts(ctx, tx, `SELECT id FROM runs WHERE state = 'ended' AND session_id <> '' AND closing = 0
+			AND task_id IN (SELECT id FROM tasks WHERE state = 'done')
+			AND NOT EXISTS (SELECT 1 FROM runs AS later WHERE later.task_id = runs.task_id AND (later.started_at, later.rowid) > (runs.started_at, runs.rowid))
+			ORDER BY started_at, id`)
+		if err != nil {
+			return err
+		}
+		for _, id := range left {
+			run, err := getRun(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			w.Left = append(w.Left, run)
 		}
 		err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM messages
 			WHERE recipient = 'router' AND (state IN ('queued', 'sending', 'checking') OR resend = 1))

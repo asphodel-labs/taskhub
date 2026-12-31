@@ -49,7 +49,22 @@ func (p located) Open(parent ast.Node, reader text.Reader, pc parser.Context) (a
 
 // documentHTML returns safe HTML for a document. Each element that can have a note has its lines in data-from and
 // data-to, counted as in Document.Lines, and no two elements have the same ones.
-func documentHTML(d store.Document) (string, error) {
+func documentHTML(d store.Document) (string, error) { return linesHTML(d, nil) }
+
+// excerptHTML is documentHTML for the parts of a document that have some of the lines of a question, each with what it
+// stands in: a row with the header of its table, a nested list item with the text above it. If the lines are empty, it
+// has the part before them, below which the question stands in the document, or nothing if there is none.
+func excerptHTML(d store.Document, from, to int) (string, error) {
+	return linesHTML(d, &span{from, to})
+}
+
+// span is a range of lines, counted from 1.
+type span struct{ from, to int }
+
+func (s span) has(from, to int) bool { return from <= s.to && to >= s.from }
+
+// linesHTML is documentHTML, or excerptHTML if only is set.
+func linesHTML(d store.Document, only *span) (string, error) {
 	d.Body = strings.TrimPrefix(d.Body, "\ufeff")
 	lines := d.Lines()
 	var b bytes.Buffer
@@ -59,27 +74,145 @@ func documentHTML(d store.Document) (string, error) {
 			classes = diffClasses(lines)
 		}
 		b.WriteString("<pre>")
-		writeLines(&b, 1, lines, classes)
+		writeLines(&b, 1, lines, classes, only)
 		b.WriteString("</pre>\n")
 		return b.String(), nil
 	}
 
 	front := frontMatter(lines)
-	if front > 0 {
-		b.WriteString("<pre><code>")
-		writeLines(&b, 1, lines[:front], nil)
-		b.WriteString("</code></pre>\n")
-	}
 	// Empty lines in place of the front matter keep the numbers of the lines after it.
 	source := []byte(strings.Repeat("\n", front) + strings.Join(lines[front:], "\n") + "\n")
 	doc := documentMarkdown.Parser().Parse(text.NewReader(source))
 	if err := numberBlocks(doc, source); err != nil {
 		return "", err
 	}
+	if only != nil {
+		only = nearest(doc, front, *only)
+		if only == nil {
+			return "", nil
+		}
+		prune(doc, *only)
+	}
+	if front > 0 && (only == nil || only.has(1, front)) {
+		b.WriteString("<pre><code>")
+		writeLines(&b, 1, lines[:front], nil, only)
+		b.WriteString("</code></pre>\n")
+	}
 	if err := documentMarkdown.Renderer().Render(&b, source, doc); err != nil {
 		return "", fmt.Errorf("render document: %w", err)
 	}
 	return b.String(), nil
+}
+
+// nearest returns the lines if a block has one of them, or else those of the last block before them, or nil. front is
+// the number of lines of the front matter.
+func nearest(doc ast.Node, front int, lines span) *span {
+	var before *span
+	found := false
+	look := func(from, to int) {
+		found = found || lines.has(from, to)
+		if from <= lines.to {
+			before = &span{from, to}
+		}
+	}
+	for i := range front {
+		look(i+1, i+1)
+	}
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) { // the function returns no error
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		if n.Type() == ast.TypeInline {
+			return ast.WalkSkipChildren, nil
+		}
+		if at, ok := linesOf(n); ok {
+			look(at.from, at.to)
+		} else if first, ok := codeStart(n); ok {
+			for i := range n.Lines().Len() {
+				look(first+i, first+i)
+			}
+		}
+		return ast.WalkContinue, nil
+	})
+	if found {
+		return &lines
+	}
+	return before
+}
+
+// linesOf returns the lines that numberBlocks has given a block.
+func linesOf(n ast.Node) (span, bool) {
+	from, ok := n.AttributeString("data-from")
+	if !ok {
+		return span{}, false
+	}
+	to, _ := n.AttributeString("data-to")
+	return span{attributeNumber(from), attributeNumber(to)}, true
+}
+
+func attributeNumber(value any) int {
+	n, _ := strconv.Atoi(value.(string)) // written by numberBlocks
+	return n
+}
+
+// codeStart returns the first line of a block of code that has lines.
+func codeStart(n ast.Node) (int, bool) {
+	if n.Kind() != ast.KindCodeBlock && n.Kind() != ast.KindFencedCodeBlock || n.Lines().Len() == 0 {
+		return 0, false
+	}
+	first, ok := n.AttributeString(firstLine)
+	if !ok {
+		return 0, false
+	}
+	return first.(int), true
+}
+
+// prune removes the blocks in n that have none of the lines, and says whether n itself has one or has a block left.
+func prune(n ast.Node, lines span) bool {
+	at, numbered := linesOf(n)
+	keep := numbered && lines.has(at.from, at.to)
+	if first, ok := codeStart(n); ok {
+		from, to := max(lines.from-first, 0), min(lines.to-first+1, n.Lines().Len())
+		if from >= to {
+			return false
+		}
+		kept := text.NewSegments()
+		kept.AppendAll(n.Lines().Sliced(from, to))
+		n.SetLines(kept)
+		n.SetAttributeString(firstLine, first+from)
+		return true
+	}
+	if numbered && n.Kind() != ast.KindListItem {
+		return keep // only a list item has blocks with lines of their own
+	}
+	var context ast.Node // stays if anything of n does
+	switch n.Kind() {
+	case ast.KindListItem:
+		if first := n.FirstChild(); first != nil && (first.Kind() == ast.KindTextBlock || first.Kind() == ast.KindParagraph) {
+			context = first
+		}
+	case extast.KindTable:
+		context = n.FirstChild()
+	}
+	gone := 0 // the blocks before the first one that stays
+	for child := n.FirstChild(); child != nil; {
+		next := child.NextSibling()
+		switch {
+		case child.Type() == ast.TypeInline:
+		case prune(child, lines):
+			keep = true
+		case child != context:
+			if !keep {
+				gone++
+			}
+			n.RemoveChild(n, child)
+		}
+		child = next
+	}
+	if list, ok := n.(*ast.List); ok && list.IsOrdered() {
+		list.Start += gone
+	}
+	return keep
 }
 
 // frontMatter returns the number of lines of the front matter with its two "---" lines, or 0. If an empty line follows
@@ -176,7 +309,7 @@ func code(w util.BufWriter, source []byte, n ast.Node, entering bool) (ast.WalkS
 	}
 	_, _ = w.WriteString("<pre><code>")
 	if first, ok := n.AttributeString(firstLine); ok {
-		writeLines(w, first.(int), lines, nil)
+		writeLines(w, first.(int), lines, nil, nil)
 	}
 	_, _ = w.WriteString("</code></pre>\n")
 	return ast.WalkContinue, nil
@@ -196,9 +329,12 @@ func textBlock(w util.BufWriter, _ []byte, n ast.Node, entering bool) (ast.WalkS
 	return ast.WalkContinue, nil
 }
 
-// writeLines writes one element per line. classes has the class of each line, or is nil.
-func writeLines(w io.Writer, first int, lines, classes []string) {
+// writeLines writes one element per line, or per line of only if that is set. classes has the class of each line, or is nil.
+func writeLines(w io.Writer, first int, lines, classes []string, only *span) {
 	for i, line := range lines {
+		if only != nil && !only.has(first+i, first+i) {
+			continue
+		}
 		class := ""
 		if classes != nil && classes[i] != "" {
 			class = ` class="` + classes[i] + `"`

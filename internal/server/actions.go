@@ -210,7 +210,11 @@ func (s *Server) document(r *http.Request) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		out.Questions = append(out.Questions, placeJSON{one.From, one.To, one.Text, text, one.Options, one.Recommended})
+		about, err := excerptHTML(d, one.From, one.To)
+		if err != nil {
+			return nil, err
+		}
+		out.Questions = append(out.Questions, placeJSON{one.From, one.To, one.Text, text, about, one.Options, one.Recommended})
 	}
 	if out.HTML, err = documentHTML(d); err != nil {
 		return nil, err

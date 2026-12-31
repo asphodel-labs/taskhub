@@ -38,14 +38,14 @@ type ReviewedNote struct {
 	Quote string           `json:"-"` // the lines, for a new note
 }
 
-// AddPullReview saves a review that was opened in agterm. It takes the place of one that was submitted.
+// AddPullReview saves a review that was opened in agterm. It takes the place of one that is over.
 func (s *Store) AddPullReview(ctx context.Context, r PullReview) error {
 	notes, err := json.Marshal(r.Notes)
 	if err != nil {
 		return fmt.Errorf("write the notes of a review: %w", err)
 	}
 	return s.write(ctx, func(tx *sql.Tx) error {
-		if _, err := change(ctx, tx, "remove an old review", `DELETE FROM pull_reviews WHERE url = ? AND submitted = 1`, strings.ToLower(r.URL)); err != nil {
+		if _, err := change(ctx, tx, "remove an old review", `DELETE FROM pull_reviews WHERE url = ? AND submitted <> 0`, strings.ToLower(r.URL)); err != nil {
 			return err
 		}
 		_, err := change(ctx, tx, "save a review", `INSERT INTO pull_reviews (id, url, project, base, head, notes) VALUES (?, ?, ?, ?, ?, ?)`,
@@ -153,13 +153,9 @@ const (
 	ReviewLost                // without an answer: the notes stay as the hub read them last
 )
 
-// EndPullReview saves that a review is over.
+// EndPullReview saves that a review is over. It stays until the next one of its pull request, for the notes in Inbox.Left.
 func (s *Store) EndPullReview(ctx context.Context, r PullReview, end ReviewEnd) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		if end == ReviewSubmitted {
-			_, err := change(ctx, tx, "submit a review", `UPDATE pull_reviews SET submitted = 1 WHERE id = ?`, r.ID)
-			return err
-		}
 		if end == ReviewDiscarded {
 			for _, n := range r.Notes {
 				if _, _, err := changeReviewed(ctx, tx, n, ""); err != nil {
@@ -167,7 +163,11 @@ func (s *Store) EndPullReview(ctx context.Context, r PullReview, end ReviewEnd) 
 				}
 			}
 		}
-		_, err := change(ctx, tx, "remove a review", `DELETE FROM pull_reviews WHERE id = ?`, r.ID)
+		submitted := 1
+		if end != ReviewSubmitted {
+			submitted = 2
+		}
+		_, err := change(ctx, tx, "end a review", `UPDATE pull_reviews SET submitted = ? WHERE id = ?`, submitted, r.ID)
 		return err
 	})
 }

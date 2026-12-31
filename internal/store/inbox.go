@@ -63,8 +63,8 @@ type Inbox struct {
 	Left      []LeftReview
 }
 
-// LeftReview is a review of agterm that the user has submitted, for a pull request that is neither in Items or Own nor an
-// open one of a task. So the page has no Changes for it, and the user can neither send its notes nor see them there.
+// LeftReview is a review of agterm that is over, submitted or not, for a pull request that is neither in Items or Own nor
+// an open one of a task. So the page has no Changes for it, and the user can neither send its notes nor see them there.
 type LeftReview struct {
 	ID    string     // of agterm
 	URL   string     // of the pull request, in lower case
@@ -248,7 +248,7 @@ func inboxOf(ctx context.Context, tx *sql.Tx) (box Inbox, err error) {
 
 func leftReviews(ctx context.Context, tx *sql.Tx) (left []LeftReview, err error) {
 	rows, err := tx.QueryContext(ctx, `SELECT r.id, r.url, n.path, n.side, n.line, n.start_line, n.text FROM pull_reviews r JOIN pull_notes n ON n.url = r.url
-		WHERE r.submitted = 1 AND n.sent = 0 AND n.attempt = '' AND n.text <> '' AND r.url NOT IN (SELECT lower(url) FROM inbox WHERE `+inItems+` OR `+inOwn+`)
+		WHERE r.submitted <> 0 AND n.sent = 0 AND n.attempt = '' AND n.text <> '' AND r.url NOT IN (SELECT lower(url) FROM inbox WHERE `+inItems+` OR `+inOwn+`)
 		AND r.url NOT IN (SELECT lower(url) FROM pulls WHERE state IN ('', 'OPEN'))
 		ORDER BY r.rowid, n.path, n.line, n.created_at, n.id`)
 	if err != nil {

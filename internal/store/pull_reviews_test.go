@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -100,9 +101,20 @@ func TestPullReview(t *testing.T) {
 	read(at(3, "three"))
 	end(ReviewLost, "")
 	want("both|x", "page now|x", "three|new")
+
+	// one that is still open is not submitted, and stays when another one opens
+	start("R4")
+	start("R5")
+	open, err := s.PullReviews(ctx)
+	must(err)
+	item, err := s.InboxItem(ctx, 1)
+	must(err)
+	if len(open) != 2 || item.Submitted != "" {
+		t.Errorf("open reviews = %+v, submitted %q", open, item.Submitted)
+	}
 }
 
-// Only a submitted review with notes that were not sent is left, and only if the page has no Changes for its pull request.
+// Only a review that is over and has notes that were not sent is left, and only if the page has no Changes for its pull request.
 func TestLeftReviews(t *testing.T) {
 	const url = "https://github.com/Acme/Shop/pull/7" // the reviews and notes have it in lower case
 	item := InboxItem{URL: url, Kind: InboxPull, Reason: InboxReview, ProjectPath: "/p"}
@@ -117,11 +129,18 @@ func TestLeftReviews(t *testing.T) {
 			return err
 		}
 	}
+	second := func(rows map[string]int64, end ReviewEnd) func(*Store) error { // rows are the notes in it
+		return func(s *Store) error {
+			r := PullReview{ID: "R2", URL: url, Notes: []ReviewedNote{{Rows: rows}}}
+			return errors.Join(s.AddPullReview(t.Context(), r), s.EndPullReview(t.Context(), r, end))
+		}
+	}
 	for name, tt := range map[string]struct {
 		items []InboxItem
 		do    func(s *Store) error
 		end   ReviewEnd
 		open  bool
+		id    string // of the review that is left, R if empty
 		want  []string
 	}{
 		"in the inbox":           {items: []InboxItem{item}},
@@ -134,8 +153,14 @@ func TestLeftReviews(t *testing.T) {
 		"of a task, merged":      {items: []InboxItem{item}, do: ofTask("MERGED"), want: both},
 		"of a task, closed":      {do: ofTask("CLOSED"), want: both},
 		"own of a task, merged":  {items: []InboxItem{own}, do: ofTask("MERGED"), want: both},
-		"not submitted":          {open: true},
-		"lost":                   {end: ReviewLost},
+		"still open":             {open: true},
+		"lost":                   {end: ReviewLost, want: both},
+		"submitted, then lost":   {do: second(nil, ReviewLost), id: "R2", want: both},
+		"lost, then submitted":   {end: ReviewLost, do: second(nil, ReviewSubmitted), id: "R2", want: both},
+		"submitted, then cancelled with one of the notes": {do: second(map[string]int64{"a": 1}, ReviewDiscarded), id: "R2", want: both[1:]},
+		"lost, then open": {end: ReviewLost, do: func(s *Store) error {
+			return s.AddPullReview(t.Context(), PullReview{ID: "R2", URL: url})
+		}},
 		"one deleted": {do: func(s *Store) error {
 			_, err := s.SavePullNote(t.Context(), url, PullNote{ID: "a"}, PullNoteWrite{"p", 3, 1})
 			return err
@@ -168,7 +193,7 @@ func TestLeftReviews(t *testing.T) {
 			}
 			var got []string
 			for _, r := range p.Inbox.Left {
-				if r.ID != "R" || r.URL != strings.ToLower(url) {
+				if r.ID != cmp.Or(tt.id, "R") || r.URL != strings.ToLower(url) {
 					t.Errorf("review = %+v", r)
 				}
 				for _, n := range r.Notes {

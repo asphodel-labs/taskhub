@@ -124,6 +124,10 @@ func TestDiffEnds(t *testing.T) {
 		if notes, open := h.pullNotes(), h.open(); len(notes) != left || open != 0 {
 			t.Errorf("%s: notes %q, %d open reviews", reply, notes, open)
 		}
+		h.must(h.store.SavePull(t.Context(), 1, store.PullStatus{State: "MERGED"}, ""))
+		if got := h.state().Inbox.Left; len(got) != left {
+			t.Errorf("%s: left = %+v after the merge", reply, got)
+		}
 	}
 }
 

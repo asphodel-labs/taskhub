@@ -269,6 +269,9 @@ func (s *Store) Unblock(ctx context.Context, messageID, deliveryID int64) error 
 		if m.Resend {
 			return fmt.Errorf("message %d: %w", messageID, ErrNotUncertain)
 		}
+		if _, err := runIn(ctx, tx, d.RunID, RunStarting, RunActive); err != nil {
+			return err // it holds up nothing any more
+		}
 		reason := reasonDiscarded
 		if m.Recipient == ToRouter {
 			reason = reasonDiscardedRouter

@@ -816,12 +816,17 @@ export function mark(entry, held) {
  * agent of their task has ended. */
 export function heldUp(entries, lost = false) {
   const stopped = new Map(entries.filter((entry) => entry.holds_up).map(({ id, recipient, delivery }) => [recipient, { id, delivery }]));
+  const why = 'An earlier text may not have been read, and this one waits until you decide about it.';
+  const undecided = entries.some((entry) => entry.state === 'uncertain' && !entry.resending && entry.author === 'user' && entry.recipient === 'task');
   const held = new Map();
   const blocked = new Set(); // the readers for whom an earlier text waits, and says why
   for (const entry of entries) {
-    if (entry.state === 'queued' && (lost || stopped.has(entry.recipient))) {
-      held.set(entry.id, lost ? { why: 'The agent has ended. Start again opens a new session, and this text goes there.' }
-        : { why: 'An earlier text may not have been read, and this one waits until you decide about it.', by: stopped.get(entry.recipient) });
+    const ended = lost && entry.recipient === 'task';
+    if (entry.state === 'queued' && (ended || stopped.has(entry.recipient))) {
+      held.set(entry.id, ended ? { why: 'The agent has ended. Start again opens a new session, and this text goes there.' }
+        : { why, by: stopped.get(entry.recipient) });
+    } else if (entry.state === 'queued' && undecided && entry.recipient === 'task' && entry.author === 'system' && entry.kind === 'text') {
+      held.set(entry.id, { why }); // after Start again the hub's instruction also waits for a text of the ended session
     } else if (entry.state === 'queued' && blocked.has(entry.recipient) && !entry.reason) {
       held.set(entry.id, { why: 'It goes after your earlier text, which waits too.' });
     } else if (isBlocked(entry)) {

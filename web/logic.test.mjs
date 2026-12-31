@@ -495,6 +495,13 @@ test('texts that wait for a decision', () => {
   const held = logic.heldUp(list).get(2);
   assert.deepEqual(logic.mark(list[1], held).buttons.map(({ do: action, data }) => [action, data]), [['blocker', { id: 1, delivery: 7 }], ['unblock', { id: 1, delivery: 7 }]]);
   assert.deepEqual(logic.mark(list[1], logic.heldUp(list, true).get(2)).buttons, []); // only Start again helps
+  const reply = text({ id: 6, state: 'queued', recipient: 'router', author: 'agent' });
+  assert.equal(logic.heldUp([text({ id: 5, recipient: 'router', state: 'uncertain', delivery: 8, holds_up: true }), reply], true).get(6).by.id, 5);
+  const ended = { ...list[0], holds_up: false };
+  const instruction = logic.heldUp([ended, text({ id: 7, state: 'queued', author: 'system' }), list[1]]);
+  assert.deepEqual([...instruction.keys()], [7]);
+  assert.match(instruction.get(7).why, /until you decide/);
+  assert.equal(instruction.get(7).by, undefined);
 });
 
 test('what the router did', () => {

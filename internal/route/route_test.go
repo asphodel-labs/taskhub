@@ -758,7 +758,7 @@ func TestAskWithoutReply(t *testing.T) {
 	s.stop("")
 	agent.end()
 	s.handled(msg, "no")
-	s.ok("Its session ended without a reply", "ask", msg, "1", "how far?")
+	s.ok("It was closed without a reply", "ask", msg, "1", "how far?")
 	s.refused("no running session", "ask", msg, "1", "how far now?")
 	s.ok("finished", "done", msg) // the router can still finish it
 	s.handled(msg, "yes")

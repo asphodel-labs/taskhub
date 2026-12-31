@@ -298,7 +298,7 @@ func (c call) ask(ctx context.Context) (string, error) {
 	case store.QuestionAnswered:
 		text += " The agent has replied: " + q.Answer
 	case store.QuestionClosed:
-		text += " Its session ended without a reply. To ask the next session, word the question differently."
+		text += " It was closed without a reply. To ask again, word the question differently."
 	}
 	return text, nil
 }

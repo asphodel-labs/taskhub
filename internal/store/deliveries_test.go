@@ -583,6 +583,10 @@ func TestHoldsUp(t *testing.T) {
 	if holds() {
 		t.Error("the text of the ended run holds up others")
 	}
+	if err := s.Unblock(t.Context(), id, d.ID); !errors.Is(err, ErrRunNotActive) {
+		t.Errorf("Unblock after the run: %v, want ErrRunNotActive", err)
+	}
+	wantState(t, s, id, MessageUncertain)
 }
 
 func TestResendOfNoteWhileBusy(t *testing.T) {

@@ -657,7 +657,12 @@ func TestHubsStaySeparate(t *testing.T) {
 
 	// work has a new name in the config, and still runs under the old one
 	d.write(d.config)
+	calls := len(d.state().Calls)
 	d.up("work")
+	d.until("a start of the router", func() bool { // the hub does this itself, so it must not look like a call of the refused up
+		return slices.ContainsFunc(d.state().Calls[calls:], func(c string) bool { return strings.Contains(c, "--hub work launch router ") })
+	})
+	d.page("work")
 	d.write(strings.Replace(d.config, "[hubs.work]", "[hubs.job]", 1))
 	d.refused("job", false, "is used by the hub work")
 	other := d.freePort()

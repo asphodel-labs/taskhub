@@ -3,9 +3,11 @@ package launch
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 
+	"github.com/asphodel-labs/taskhub/internal/images"
 	"github.com/asphodel-labs/taskhub/internal/prompts"
 )
 
@@ -35,7 +37,7 @@ func (l Launcher) Router(ctx context.Context, runID string) error {
 	return l.launch(ctx, 0, runID, func() error { return l.startRouter(runID) })
 }
 
-// startRouter gives the router tools to read the hub's root and to call taskhub, and nothing else:
+// startRouter gives the router tools to read the hub's root and images and to call taskhub, and nothing else:
 // "dontAsk" refuses every call that no rule allows. The settings, hooks and MCP servers of the user
 // and of the projects are not loaded.
 func (l Launcher) startRouter(runID string) error {
@@ -44,8 +46,12 @@ func (l Launcher) startRouter(runID string) error {
 	if err != nil {
 		return fmt.Errorf("find the router's program: %w", err)
 	}
+	imageDir := filepath.Join(l.DataDir, images.Folder)
+	if err := os.MkdirAll(imageDir, 0o700); err != nil {
+		return err
+	}
 	command := prompts.Command(l.Binary, l.Hub.Name)
-	if err := saveFiles(l.DataDir, routerSettingsFile, routerSettings(command), routerPromptFile, prompts.Router(command)); err != nil {
+	if err := saveFiles(l.DataDir, routerSettingsFile, routerSettings(command, imageDir), routerPromptFile, prompts.Router(command)); err != nil {
 		return err
 	}
 	return l.Exec(Process{Path: program, Env: env, Dir: l.Hub.Root, Args: slices.Concat(l.Hub.RouterCommand, []string{
@@ -58,13 +64,14 @@ func (l Launcher) startRouter(runID string) error {
 	})})
 }
 
-// routerSettings returns the settings of a hub's router. There is no hook for permission requests,
+// routerSettings returns the settings of a hub's router. imageDir has the images of the hub: a Read rule like that of
+// the agents does not help here, because BlockReads is stronger. See docs/checks.md. There is no hook for permission requests,
 // because the router never asks for one.
-func routerSettings(command string) settings {
+func routerSettings(command, imageDir string) settings {
 	call, wait := hookCalls(command)
 	return settings{
 		EditorMode:  "normal", // the user's own setting is not loaded
-		Permissions: permissions{Allow: routerRules(command), BlockReads: true},
+		Permissions: permissions{Allow: routerRules(command), Directories: []string{imageDir}, BlockReads: true},
 		Hooks: map[string][]hookGroup{
 			"SessionStart":     group(call("start"), wait),
 			"UserPromptSubmit": group(call("prompt"), wait),

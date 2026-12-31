@@ -608,7 +608,7 @@ func TestImages(t *testing.T) {
 	id := d.send("work", 0, "Fix the page", d.upload("work", png+"1"))
 	router := d.router("work")
 	u := d.next(router, "Fix the page")
-	contains(t, "facts for the router", u.facts, "It has 1 image.")
+	shows("facts for the router", u.facts, png+"1")
 	u.run(fmt.Sprintf("start %d api 'Page'", id))
 	d.submit("work")
 	u.run(fmt.Sprintf("done %d", id))

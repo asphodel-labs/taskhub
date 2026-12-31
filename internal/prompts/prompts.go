@@ -77,7 +77,8 @@ func Facts(f store.PromptFacts, command string) string {
 func routerFacts(f store.PromptFacts) string {
 	head := fmt.Sprintf("taskhub: the prompt above is message %d, written by the user.", f.Message.ID)
 	if n := len(f.Message.Images); n > 0 {
-		head += fmt.Sprintf(" It has %s.", count(n, "image"))
+		// half of the limit, so that there is room for the actions
+		head = withList(head+fmt.Sprintf(" It has %s:", count(n, "image")), imageLines(f.Message), maxContext/2, "")
 	}
 	if len(f.Actions) == 0 {
 		return head
@@ -119,14 +120,10 @@ func taskFacts(f store.PromptFacts, command string) string {
 		reserved = units(leftOut(n, ""))
 	}
 	if n := len(f.Message.Images); n > 0 {
-		var paths []string
-		for _, image := range f.Message.Images {
-			paths = append(paths, "- "+image.Path)
-		}
 		for _, part := range parts {
 			reserved += units("\n\n" + part)
 		}
-		images := withList(fmt.Sprintf("taskhub: the user added %s to the prompt above:", count(n, "image")), paths,
+		images := withList(fmt.Sprintf("taskhub: the user added %s to the prompt above:", count(n, "image")), imageLines(f.Message),
 			maxContext-reserved, fmt.Sprintf(": run `%s history` to read their paths", command))
 		parts = slices.Insert(parts, 0, images)
 	}
@@ -139,6 +136,13 @@ func taskFacts(f store.PromptFacts, command string) string {
 		lines = append(lines, line)
 	}
 	return withList(strings.Join(parts, "\n\n"), lines, maxContext, "")
+}
+
+func imageLines(m store.Message) (lines []string) {
+	for _, image := range m.Images {
+		lines = append(lines, "- "+image.Path)
+	}
+	return lines
 }
 
 // withList adds as many lines as fit into limit, and says how many are left out. hint ends that

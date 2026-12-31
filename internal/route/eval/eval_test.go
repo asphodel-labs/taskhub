@@ -32,6 +32,7 @@ import (
 
 	"github.com/asphodel-labs/taskhub/internal/claudelog"
 	"github.com/asphodel-labs/taskhub/internal/config"
+	"github.com/asphodel-labs/taskhub/internal/images"
 	"github.com/asphodel-labs/taskhub/internal/launch"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
@@ -41,8 +42,14 @@ const caseTimeout = 5 * time.Minute
 //go:embed cases.json
 var casesJSON []byte
 
+// screenshot shows an error of shop-web: "TypeError: cart.total is undefined at renderSummary (checkout.js:48)".
+//
+//go:embed testdata/error.png
+var screenshot []byte
+
 // action is what the router must do. Text must be in the action's text, or be all of it, see whole. Pattern is a
 // regular expression for it, without regard to case. Without must not be in it or in the description of the new task.
+// Description is a regular expression for that description.
 type action struct {
 	Action  string `json:"action"`
 	Target  string `json:"target"` // project or task
@@ -51,8 +58,9 @@ type action struct {
 	Without string `json:"without"`
 	Later   bool   `json:"later"` // for the later message
 
-	message     int64
-	description string
+	Description string `json:"description"`
+
+	message int64
 }
 
 type routingCase struct {
@@ -60,6 +68,7 @@ type routingCase struct {
 	Message  string   `json:"message"`
 	Later    string   `json:"later"` // the user sends it while the router works on Message
 	Approval bool     `json:"approval"`
+	Image    bool     `json:"image"` // the message has the screenshot
 	Want     []action `json:"want"`
 }
 
@@ -102,8 +111,8 @@ func readCases(t *testing.T) (cases []routingCase) {
 // TestCases checks the file with the cases, without the model.
 func TestCases(t *testing.T) {
 	cases := readCases(t)
-	if len(cases) != 27 {
-		t.Errorf("%d cases, want 27", len(cases))
+	if len(cases) != 29 {
+		t.Errorf("%d cases, want 29", len(cases))
 	}
 	for _, c := range cases {
 		offers, answers := false, false
@@ -122,8 +131,10 @@ func TestCases(t *testing.T) {
 			if c.whole(a) && a.Text != message {
 				t.Errorf("%s: %q is not the whole message", c.Name, a.Text)
 			}
-			if _, err := regexp.Compile(a.Pattern); err != nil {
-				t.Errorf("%s: %v", c.Name, err)
+			for _, pattern := range []string{a.Pattern, a.Description} {
+				if _, err := regexp.Compile(pattern); err != nil {
+					t.Errorf("%s: %v", c.Name, err)
+				}
 			}
 		}
 		// a new task cannot get an offer, so the user gets an answer
@@ -278,7 +289,15 @@ func environ() []string {
 
 // route gives the router the message of a case, and compares what it did.
 func (h *hub) route(t *testing.T, c routingCase) {
-	message, err := h.Store.SendText(t.Context(), "", 0, c.Message, nil)
+	var attached []int64
+	if c.Image {
+		image, err := images.Save(h.DataDir, "error.png", screenshot)
+		must(t, err)
+		id, err := h.Store.AddAttachment(t.Context(), image.Name, image.MIME, image.Path)
+		must(t, err)
+		attached = append(attached, id)
+	}
+	message, err := h.Store.SendText(t.Context(), "", 0, c.Message, attached)
 	must(t, err)
 	var later int64
 	finished := errors.New("the router has finished")
@@ -339,13 +358,14 @@ func compare(done []action, messageID, later int64, c routingCase) (wrong []stri
 			want.message = later
 		}
 		pattern := regexp.MustCompile("(?is)" + want.Pattern)
+		description := regexp.MustCompile("(?is)" + want.Description)
 		i := slices.IndexFunc(left, func(got action) bool {
 			hasText := strings.Contains(strings.ToLower(got.Text), strings.ToLower(want.Text)) && pattern.MatchString(got.Text)
 			if c.whole(want) {
 				hasText = got.Text == want.Text
 			}
-			return got.Action == want.Action && got.Target == want.Target && got.message == want.message && hasText &&
-				(want.Without == "" || !strings.Contains(got.Text+"\n"+got.description, want.Without))
+			return got.Action == want.Action && got.Target == want.Target && got.message == want.message && hasText && description.MatchString(got.Description) &&
+				(want.Without == "" || !strings.Contains(got.Text+"\n"+got.Description, want.Without))
 		})
 		if i < 0 {
 			wrong = append(wrong, fmt.Sprintf("missing: %+v", want))
@@ -401,7 +421,7 @@ func (h *hub) actions(t *testing.T) (done []action) {
 		defer func() { err = errors.Join(err, rows.Close()) }()
 		for rows.Next() {
 			var a action
-			if err := rows.Scan(&a.Action, &a.Target, &a.Text, &a.message, &a.description); err != nil {
+			if err := rows.Scan(&a.Action, &a.Target, &a.Text, &a.message, &a.Description); err != nil {
 				return err
 			}
 			if a.Action == "start" {

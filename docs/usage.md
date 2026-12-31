@@ -32,7 +32,7 @@ The whole page works without a mouse. `?` shows all keys. While a text box has t
 
 ## Daily use
 
-**New task.** Write it in the box at the bottom. Enter sends, Shift+Enter starts a new line, and an image can be pasted. The router, a Claude session under the page, chooses the project and prepares a form. You need not name the project if the text makes it clear.
+**New task.** Write it in the box at the bottom. Enter sends, Shift+Enter starts a new line, and an image can be pasted. The router, a Claude session under the page, looks at your images, chooses the project and prepares a form. You need not name the project if the text makes it clear.
 
 **Check and submit it.** The form opens on the right side. No task and no session exist until you submit it.
 

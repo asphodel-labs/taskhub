@@ -2,6 +2,7 @@ package prompts
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -144,7 +145,7 @@ func TestFacts(t *testing.T) {
 			"taskhub: the prompt above is message 41, written by the user."},
 		{"router, images and actions", store.PromptFacts{Message: store.Message{ID: 41, Images: images},
 			Actions: []store.Action{{Action: "start", Target: "backend", Text: "fix", Result: `{"task":7}`}, {Action: "answer", Result: "{}"}}},
-			"taskhub: the prompt above is message 41, written by the user. It has 2 images.\n\n" +
+			"taskhub: the prompt above is message 41, written by the user. It has 2 images:\n- /data/1.png\n- /data/2.png\n\n" +
 				"Already done for this message:\n- start backend \"fix\", result: {\"task\":7}\n- answer, result: {}"},
 	}
 	for _, tt := range tests {
@@ -221,6 +222,24 @@ func TestFactsFitManyImages(t *testing.T) {
 				t.Errorf("wrong end: %q", got[len(got)-80:])
 			}
 		})
+	}
+}
+
+func TestRouterFactsFitManyImages(t *testing.T) {
+	f := store.PromptFacts{}
+	for i := range 400 {
+		f.Message.Images = append(f.Message.Images, store.Attachment{Path: fmt.Sprintf("/data/%d.png", i)})
+		f.Actions = append(f.Actions, store.Action{Action: "start", Text: strings.Repeat("🚀", 5000), Result: "{}"})
+	}
+	got := Facts(f, command)
+	if n := units(got); n > maxContext || n < maxContext-500 {
+		t.Errorf("%d units, want just below %d", n, maxContext)
+	}
+	images, actions, _ := strings.Cut(got, "\n\nAlready done for this message:\n- start")
+	for _, list := range []string{images, actions} {
+		if !regexp.MustCompile(`\n- and \d+ more$`).MatchString(list) {
+			t.Errorf("wrong end: %q", list[max(0, len(list)-80):])
+		}
 	}
 }
 

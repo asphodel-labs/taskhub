@@ -208,7 +208,7 @@ taskhub checks this:
 
 - It does not start with a config in which two hubs share a window, a port or a part of their roots.
 - A hub keeps its window and root, also after `down` and after a change of the config, until you move it or delete the window. No other hub can take them before.
-- The router can read only the hub's root, and cannot change files. It does not load your Claude settings, hooks and MCP servers.
+- The router can read only the hub's root and the images of the hub, and cannot change files. It does not load your Claude settings, hooks and MCP servers.
 - The page answers only on this Mac (`127.0.0.1`), and refuses requests from other web pages. The iPhone app of agterm reaches it through its own ssh connection.
 
 **This is not a sandbox.** The agents run as your user, with your Claude settings:

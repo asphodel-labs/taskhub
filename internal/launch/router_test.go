@@ -35,6 +35,10 @@ func TestRouterStartsClaude(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Exec = func(p Process) error {
+		// Claude ignores the folder if it does not exist yet
+		if info, err := os.Stat(filepath.Join(f.DataDir, "images")); err != nil || !info.IsDir() {
+			t.Errorf("no folder for images when Claude starts: %v", err)
+		}
 		if run := f.runNow(t); run.Claude.PID != os.Getpid() || run.State != store.RunStarting {
 			t.Errorf("run = %+v", run)
 		}
@@ -102,7 +106,7 @@ func TestRouterRefuses(t *testing.T) {
 }
 
 func TestRouterSettings(t *testing.T) {
-	data, err := json.Marshal(routerSettings("'/opt/bin dir/taskhub' --hub work"))
+	data, err := json.Marshal(routerSettings("'/opt/bin dir/taskhub' --hub work", "/data/images"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +136,7 @@ func TestRouterSettings(t *testing.T) {
 	}
 	want := map[string]any{
 		"editorMode": "normal", "promptSuggestionEnabled": false,
-		"permissions": map[string]any{"allow": allow, "blockReadsOutsideWorkingDirectories": true},
+		"permissions": map[string]any{"allow": allow, "additionalDirectories": []any{"/data/images"}, "blockReadsOutsideWorkingDirectories": true},
 		"hooks":       hooks,
 	}
 	if !reflect.DeepEqual(got, want) {

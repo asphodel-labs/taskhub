@@ -60,5 +60,9 @@
   {"name": "skill, project named", "message": "/worktree-cleanup in shop-web",
    "want": [{"action": "start", "target": "shop-web", "text": "/worktree-cleanup in shop-web"}]},
   {"name": "skill, no project", "message": "/worktree-cleanup",
-   "want": [{"action": "answer", "pattern": "project"}]}
+   "want": [{"action": "answer", "pattern": "project"}]},
+  {"name": "new work with the project only in the image", "message": "Fix this error", "image": true,
+   "want": [{"action": "start", "target": "shop-web", "text": "Fix this error", "description": "cart\\.total"}]},
+  {"name": "question about the image", "message": "Which function fails here?", "image": true,
+   "want": [{"action": "answer", "pattern": "renderSummary"}]}
 ]

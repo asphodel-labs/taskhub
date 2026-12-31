@@ -30,6 +30,8 @@ type settings struct {
 
 type permissions struct {
 	Allow []string `json:"allow"`
+	// Directories are folders that Claude may read like its working folder. It ignores one that does not exist when it starts.
+	Directories []string `json:"additionalDirectories,omitempty"`
 	// BlockReads refuses reads outside the working folder, by shell commands too.
 	BlockReads bool `json:"blockReadsOutsideWorkingDirectories,omitempty"`
 }

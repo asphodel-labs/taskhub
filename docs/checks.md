@@ -670,7 +670,7 @@ Run on 2026-12-29 with Claude Code 2.1.358.
 | 6 Active run and pane | `TestForeignSession`, `TestForeignSessionDoesNothing`, `TestUpDownArguments`, `TestSeparation` |
 | 7 Hub name in each request | `TestRoutesNeedHub`, `TestSwappedPorts`, `TestDemoAndHubOnOnePort` |
 | 8 Notes about other tasks | `TestSeparation` |
-| 9 Router reads only its root | `TestRouterOptions`, `TestRouterSettings`; live in "Reads outside the root" |
+| 9 Router reads only its root and the images of its hub | `TestRouterOptions`, `TestRouterSettings`; live in "Reads outside the root" and "Images of the user for the router" |
 
 Coverage of `internal/` without `internal/demo`, by all tests, also with the documents: 90.0% of the statements (`go test -coverpkg=… -coverprofile=… ./...`, then `go tool cover -func`).
 

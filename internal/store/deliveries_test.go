@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
 )
@@ -478,51 +479,109 @@ func TestResendCountsOnce(t *testing.T) {
 }
 
 // The user lets a text go without the one that may not have been read, for an agent and for the router.
-func TestDiscardBlocking(t *testing.T) {
+func TestUnblock(t *testing.T) {
 	for name, taskID := range map[string]int64{"agent": 1, "router": 0} {
 		t.Run(name, func(t *testing.T) {
 			s := newStore(t)
 			newTask(t, s)
-			other := activeRun(t, s, newTask(t, s))
-			kept := queue(t, s, 2, "other task")
-			markUncertain(t, s, pasted(t, s, other.RunID).ID)
 			c := activeRun(t, s, taskID)
 			lost := queue(t, s, taskID, "lost")
 			d := pasted(t, s, c.RunID)
 			markUncertain(t, s, d.ID)
-			next, last := queue(t, s, taskID, "next"), queue(t, s, taskID, "last")
+			next := queue(t, s, taskID, "next")
 			if err := claimBy(t, s, c, WayPaste); !errors.Is(err, ErrUnresolved) {
 				t.Errorf("claim before: %v, want ErrUnresolved", err)
 			}
-			if err := s.DiscardBlocking(t.Context(), last, d.ID); err != nil {
+			if err := s.Unblock(t.Context(), lost, d.ID); err != nil {
 				t.Fatal(err)
 			}
 			wantState(t, s, lost, MessageUnsent)
 			if !message(t, s, lost).Discarded() {
 				t.Error("the page is not told that the text may have been read")
 			}
-			wantState(t, s, kept, MessageUncertain)
 			if got := paste(t, s, c.RunID).MessageID; got != next {
-				t.Errorf("message %d goes first, want %d", got, next)
+				t.Errorf("message %d goes, want %d", got, next)
 			}
 		})
 	}
 }
 
-// A text that the user has already sent again is not given up.
-func TestDiscardBlockingAfterResend(t *testing.T) {
+func TestUnblockAfterResend(t *testing.T) {
 	s := newStore(t)
 	c := activeRun(t, s, newTask(t, s))
 	again := queue(t, s, 1, "again")
 	d := pasted(t, s, c.RunID)
 	markUncertain(t, s, d.ID)
-	next := queue(t, s, 1, "next")
 	resend(t, s, d)
-	if err := s.DiscardBlocking(t.Context(), next, d.ID); err != nil {
-		t.Fatal(err)
+	if err := s.Unblock(t.Context(), again, d.ID); !errors.Is(err, ErrNotUncertain) {
+		t.Errorf("Unblock: %v, want ErrNotUncertain", err)
 	}
 	if got := paste(t, s, c.RunID).MessageID; got != again {
-		t.Errorf("message %d goes first, want %d", got, again)
+		t.Errorf("message %d goes, want %d", got, again)
+	}
+}
+
+// Nobody waits for the reply to a request that the user has discarded, or for a discarded reply.
+func TestUnblockEndsRequest(t *testing.T) {
+	for _, reply := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reply: %v", reply), func(t *testing.T) {
+			s := newStore(t)
+			ctx := t.Context()
+			msg, router, agent := asked(t, s)
+			d, err := s.ClaimWake(ctx, agent, withReceipt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if reply {
+				if err := s.Reply(ctx, agent, 1, "half"); err != nil {
+					t.Fatal(err)
+				}
+				if d, err = s.ClaimWake(ctx, router, withReceipt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			markUncertain(t, s, d.ID)
+			wantHandled(t, s, msg, "")
+			if err := s.Unblock(ctx, d.MessageID, d.ID); err != nil {
+				t.Fatal(err)
+			}
+			wantHandled(t, s, msg, "no")
+			if e := chatEntry(t, s, msg); len(e.WaitsFor) != 0 || !e.Unfinished() {
+				t.Errorf("entry = %+v, want it unfinished, without a missing reply", e)
+			}
+			if err := s.Done(ctx, router, msg); err != nil {
+				t.Errorf("Done: %v", err)
+			}
+		})
+	}
+}
+
+// A text of an ended run holds up nothing.
+func TestHoldsUp(t *testing.T) {
+	s := newStore(t)
+	c := activeRun(t, s, newTask(t, s))
+	id := queue(t, s, 1, "lost")
+	d := pasted(t, s, c.RunID)
+	markUncertain(t, s, d.ID)
+	holds := func() bool {
+		t.Helper()
+		_, list, _, _, err := s.Conversation(t.Context(), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(list, func(e Entry) bool { return e.ID == id && e.HoldsUp })
+	}
+	if !holds() {
+		t.Error("the text of the live run holds up nothing")
+	}
+	resend(t, s, d)
+	if holds() {
+		t.Error("the text still holds up others after Resend")
+	}
+	mustExec(t, s, `UPDATE messages SET resend = 0`)
+	endRunNow(t, s, c.RunID)
+	if holds() {
+		t.Error("the text of the ended run holds up others")
 	}
 }
 

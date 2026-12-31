@@ -164,6 +164,7 @@ type entryJSON struct {
 	MayResend  bool         `json:"may_resend"`  // Resend
 	MayArrive  bool         `json:"may_arrive"`  // "It arrived"
 	MayDiscard bool         `json:"may_discard"` // Discard
+	HoldsUp    bool         `json:"holds_up"`    // other texts wait until the user decides about this one
 	Discarded  bool         `json:"discarded"`   // unsent, but it may have been read
 	Unfinished bool         `json:"unfinished"`  // Send again and Dismiss
 	Handled    string       `json:"handled"`     // empty while the router has not finished with it
@@ -276,7 +277,7 @@ func (s *Server) entriesJSON(entries []store.Entry, path string) ([]entryJSON, e
 	for _, e := range entries {
 		out := entryJSON{ID: e.ID, Task: e.TaskID, Recipient: e.Recipient, Author: e.Author, Kind: e.Kind, Text: e.Body, At: e.CreatedAt,
 			State: e.State, Reason: e.Reason, Images: []imageJSON{}, Question: e.QuestionID, Document: e.Document, Unsent: e.UnsentNotes, Asked: e.Asked, Answered: e.Answered, Offer: e.OfferID, Source: e.SourceID, Whole: e.Source,
-			Delivery: e.Delivery, Resending: e.Resend, MayResend: e.MayResend, MayArrive: e.MayArrive, MayDiscard: e.MayDiscard, Discarded: e.Discarded(), Unfinished: e.Unfinished(), Handled: e.Handled,
+			Delivery: e.Delivery, Resending: e.Resend, MayResend: e.MayResend, MayArrive: e.MayArrive, MayDiscard: e.MayDiscard, HoldsUp: e.HoldsUp, Discarded: e.Discarded(), Unfinished: e.Unfinished(), Handled: e.Handled,
 			WaitsFor: append([]int64{}, e.WaitsFor...), Actions: []actionJSON{}}
 		if e.Author == store.AuthorAgent || e.Author == store.AuthorRouter {
 			var err error

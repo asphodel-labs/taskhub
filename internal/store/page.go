@@ -80,6 +80,7 @@ type Entry struct {
 	MayResend  bool
 	MayArrive  bool   // "It arrived" is possible
 	MayDiscard bool   // Discard is possible
+	HoldsUp    bool   // other texts wait until the user decides about this one
 	Source     string // the user's whole message, if this is only a part of it
 	// UnsentNotes is the number of saved notes on the document of this question that no answer has sent, because the
 	// question closed without one.
@@ -331,6 +332,12 @@ func entryOf(ctx context.Context, tx *sql.Tx, id int64) (e Entry, err error) {
 			return e, err
 		}
 		e.MayResend, e.MayArrive, e.MayDiscard = reason == "" && !e.Resend, !reopened, reason != ""
+		if !e.Resend { // the text of an ended run holds up nothing
+			err := tx.QueryRowContext(ctx, `SELECT runs.state <> 'ended' FROM deliveries JOIN runs ON runs.id = run_id WHERE deliveries.id = ?`, e.Delivery).Scan(&e.HoldsUp)
+			if err != nil {
+				return e, fmt.Errorf("read the run of delivery %d: %w", e.Delivery, err)
+			}
+		}
 	}
 	if e.Author != AuthorUser {
 		return e, nil
@@ -372,9 +379,9 @@ func lastDelivery(ctx context.Context, tx *sql.Tx, messageID int64) (id int64, e
 }
 
 // missingReply joins the asks of the router that the agent has not answered, or whose answer is not proven to
-// have reached the router.
+// have reached the router. The user has discarded an unsent reply.
 const missingReply = `messages AS ask JOIN questions AS q ON q.id = ask.question_id AND q.source = 'router' AND (q.state = 'open'
-	OR EXISTS (SELECT 1 FROM messages AS reply WHERE reply.question_id = q.id AND reply.recipient = 'router' AND reply.state <> 'delivered'))`
+	OR EXISTS (SELECT 1 FROM messages AS reply WHERE reply.question_id = q.id AND reply.recipient = 'router' AND reply.state NOT IN ('delivered', 'unsent')))`
 
 // missingReplies returns the tasks whose agent was asked for a message of the user and has not replied, or
 // whose reply is not proven to have reached the router.

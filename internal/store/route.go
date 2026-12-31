@@ -251,7 +251,7 @@ func (s *Store) Done(ctx context.Context, c Caller, messageID int64) error {
 			EXISTS (SELECT 1 FROM messages JOIN questions ON questions.id = question_id
 				WHERE source_id = ?1 AND source = 'router' AND questions.state = 'open')
 			OR EXISTS (SELECT 1 FROM messages WHERE source_id = ?1 AND recipient = 'router' AND (state = 'queued' OR resend = 1)),
-			EXISTS (SELECT 1 FROM messages WHERE source_id = ?1 AND recipient = 'router' AND state <> 'delivered')`,
+			EXISTS (SELECT 1 FROM messages WHERE source_id = ?1 AND recipient = 'router' AND state NOT IN ('delivered', 'unsent'))`,
 			messageID).Scan(&missing, &unproven)
 		if err != nil {
 			return fmt.Errorf("find missing replies: %w", err)

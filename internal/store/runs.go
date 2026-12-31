@@ -677,7 +677,7 @@ func judgeRouterMessages(ctx context.Context, tx *sql.Tx) error {
 		AND NOT EXISTS (SELECT 1 FROM messages AS ask JOIN questions AS q ON q.id = ask.question_id
 			WHERE ask.source_id = m.id AND q.source = 'router' AND q.state = 'open')
 		AND NOT EXISTS (SELECT 1 FROM messages AS reply
-			WHERE reply.source_id = m.id AND reply.recipient = 'router' AND reply.author = 'agent' AND reply.state <> 'delivered')`)
+			WHERE reply.source_id = m.id AND reply.recipient = 'router' AND reply.author = 'agent' AND reply.state NOT IN ('delivered', 'unsent'))`)
 	return err
 }
 

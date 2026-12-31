@@ -488,14 +488,12 @@ test('marks of a message to the router', () => {
 });
 
 test('texts that wait for a decision', () => {
-  const list = [text({ id: 1, state: 'uncertain', delivery: 7 }), text({ id: 2, state: 'queued' }), text({ id: 3, state: 'queued', recipient: 'router' })];
+  const list = [text({ id: 1, state: 'uncertain', delivery: 7, holds_up: true }), text({ id: 2, state: 'queued' }), text({ id: 3, state: 'queued', recipient: 'router' })];
   assert.deepEqual([...logic.heldUp(list).keys()], [2]);
-  assert.equal(logic.heldUp([{ ...list[0], resending: true }, list[1]]).size, 0);
+  assert.equal(logic.heldUp([{ ...list[0], holds_up: false }, list[1]]).size, 0);
   assert.match(logic.heldUp([list[1]], true).get(2).why, /Start again/);
-  const several = [list[0], text({ id: 4, state: 'uncertain', delivery: 9 }), text({ id: 5, state: 'uncertain', delivery: 12, resending: true }), list[1]];
-  const held = logic.heldUp(several).get(2);
-  assert.deepEqual(held.by, { id: 1, delivery: 9 });
-  assert.deepEqual(logic.mark(list[1], held).buttons.map(({ do: action, data }) => [action, data]), [['blocker', { blocker: 1 }], ['unblock', { delivery: 9 }]]);
+  const held = logic.heldUp(list).get(2);
+  assert.deepEqual(logic.mark(list[1], held).buttons.map(({ do: action, data }) => [action, data]), [['blocker', { id: 1, delivery: 7 }], ['unblock', { id: 1, delivery: 7 }]]);
   assert.deepEqual(logic.mark(list[1], logic.heldUp(list, true).get(2)).buttons, []); // only Start again helps
 });
 

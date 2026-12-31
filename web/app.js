@@ -669,8 +669,8 @@ const actions = {
   arrived: ({ id, delivery }) => post(`/api/messages/${id}/arrived`, { delivery: Number(delivery) }),
   discard: ({ id, delivery }) => post(`/api/messages/${id}/discard`, { delivery: Number(delivery) }),
   unblock: ({ id, delivery }) => post(`/api/messages/${id}/unblock`, { delivery: Number(delivery) }),
-  blocker: ({ blocker }) => {
-    const entry = $('side').querySelector(`[data-key="m${blocker}"]`);
+  blocker: ({ id }) => {
+    const entry = $('side').querySelector(`[data-key="m${id}"]`);
     entry.scrollIntoView({ block: 'center' });
     entry.querySelector('.mark button')?.focus({ preventScroll: true });
     entry.animate({ outline: ['3px solid var(--yellow)', '3px solid transparent'] }, 2000);

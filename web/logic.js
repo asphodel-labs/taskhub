@@ -780,8 +780,8 @@ export function mark(entry, held) {
         return null; // about another task, and holds up nothing
       }
       if (held?.by) {
-        buttons.push({ do: 'blocker', label: 'Show that text', help: 'Goes to it. You can decide there what happens to it.', data: { blocker: held.by.id } },
-          { do: 'unblock', label: 'Send without it', help: 'Discards that text, so that all texts that wait can go. It stays here, marked as discarded.', data: { delivery: held.by.delivery } });
+        buttons.push({ do: 'blocker', label: 'Show that text', help: 'Goes to it. You can decide there what happens to it.', data: held.by },
+          { do: 'unblock', label: 'Send without it', help: 'Discards that text, so that all texts that wait can go. It stays here, marked as discarded.', data: held.by });
       }
       return { tone: 'wait', title: 'Waits', text: held?.why || entry.reason || `It goes to ${reader} as soon as possible.`, buttons, session: true };
     case 'sending':
@@ -812,14 +812,10 @@ export function mark(entry, held) {
 }
 
 /** Returns why texts cannot go now that would go otherwise, by the number of the text. by is there if the user must
- * decide first: the id of the first text to decide about, and the newest delivery of all of them. lost says that the
+ * decide first: the id and the delivery of the text to decide about. lost says that the
  * agent of their task has ended. */
 export function heldUp(entries, lost = false) {
-  const stopped = new Map(); // by the reader
-  for (const { id, recipient, delivery } of entries.filter((entry) => entry.state === 'uncertain' && !entry.resending)) {
-    const first = stopped.get(recipient);
-    stopped.set(recipient, { id: first?.id ?? id, delivery: Math.max(first?.delivery ?? 0, delivery) });
-  }
+  const stopped = new Map(entries.filter((entry) => entry.holds_up).map(({ id, recipient, delivery }) => [recipient, { id, delivery }]));
   const held = new Map();
   const blocked = new Set(); // the readers for whom an earlier text waits, and says why
   for (const entry of entries) {

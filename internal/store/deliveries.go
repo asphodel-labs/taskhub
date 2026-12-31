@@ -253,35 +253,34 @@ func (s *Store) Discard(ctx context.Context, messageID, deliveryID int64) error 
 	})
 }
 
-// DiscardBlocking gives up the uncertain messages that hold up a waiting one, so that it can go, also those that could
-// be sent again. One that already waits to be sent again stays. upTo is the newest attempt that the user saw: a later
-// one is not given up.
-func (s *Store) DiscardBlocking(ctx context.Context, messageID, upTo int64) error {
+// Unblock gives up an uncertain message, also one that could be sent again, so that the texts behind it can go. One
+// that already waits to be sent again stays. A request of the router is closed with it: nobody waits for the reply any
+// more. deliveryID is the attempt that the user saw.
+func (s *Store) Unblock(ctx context.Context, messageID, deliveryID int64) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
+		d, err := uncertainDelivery(ctx, tx, messageID, deliveryID)
+		if err != nil {
+			return err
+		}
 		m, err := getMessage(ctx, tx, messageID)
 		if err != nil {
 			return err
 		}
-		ids, err := queryInts(ctx, tx, `SELECT deliveries.id FROM deliveries JOIN messages ON messages.id = message_id
-			WHERE deliveries.state = 'uncertain' AND resend = 0 AND recipient = ?1 AND (?1 = 'router' OR task_id = ?2) AND deliveries.id <= ?3`,
-			m.Recipient, m.TaskID, upTo)
-		if err != nil {
-			return err
+		if m.Resend {
+			return fmt.Errorf("message %d: %w", messageID, ErrNotUncertain)
 		}
 		reason := reasonDiscarded
 		if m.Recipient == ToRouter {
 			reason = reasonDiscardedRouter
 		}
-		for _, id := range ids {
-			d, err := scanDelivery(tx.QueryRowContext(ctx, selectDelivery+` WHERE id = ?`, id))
-			if err != nil {
-				return err
-			}
-			if err := giveUp(ctx, tx, d, reason); err != nil {
-				return err
-			}
+		if err := giveUp(ctx, tx, d, reason); err != nil {
+			return err
 		}
-		return nil
+		if _, err := change(ctx, tx, "close request", `UPDATE questions SET state = 'closed', resolved_at = ?
+			WHERE id = ? AND source = 'router' AND state = 'open'`, nowMS(), m.QuestionID); err != nil {
+			return err
+		}
+		return judgeRouterMessages(ctx, tx)
 	})
 }
 

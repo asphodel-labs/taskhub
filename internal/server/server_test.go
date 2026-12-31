@@ -867,17 +867,16 @@ func TestUnblock(t *testing.T) {
 	c := h.active(h.newTask())
 	h.post(200, "/api/send", `{"key":"a","task":1,"text":"a"}`)
 	d := h.uncertain(c)
-	h.post(200, "/api/send", `{"key":"b","task":1,"text":"b"}`)
-	path := fmt.Sprintf("/api/messages/%d/unblock", h.task(1).Messages[1].ID)
-	h.post(204, path, `{"delivery":%d}`, d.ID-1) // the page did not show this attempt
-	if m := h.message(d.MessageID); m.State != store.MessageUncertain {
-		t.Errorf("message = %+v, want it uncertain", m)
+	if m := h.task(1).Messages[0]; !m.HoldsUp {
+		t.Errorf("message = %+v, want that it holds up others", m)
 	}
+	path := fmt.Sprintf("/api/messages/%d/unblock", d.MessageID)
+	h.post(409, path, `{"delivery":%d}`, d.ID+1)
 	h.post(204, path, `{"delivery":%d}`, d.ID)
-	if m := h.task(1).Messages[0]; m.State != store.MessageUnsent || !m.Discarded {
+	if m := h.task(1).Messages[0]; m.State != store.MessageUnsent || !m.Discarded || m.HoldsUp {
 		t.Errorf("message = %+v, want it discarded", m)
 	}
-	h.post(204, path, `{"delivery":%d}`, d.ID)
+	h.post(409, path, `{"delivery":%d}`, d.ID)
 	h.post(404, "/api/messages/99/unblock", `{"delivery":1}`)
 }
 

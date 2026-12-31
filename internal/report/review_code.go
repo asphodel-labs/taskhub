@@ -62,7 +62,8 @@ func (c Call) reviewCode(ctx context.Context) (string, error) {
 	return "The user sees the question, and the review in agterm. " + endTurn, nil
 }
 
-// closeReviews makes room for a new review: the older question is replaced, as with need.
+// closeReviews makes room for a new review: the older question is replaced, as with need. It saves the notes of the user
+// first, because a cancelled review gives none back. The hub adds them to the conversation. After an error it also closes the review.
 func (c Call) closeReviews(ctx context.Context, window *agterm.Window) error {
 	open, err := c.Store.CodeReviewsOf(ctx, c.Caller)
 	if err != nil {
@@ -73,7 +74,21 @@ func (c Call) closeReviews(ctx context.Context, window *agterm.Window) error {
 		if err := c.Store.CloseQuestion(ctx, r.QuestionID); err != nil {
 			return err
 		}
-		if err := window.CancelReview(ctx, r.ID); err != nil && !errors.Is(err, agterm.ErrRefused) {
+		now, err := window.Review(ctx, r.ID)
+		if errors.Is(err, agterm.ErrNoReview) || err == nil && now.State == agterm.ReviewCancelled {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		notes, replies := store.WrittenIn(now)
+		if err := c.Store.SaveCodeNotes(ctx, r, notes, replies); err != nil {
+			return err
+		}
+		if now.State == agterm.ReviewSubmitted {
+			continue
+		}
+		if err := window.CancelReview(ctx, r.ID); err != nil && !errors.Is(err, agterm.ErrRefused) { // a refusal: it is over
 			return err
 		}
 	}

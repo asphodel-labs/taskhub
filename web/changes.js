@@ -744,8 +744,8 @@ export function changesView(on, folds) {
       view.info = [text];
       drawHead();
     },
-    /** Opens the changes of a pull request. path is that of its actions in the hub. */
-    /** Opens the changes of a pull request. With send it asks at once whether the notes go to GitHub. */
+    /** Opens the changes of a pull request. path is that of its actions in the hub. With asks it asks at once whether the
+     * notes go to GitHub. */
     async show(path, url, asks = false) {
       view = { path, url, data: null, files: [], problem: '', info: null, busy: false };
       body.replaceChildren(h('div', { class: 'changes-top' }));

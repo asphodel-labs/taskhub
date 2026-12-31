@@ -19,7 +19,7 @@ The whole page works without a mouse. `?` shows all keys. While a text box has t
 | `gg` `G`, Ctrl+D Ctrl+U | Start and end, half a page down and up |
 | `i` | Text box |
 | `/` or Ctrl+F | Search. Enter goes to the first row found. Esc clears the search and goes back to the list |
-| Space, then a letter | `t` Tasks, `d` Done, `p` PRs, `i` Inbox, `c` Chat, `s` Stats, `n` new task, `u` next that needs you, `o` open the session, `r` read the document or the changes, `y` copy the link. After half a second a popup shows them |
+| Space, then a letter | `t` Tasks, `d` Done, `p` PRs, `i` Inbox, `c` Chat, `s` Stats, `n` new task, `u` next that needs you, `o` open the session, `r` read the document, the review or the changes, `y` copy the link. After half a second a popup shows them |
 | `:` | Commands: what the buttons do for the row with the cursor, the open task, document or changes. Type a part of the name, then Enter |
 | Esc | Close what is in front |
 | Tab, Shift+Tab | Next, previous button or link |
@@ -113,7 +113,7 @@ With the worktree goes its local branch, if its changes are in the main branch o
 - **Open review** shows it over the page. **Later** in agterm puts it back, and the card stays. Without the button you find it over the session of the agent.
 - The card shows how many notes you have written and how many of the agent's questions you have answered. The hub reads both every few seconds.
 - **Submit** in agterm sends the agent your notes and answers in one message, with path and lines. The same text is in the conversation. agterm wants an answer to each question, or a note on its file.
-- You can also answer in the text box of the task. Your notes and answers go with it, also when questions are open, and the review closes.
+- You can also answer in the text box of the task. Your notes and answers go with it, also when questions are open, and the review closes. What the hub had not read before that is only in the conversation.
 - **Cancel** tells the agent that you gave no answer. The notes are gone, after agterm has asked.
 - A submit is feedback. It approves no push, merge or publishing, and the agent is told so.
 - If the review closes in another way, such as with the session or because the agent asks something new, your notes so far are in the conversation. If a command submits it instead of you, the agent is told that it is not your answer.

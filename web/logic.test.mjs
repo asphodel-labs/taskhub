@@ -328,6 +328,9 @@ test('the commands of a task', () => {
   assert.deepEqual(namesOf({ task: task({ run, state: 'done', to_check: true, needs_you: true }) }).slice(0, 2), ['done', 'session']);
   const [read] = commands({ task: task({ run, questions: [question({ id: 6, document: 'plan.md' })] }) }, hubIs);
   assert.deepEqual([read.name, read.data], ['document', { do: 'document', task: '1', question: '6' }]); // its task may not be the open one
+  const ofCode = commands({ task: task({ run, questions: [question({ id: 6, review: 'main...HEAD' })] }) }, hubIs);
+  assert.deepEqual([ofCode[0].name, ofCode[0].data], ['review', { do: 'review', question: '6' }]);
+  assert.equal(byLeader(ofCode, leader.find(({ key }) => key === 'r').run), ofCode[0]);
   assert.ok(!namesOf({ task: task({ run }) }, { autopilot: true }).includes('autopilot'));
   assert.ok(namesOf({ task: task({ run, follows: true, follow: true }) }).includes('follow'));
   const done = { run, follows: true, state: 'done' };
@@ -890,6 +893,7 @@ test('when the page reads the document for the card', () => {
   assert.equal(logic.mustRead({ asked: 1, saves: 2 }, { saves: 2 }, false), false);
   assert.equal(logic.mustRead({ asked: 1, saves: 3 }, { saves: 2 }, false), true); // another page
   assert.equal(logic.mustRead({ asked: 1, saves: 3 }, { saves: 2 }, true), false); // what the user types here goes first
+  assert.equal(logic.mustRead({ asked: 1, saves: 0, review: 'main...HEAD' }, undefined, false), false); // it has no document
 });
 
 test('a save of the page itself is no reason to read the document again', () => {

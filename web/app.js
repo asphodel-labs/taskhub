@@ -157,8 +157,8 @@ async function poll() {
     }
     if (next) {
       followForms();
-      followDiff();
     }
+    followDiff();
     if (quiet() && !lastDay) {
       poll(); // at once, so that the journal is not seen first
       return;
@@ -1507,9 +1507,13 @@ function leaveChanges() {
   }
 }
 
-/** After the user has submitted the review that this page has opened, asks whether its notes go to GitHub. */
+/** Says whether something is open that nothing else may cover or replace by itself. */
+const isBusy = () => review.shown() || form.shown() || $('dialog').open || $('settings').open || !menu.hidden;
+
+/** After the user has submitted the review that this page has opened, asks whether its notes go to GitHub. While
+ * something else is open this waits: each poll tries again. */
 function followDiff() {
-  const item = diff && state.inbox.items.find(({ submitted }) => submitted === diff);
+  const item = diff && !isBusy() && state.inbox.items.find(({ submitted }) => submitted === diff);
   if (item) {
     diff = '';
     if (item.notes > 0) {
@@ -1598,7 +1602,7 @@ function followForms() {
     closeForm();
     say('This new task was submitted or discarded in another page.');
   }
-  const busy = review.shown() || form.shown() || $('dialog').open || $('settings').open || !menu.hidden || area.value.trim() !== '' || document.activeElement?.closest('input, select, .card');
+  const busy = isBusy() || area.value.trim() !== '' || document.activeElement?.closest('input, select, .card');
   const next = busy ? null : logic.formToOpen(fresh, taskID !== 0 || changes.shown());
   if (next) {
     openForm(next.id);

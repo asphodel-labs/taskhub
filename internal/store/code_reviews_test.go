@@ -56,6 +56,33 @@ func TestAnswerWithCodeNotes(t *testing.T) {
 	}
 }
 
+// The answer can come while the hub reads the review, so that the caller of SaveCodeNotes does not know of it.
+func TestCodeNotesAfterAnswer(t *testing.T) {
+	s := newStore(t)
+	r := codeReview(t, s, activeRun(t, s, newTask(t, s)), "R")
+	note := CodeNote{Path: "a.go", From: 3, To: 3, Text: "Why?"}
+	if err := errors.Join(s.SaveCodeNotes(t.Context(), r, []CodeNote{note}, []CodeReply{{Question: 1, Text: "Red"}}), s.Answer(t.Context(), r.QuestionID, AuthorUser, "Change it")); err != nil {
+		t.Fatal(err)
+	}
+	answered := lastMessage(t, s)
+	// what went with the answer is not new, also if agterm now gives an empty list instead of none
+	if err := s.SaveCodeNotes(t.Context(), r, []CodeNote{note}, []CodeReply{{Question: 1, Picks: []string{}, Text: "Red"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := lastMessage(t, s); got.ID != answered.ID {
+		t.Errorf("another message: %q", got.Body)
+	}
+	for range 2 { // the second time nothing is new
+		if err := s.SaveCodeNotes(t.Context(), r, []CodeNote{{Path: "b.go", Text: "Split it."}, note}, []CodeReply{{Question: 1, Picks: []string{"Blue"}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const want = "The question was over before you sent this review, so the agent did not get this.\n\nAnswers on main...HEAD:\n\n## a.go, lines 2-5\nQuestion: Which?\nAnswer: Blue\n\nNotes on main...HEAD:\n\n## b.go, whole file\nSplit it."
+	if got := lastMessage(t, s); got.ID != answered.ID+1 || got.Recipient != ToUser || got.Body != want {
+		t.Errorf("message = %+v\nwant one for the user: %q", got, want)
+	}
+}
+
 func TestReplacedCodeReview(t *testing.T) {
 	s := newStore(t)
 	c := activeRun(t, s, newTask(t, s))

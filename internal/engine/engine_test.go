@@ -148,7 +148,13 @@ func (w *world) Run(ctx context.Context, stdin, name string, args ...string) (st
 		return "secret\n", "", 0, nil
 	}
 	if args[0] == "review" {
-		if w.reviews = append(w.reviews, args[1]+" "+args[2]); args[1] == "show" && !strings.HasPrefix(w.review, "{") {
+		w.reviews = append(w.reviews, args[1]+" "+args[2])
+		if w.before != nil {
+			if err := w.before(args[0] + " " + args[1]); err != nil {
+				return `{"ok":false,"error":"` + err.Error() + `"}`, "", 1, nil
+			}
+		}
+		if args[1] == "show" && !strings.HasPrefix(w.review, "{") {
 			return `{"ok":false,"error":"` + w.review + `"}`, "", 1, nil
 		}
 		return `{"ok":true,"result":{"review":` + cmp.Or(w.review, "{}") + `}}`, "", 0, nil

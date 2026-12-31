@@ -8,7 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
+	"strconv"
 	"strings"
+
+	"github.com/asphodel-labs/taskhub/internal/agterm"
 )
 
 //go:embed code_reviews.sql
@@ -40,6 +44,21 @@ type CodeReply struct {
 	Question int      `json:"question"` // its position in Asked, from 1
 	Picks    []string `json:"picks"`
 	Text     string   `json:"text"`
+}
+
+// WrittenIn returns the notes of the user in a review of agterm, and the answers to its questions.
+func WrittenIn(r agterm.Review) (notes []CodeNote, replies []CodeReply) {
+	for _, n := range r.Notes {
+		notes = append(notes, CodeNote{Path: n.Path, Old: n.Side == "old", From: n.First, To: n.Last, Text: n.Text})
+	}
+	for _, a := range r.Replies {
+		number, err := strconv.Atoi(strings.TrimPrefix(a.Card, "A"))
+		if err != nil || a.Deferred || len(a.Picks) == 0 && strings.TrimSpace(a.Text) == "" {
+			continue
+		}
+		replies = append(replies, CodeReply{Question: number, Picks: a.Picks, Text: a.Text})
+	}
+	return notes, replies
 }
 
 // place names the lines as the user and the agent read them.
@@ -86,6 +105,28 @@ func (r CodeReview) text(open bool) string {
 		}
 	}
 	return strings.Join(parts, "\n\n")
+}
+
+// added returns only the notes and answers that r does not have, and the questions of these answers.
+func (r CodeReview) added(notes []CodeNote, replies []CodeReply) CodeReview {
+	out := CodeReview{QuestionID: r.QuestionID, Name: r.Name}
+	for _, n := range notes {
+		if !slices.Contains(r.Notes, n) {
+			out.Notes = append(out.Notes, n)
+		}
+	}
+	for i, q := range r.Asked {
+		for _, a := range replies {
+			isSame := func(b CodeReply) bool {
+				return a.Question == b.Question && a.Text == b.Text && slices.Equal(a.Picks, b.Picks)
+			}
+			if a.Question == i+1 && !slices.ContainsFunc(r.Replies, isSame) {
+				out.Asked = append(out.Asked, q)
+				out.Replies = append(out.Replies, CodeReply{Question: len(out.Asked), Picks: a.Picks, Text: a.Text})
+			}
+		}
+	}
+	return out
 }
 
 func addCodeReview(ctx context.Context, tx *sql.Tx, questionID int64, r CodeReview) error {
@@ -145,12 +186,39 @@ func codeReviewOf(ctx context.Context, q querier, questionID int64) (CodeReview,
 	return reviews[0], nil
 }
 
-// SaveCodeNotes keeps what the user has written in a review so far.
+// SaveCodeNotes keeps what the user has written in a review so far. If a text of the user has answered the question, the
+// notes saved until then went with it, and only what is new is added to the conversation.
 func (s *Store) SaveCodeNotes(ctx context.Context, old CodeReview, notes []CodeNote, replies []CodeReply) error {
 	if len(notes)+len(old.Notes) == 0 && len(replies)+len(old.Replies) == 0 || reflect.DeepEqual(notes, old.Notes) && reflect.DeepEqual(replies, old.Replies) {
 		return nil
 	}
-	return s.write(ctx, func(tx *sql.Tx) error { return saveCodeNotes(ctx, tx, old.QuestionID, notes, replies) })
+	return s.write(ctx, func(tx *sql.Tx) error {
+		saved, err := codeReviewOf(ctx, tx, old.QuestionID) // the answer can be newer than old
+		if err != nil {
+			return err
+		}
+		if saved.State == QuestionAnswered {
+			if err := addUnsent(ctx, tx, saved.added(notes, replies)); err != nil {
+				return err
+			}
+		}
+		return saveCodeNotes(ctx, tx, old.QuestionID, notes, replies)
+	})
+}
+
+// addUnsent adds the notes and answers of a review to the conversation, if there are any. The agent does not get them.
+func addUnsent(ctx context.Context, tx *sql.Tx, r CodeReview) error {
+	text := r.text(false)
+	if text == "" {
+		return nil
+	}
+	q, err := getQuestion(ctx, tx, r.QuestionID)
+	if err != nil {
+		return err
+	}
+	_, err = addMessage(ctx, tx, Message{TaskID: q.TaskID, Recipient: ToUser, Author: AuthorSystem, Kind: KindNote, State: MessageShown,
+		Body: "The question was over before you sent this review, so the agent did not get this.\n\n" + text})
+	return err
 }
 
 func saveCodeNotes(ctx context.Context, tx *sql.Tx, questionID int64, notes []CodeNote, replies []CodeReply) error {
@@ -176,8 +244,9 @@ const (
 	CodeLost                           // closed without the user
 )
 
-// EndCodeReview answers the question of a review that is over. The caller has saved its last notes. If a text of the user
-// has answered the question, they went with that. If the question was closed in another way, they are only added to the conversation.
+// EndCodeReview answers the question of a review that is over. The caller has saved its last notes, if agterm still had them.
+// If a text of the user has answered the question, there is nothing left to do, see SaveCodeNotes. If the question was
+// closed in another way, the notes are only added to the conversation.
 func (s *Store) EndCodeReview(ctx context.Context, questionID int64, end CodeReviewEnd) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
 		r, err := codeReviewOf(ctx, tx, questionID)
@@ -196,11 +265,7 @@ func (s *Store) EndCodeReview(ctx context.Context, questionID int64, end CodeRev
 		case q.State == QuestionAnswered:
 			return nil
 		case q.State == QuestionClosed:
-			if text := r.text(false); text != "" {
-				_, err = addMessage(ctx, tx, Message{TaskID: q.TaskID, Recipient: ToUser, Author: AuthorSystem, Kind: KindNote, State: MessageShown,
-					Body: "The review was closed before you sent it, so the agent did not get this.\n\n" + text})
-			}
-			return err
+			return addUnsent(ctx, tx, r)
 		case end == CodeSubmitted:
 			return answer(ctx, tx, questionID, AuthorUser, "I have submitted my review of "+r.Name+". It approves no push, merge or publishing.")
 		case end == CodeCancelled: // agterm has asked whether to discard the notes

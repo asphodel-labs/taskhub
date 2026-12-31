@@ -703,8 +703,9 @@ export const firstOpen = (questions, notes) => questions.findIndex((question, in
 
 /** Says whether the page must read the document of an open question for its card: it has questions, and the page does not
  * know them yet or another page has changed the notes. What this page has not saved yet goes first. known is what the page
- * has read, with saves from the question as it was then. takeNotes adds the page's own saves to it. */
-export const mustRead = ({ asked, saves }, known, unsaved) => asked > 0 && (!known || known.saves !== saves && !unsaved);
+ * has read, with saves from the question as it was then. takeNotes adds the page's own saves to it. The questions in a
+ * review of agterm have no document. */
+export const mustRead = ({ asked, saves, review }, known, unsaved) => !review && asked > 0 && (!known || known.saves !== saves && !unsaved);
 
 /** Returns the button that sends what the user has done in a question's card: {label, action, disabled}. written is the
  * number of answers and notes on the document, picked the picked answer to the question itself, or -1. */

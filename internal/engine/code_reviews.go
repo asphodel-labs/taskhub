@@ -4,15 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
-	"strings"
 
 	"github.com/asphodel-labs/taskhub/internal/agterm"
 	"github.com/asphodel-labs/taskhub/internal/store"
 )
 
 // codeReviews reads the reviews that agents have opened in agterm: a cancelled one gives no notes back. It answers the
-// question of one that is over, and closes one whose question is over.
+// question of one that is over, and closes one whose question is over, after it has saved the notes in it.
 func (e *Engine) codeReviews(ctx context.Context) error {
 	reviews, err := e.Store.CodeReviews(ctx)
 	if err != nil {
@@ -28,13 +26,6 @@ func (e *Engine) codeReviews(ctx context.Context) error {
 }
 
 func (e *Engine) codeReview(ctx context.Context, r store.CodeReview) error {
-	if r.State != store.QuestionOpen {
-		err := e.window.CancelReview(ctx, r.ID)
-		if err != nil && !errors.Is(err, agterm.ErrRefused) { // a refusal: it is over
-			return err
-		}
-		return e.Store.EndCodeReview(ctx, r.QuestionID, store.CodeLost)
-	}
 	now, err := e.window.Review(ctx, r.ID)
 	if errors.Is(err, agterm.ErrNoReview) {
 		return e.Store.EndCodeReview(ctx, r.QuestionID, store.CodeLost)
@@ -51,23 +42,22 @@ func (e *Engine) codeReview(ctx context.Context, r store.CodeReview) error {
 	case now.By != agterm.ByUser:
 		end = store.CodeByCommand
 	}
-	notes, replies := fromReview(now)
-	if err := e.Store.SaveCodeNotes(ctx, r, notes, replies); err != nil || now.State != agterm.ReviewSubmitted {
+	notes, replies := store.WrittenIn(now)
+	if err := e.Store.SaveCodeNotes(ctx, r, notes, replies); err != nil {
 		return err
 	}
-	return e.Store.EndCodeReview(ctx, r.QuestionID, end)
-}
-
-func fromReview(r agterm.Review) (notes []store.CodeNote, replies []store.CodeReply) {
-	for _, n := range r.Notes {
-		notes = append(notes, store.CodeNote{Path: n.Path, Old: n.Side == "old", From: n.First, To: n.Last, Text: n.Text})
-	}
-	for _, a := range r.Replies {
-		number, err := strconv.Atoi(strings.TrimPrefix(a.Card, "A"))
-		if err != nil || a.Deferred || len(a.Picks) == 0 && strings.TrimSpace(a.Text) == "" {
-			continue
+	if now.State != agterm.ReviewSubmitted {
+		if r.State == store.QuestionOpen {
+			return nil
 		}
-		replies = append(replies, store.CodeReply{Question: number, Picks: a.Picks, Text: a.Text})
+		err := e.window.CancelReview(ctx, r.ID)
+		if errors.Is(err, agterm.ErrRefused) { // it has ended since it was read: the next pass reads what the user has sent
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		end = store.CodeLost
 	}
-	return notes, replies
+	return e.Store.EndCodeReview(ctx, r.QuestionID, end)
 }

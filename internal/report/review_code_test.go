@@ -17,7 +17,8 @@ import (
 // reviewer is agtermctl. It opens the review R, or gives a refusal.
 type reviewer struct {
 	refusal string
-	old     bool // it does not know reviews
+	old     bool   // it does not know reviews
+	review  string // what "review show" gives, or a refusal
 	calls   []string
 	dir     string
 	cards   string
@@ -29,6 +30,10 @@ func (r *reviewer) Run(ctx context.Context, _, name string, args ...string) (str
 	switch {
 	case r.old:
 		return "", "Error: Unexpected argument 'open'", 64, nil
+	case args[1] == "show" && !strings.HasPrefix(r.review, "{"):
+		return `{"ok":false,"error":"` + r.review + `"}`, "", 1, nil
+	case args[1] == "show":
+		return `{"ok":true,"result":{"review":` + r.review + `}}`, "", 0, nil
 	case args[1] != "open":
 		return `{"ok":true,"result":{}}`, "", 0, nil
 	case r.refusal != "":
@@ -70,9 +75,9 @@ func TestReviewCode(t *testing.T) {
 	}
 
 	// a second one replaces it, here of a folder
-	r.calls = nil
+	r.calls, r.review = nil, `{"state":"open"}`
 	s.ok("review-code", "And this?", "--folder", dir, "--at", "c.go:2: Why?")
-	if want := []string{"agtermctl review cancel R1", "agtermctl review open --folder"}; !slices.Equal(r.calls, want) {
+	if want := []string{"agtermctl review show R1", "agtermctl review cancel R1", "agtermctl review open --folder"}; !slices.Equal(r.calls, want) {
 		t.Errorf("calls = %q, want %q", r.calls, want)
 	}
 	if strings.Contains(r.cards, "side") {
@@ -82,6 +87,47 @@ func TestReviewCode(t *testing.T) {
 		if q, err := s.store.Question(t.Context(), id); err != nil || q.State != want {
 			t.Errorf("question %d = %+v, %v, want %s", id, q, err, want)
 		}
+	}
+}
+
+// The user has written into the older review since the hub read it last, or the hub does not run.
+func TestReviewCodeKeepsNotes(t *testing.T) {
+	const (
+		show, cancel = "agtermctl review show R1", "agtermctl review cancel R1"
+		again        = "agtermctl review open --diff"
+	)
+	for name, tt := range map[string]struct {
+		review string
+		want   string // the text of the saved note
+		calls  []string
+	}{
+		"open":      {`{"state":"open","draft":{"notes":[{"anchor":{"path":"a.go"},"text":"Why?"}]}}`, "Why?", []string{show, cancel, again}},
+		"submitted": {`{"state":"submitted","answer":{"by":"user","notes":[{"path":"a.go","text":"Why?"}]}}`, "Why?", []string{show, again}},
+		"cancelled": {`{"state":"cancelled","answer":{"by":"user"}}`, "Draft", []string{show, again}},
+		"forgotten": {"review.show: no such review: R1", "Draft", []string{show, again}},
+		"no answer": {"busy", "Draft", []string{show}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, r := newSession(t, false), &reviewer{}
+			s.env.Git = r
+			s.ok("review-code", "Right?", "--diff", "a")
+			old, err := s.store.CodeReview(t.Context(), 1)
+			if err = errors.Join(err, s.store.SaveCodeNotes(t.Context(), old, []store.CodeNote{{Path: "a.go", Text: "Draft"}}, nil)); err != nil {
+				t.Fatal(err)
+			}
+			r.calls, r.review = nil, tt.review
+			if _, err := s.run("review-code", "And this?", "--diff", "a"); (err != nil) != (name == "no answer") {
+				t.Errorf("review-code: %v", err)
+			}
+			if !slices.Equal(r.calls, tt.calls) {
+				t.Errorf("calls = %q, want %q", r.calls, tt.calls)
+			}
+			// the engine then ends it, and closes it in agterm if it is still open
+			left, err := s.store.CodeReviews(t.Context())
+			if err != nil || len(left) == 0 || left[0].QuestionID != 1 || left[0].State != store.QuestionClosed || len(left[0].Notes) != 1 || left[0].Notes[0].Text != tt.want {
+				t.Errorf("reviews = %+v, %v, want the first one for the engine with the note %q", left, err, tt.want)
+			}
+		})
 	}
 }
 

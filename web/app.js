@@ -413,7 +413,7 @@ const reviewOf = ({ id, asked: count }) => (count > 0 ? reviews.get(id) ?? null 
 function pickOf(question) {
   const known = reviewOf(question);
   return { at: question.recommended ?? 0, picked: -1, sending: running.has(`reply${question.id}`) || (known?.sending ?? false),
-    notes: logic.noteLine(question, known ? { text: known } : noteDrafts.get(question.id)), places: known?.questions ?? [], written: known?.notes.length ?? 0, ...picks.get(question.id) };
+    notes: logic.noteLine(question, known ? { text: known } : noteDrafts.get(question.id)), places: known?.questions ?? [], written: known?.notes.length ?? 0, merged: known?.merged ?? false, ...picks.get(question.id) };
 }
 
 const receipts = logic.receipts((_, upTo) => post('/api/chat/read', { message: upTo }));
@@ -740,7 +740,7 @@ const actions = {
   'send-notes': async ({ question }) => {
     review.finish();
     await answer(Number(question), '');
-    if (review.shown()) {
+    if (review.shown()?.question === Number(question)) { // from the card, the user can have opened another one
       closeDocument();
       toEnd();
     }
@@ -851,8 +851,9 @@ async function act(data) {
   } catch (error) {
     if (!closed) {
       const reason = logic.refusal(error, false);
-      if (review.shown()) {
-        review.shown().problem = reason;
+      const opened = review.shown();
+      if (opened && Number(data.question ?? opened.question) === opened.question) {
+        opened.problem = reason;
       } else {
         say(reason, true, place);
       }
@@ -1031,10 +1032,11 @@ $('side').addEventListener('input', ({ target }) => {
   }
 });
 
-/** Handles a key in the field for own words of a question in a document. Returns false if the field takes it. */
+/** Handles a key in the field for own words of a question in a document: Esc and Cmd+Enter go back to the question. Returns
+ * false for every other key. Tab is one of them: it goes on to the next question, and to the button that sends. */
 function pressWords(event, key) {
   const place = event.target.closest('#side .review-question');
-  const leaves = place !== null && (key === 'Escape' || key === 'Tab' || event.key === 'Enter' && event.metaKey);
+  const leaves = place !== null && (key === 'Escape' || event.key === 'Enter' && event.metaKey);
   if (leaves) {
     focusPlace(stopOf(place));
   }
@@ -1234,12 +1236,17 @@ const review = reader({
 });
 
 /** Reads the document of a question. Notes that the hub does not have yet are newer than those that it has. saves is from
- * the question, as the page knew it before. */
+ * the question, as the page knew it before. Returns null if the user has changed or sent the notes in the meantime: what
+ * was read can be older than they are. */
 async function readDocument(question, saves) {
+  const known = reviews.get(question);
+  const number = known?.number;
   await noteDrafts.flush(question);
   const { name, html, notes, questions, open } = await (await get(`/api/documents/${question}`)).json();
+  if (reviews.get(question) !== known || known?.number !== number || known?.sending) {
+    return null;
+  }
   const waiting = noteDrafts.get(question);
-  const known = reviews.get(question);
   return { ...logic.pageNotes(notes, waiting), question, name, html, questions, open, saves, at: known?.at ?? 0, sending: false, problem: waiting ? notesProblem(question) : '', merged: known?.merged ?? false };
 }
 
@@ -1252,11 +1259,10 @@ async function readReviews(task) {
     if (review.shown()?.question === id || known?.sending || !logic.mustRead(question, known, noteDrafts.get(id) !== null)) {
       return false;
     }
-    const number = known?.number;
     try {
       const fresh = await readDocument(id, saves);
-      if (closed || !fresh.open || reviews.get(id) !== known || known?.number !== number || known?.sending) {
-        return false; // the user has gone on in the meantime
+      if (closed || !fresh?.open) {
+        return false;
       }
       reviews.set(id, fresh);
       return true;
@@ -1269,9 +1275,17 @@ async function readReviews(task) {
 
 async function openDocument(question) {
   const task = taskID;
-  const opened = await readDocument(question, questionOf(question)?.saves);
-  if (closed || task !== taskID) {
-    return;
+  let opened = null;
+  for (let reads = 0; !opened; reads += 1) {
+    const isSent = reviews.get(question)?.sending;
+    if (isSent || reads === 3) { // the user can go on typing in the card
+      tell(isSent ? 'Your answers are being sent. Open the document after that.' : 'Your answers changed while the document was read. Open it again.');
+      return;
+    }
+    opened = await readDocument(question, questionOf(question)?.saves);
+    if (closed || task !== taskID) {
+      return;
+    }
   }
   if (opened.open || noteDrafts.get(question)) {
     reviews.set(question, opened);
@@ -2101,6 +2115,9 @@ const keys = keyboard({
   },
   write(node) {
     const place = node.closest('#side .review-question');
+    if (place) {
+      touch(placeOf(place).id);
+    }
     (place ? place.querySelector('textarea') : form.shown() ? $('task-form').elements.description : area).focus();
   },
   back() {

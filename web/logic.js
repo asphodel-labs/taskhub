@@ -460,7 +460,8 @@ export function leaveBox(key, { isListed, picks, isFixed }) {
   return picks ? '' : key === 'Shift+Tab' ? 'list' : key === 'Tab' && !isFixed ? 'side' : '';
 }
 
-/** Says whether a key goes away from a question. Autopilot may go on with it then. */
+/** Says whether a key goes away from a question. Autopilot may go on with it then. i can also go to
+ * the field of a question in a document: what goes there takes the question over. */
 export const isLeaving = (key) => ['ArrowLeft', '[', ']', 'Tab', 'Shift+Tab', 'Escape', ' ', ':', '?', '/', '^f', '^n', 'i'].includes(key);
 
 /** Returns the text of the button that marks a draft as ready or makes a pull request a draft. */

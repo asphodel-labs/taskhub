@@ -25,7 +25,7 @@ The whole page works without a mouse. `?` shows all keys. While a text box has t
 | Tab, Shift+Tab | Next, previous button or link |
 
 - On an answer Enter picks it, and a second Enter sends it. In a document Enter only picks: `:send` sends all answers and notes.
-- At a question about lines of a document, also in the task, Enter only picks too. `i` goes to the field for your own words, and Tab or Esc leaves it. In the task, Option+1 to 9 pick an answer to the whole document.
+- At a question about lines of a document, also in the task, Enter only picks too. `i` goes to the field for your own words, and Esc leaves it. Tab leaves it too: in the task it goes on to the next question, and at the end to the button that sends. In the task, Option+1 to 9 pick an answer to the whole document.
 - In changes Enter writes a note on the line. `v` marks a line first: the note is then for all lines from there.
 - Letters count by their place on a US keyboard, so they also work with another layout, such as a Cyrillic one.
 - Moving through the answers keeps the question from autopilot. A key that only leaves the question does not.

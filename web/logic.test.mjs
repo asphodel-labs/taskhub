@@ -236,7 +236,7 @@ test('which keys leave the text box', () => {
 });
 
 test('which keys leave a question to autopilot', () => {
-  assert.deepEqual(['ArrowLeft', '[', ']', 'Tab', 'Escape', ' ', ':', '?', '/', '^f', '^n'].filter((key) => !logic.isLeaving(key)), []);
+  assert.deepEqual(['ArrowLeft', '[', ']', 'Tab', 'Escape', ' ', ':', '?', '/', '^f', '^n', 'i'].filter((key) => !logic.isLeaving(key)), []);
   assert.deepEqual(['ArrowDown', 'ArrowUp', 'Enter', '^d', 'g', ''].filter(logic.isLeaving), []);
 });
 

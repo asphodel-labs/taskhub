@@ -278,8 +278,9 @@ export function taskHead({ task, messages, time, autopilot, described }) {
 }
 
 /** Makes the conversation of a task, with a card for everything that waits for the user at its end. state(question) is
- * what the user has done in its card: {at, picked, sending, notes, places, written}, where places are the questions in its
- * document and written is how many answers and notes the user has on it. notes(entry) says what became of the notes on its document. */
+ * what the user has done in its card: {at, picked, sending, notes, places, written, merged}, where places are the questions in its
+ * document, written is how many answers and notes the user has on it, and merged says that another page has changed them too.
+ * notes(entry) says what became of the notes on its document. */
 export function conversation({ task, messages, time, autopilot, state, notes }) {
   const asked = new Map(messages.filter(logic.isAsked).map((entry) => [entry.question, entry]));
   const held = logic.heldUp(messages, task.state === 'lost');
@@ -381,7 +382,7 @@ const actionList = (actions, whole) => (actions.length === 0 ? null : h('ul', { 
 const documentLine = (question, name, notes) => h('div', { class: 'line document', 'data-key': 'document' }, button('Open document', 'document', { question }),
   h('span', { class: 'name' }, name), notes ? h('span', { class: 'chip' }, notes) : null);
 
-function questionCard(question, task, entry, time, autopilot, { at, picked, sending, notes, places, written }) {
+function questionCard(question, task, entry, time, autopilot, { at, picked, sending, notes, places, written, merged }) {
   const { id, options, source } = question;
   const send = logic.sendButton({ asked: places.length, picked, written, sending });
   const title = `question${id}`;
@@ -396,6 +397,7 @@ function questionCard(question, task, entry, time, autopilot, { at, picked, send
       h('span', { class: 'help' }, options.length === 0 ? 'This can be answered only there.' : 'Shows the whole screen of the second agent.')) : null,
     question.document ? documentLine(id, question.document, notes) : null,
     places.length === 0 ? null : h('div', { class: 'places', 'data-key': 'places' }, ...places.map((place, index) => placeQuestion(place, index + 1, true))),
+    places.length === 0 ? null : h('p', { class: 'problem', role: 'status', 'data-key': 'merged' }, merged ? mergedNotes : ''),
     options.length === 0 ? null : h('div', { class: 'options', 'data-key': 'options', role: 'radiogroup', 'aria-labelledby': title }, ...options.map((_, index) => {
       const { text, recommended, scope } = logic.option(question, index);
       return h('button', { type: 'button', role: 'radio', 'aria-checked': String(index === picked), tabindex: index === at ? '0' : '-1', 'data-do': 'pick', 'data-question': id, 'data-index': index,

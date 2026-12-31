@@ -153,6 +153,7 @@ export function reader(on) {
     const cards = [...body.querySelectorAll('.review-question')];
     const card = target.closest('.review-question') ?? cards.find((one) => blocks[review.at].compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING) ?? cards[0];
     if (card && edit) {
+      on.touch(review.question);
       areaOf(card).focus();
     }
   }

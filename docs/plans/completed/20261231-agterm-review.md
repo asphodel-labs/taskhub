@@ -135,6 +135,6 @@ In a sample repository, over the session of this task, with commands and not wit
 
 ## Checks for both parts
 
-- [ ] `make test`, `make lint`, `go test -race ./...`
+- [x] `make test`, `make lint`, `go test -race ./...`
 - [x] a run in a test hub with a window of its own, without your hubs
 - [ ] review with `revmux` until no real problem is left

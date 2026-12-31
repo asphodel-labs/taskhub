@@ -36,6 +36,8 @@ type Session struct {
 	LastSelectedAt int64  `json:"-"`
 	Panes          []Pane `json:"surfaces"`
 	Pages          []Page `json:"htmlOverlays"`
+	// Workspace is the name of the session's workspace. Window.Tree fills it in.
+	Workspace string `json:"-"`
 }
 
 // Pane is a terminal of a session, or an overlay on it.

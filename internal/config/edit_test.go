@@ -73,7 +73,7 @@ func TestEditKeepsTheRest(t *testing.T) {
 	s := file.Settings
 	hours, sessions := 0, 3
 	s.MaxSessions = &sessions
-	s.Title, s.Theme, s.CloseAfterHours = `My "work" \ é`, "Night", &hours
+	s.Title, s.Theme, s.Workspace, s.CloseAfterHours = `My "work" \ é`, "Night", "agents", &hours
 	s.Exclude = nil
 	s.RouterCommand = []string{"claude", "--model", "sonnet"}
 	s.AgentCommand = []string{"claude", "--verbose"}
@@ -96,6 +96,7 @@ port = 7801
 github_user = "me"
 # close_after_hours = 24
 theme = "Night"
+workspace = "agents"
 close_after_hours = 0
 max_sessions = 3
 

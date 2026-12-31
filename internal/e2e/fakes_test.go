@@ -187,6 +187,7 @@ type window struct {
 // session is a session with one pane.
 type session struct {
 	id, window, name, cwd, parent, status string
+	workspace                             string // empty for a companion
 	selected                              bool
 	page                                  string
 	webrev                                string // the document data of an open webrev
@@ -303,7 +304,7 @@ func (a *agterm) do(args []string, stdin string) (result object, refused string)
 		a.trees[args[2]]++
 		return a.tree(args[2]), ""
 	case "session new":
-		s := &session{id: a.newID("S"), pane: a.newID("P"), window: value("--window"), name: value("--name"), cwd: value("--cwd"), parent: value("--parent")}
+		s := &session{id: a.newID("S"), pane: a.newID("P"), window: value("--window"), name: value("--name"), cwd: value("--cwd"), parent: value("--parent"), workspace: value("--workspace-name")}
 		a.sessions = append(a.sessions, s)
 		return object{"id": s.id}, ""
 	}
@@ -412,7 +413,7 @@ func (s *session) screen() string {
 }
 
 func (a *agterm) tree(windowID string) object {
-	sessions := []object{}
+	workspaces := []object{}
 	for _, s := range a.sessions {
 		if s.window != windowID {
 			continue
@@ -428,9 +429,9 @@ func (a *agterm) tree(windowID string) object {
 		if s.webrev != "" {
 			one["htmlOverlays"] = []object{{"id": "webrev-1", "file": "/tmp/a.html", "state": "loaded"}}
 		}
-		sessions = append(sessions, one)
+		workspaces = append(workspaces, object{"id": s.id, "name": s.workspace, "sessions": []object{one}})
 	}
-	return object{"tree": object{"workspaces": []object{{"id": "main", "sessions": sessions}}}}
+	return object{"tree": object{"workspaces": workspaces}}
 }
 
 // restart runs a line in the pane instead of the program there. The caller holds a.mu.

@@ -122,6 +122,7 @@ github_user = "octocat"
 | `window` | Name of the agterm window, created if missing. Each hub has its own | required |
 | `port` | Local port of the page. Each hub has its own | required |
 | `theme` | Colors of the page: the name of a theme from `agtermctl theme list`, such as `"TokyoNight"`. It does not change the terminals. Colors that are hard to read on the background of the theme are changed until they can be read | the theme that agterm uses |
+| `workspace` | Name of the agterm workspace in which the hub opens new sessions of tasks, created if missing. The router stays in the workspace `taskhub` | `projects` |
 | `scan_depth` | How many folders deep to look for projects | `1` |
 | `close_after_hours` | Hours after which the session of a done task closes by itself, see [docs/usage.md](docs/usage.md). `0` means never, except for a session that you never opened and that has no second agent, and for a review whose pull request was merged. A task that waits for a session can close one earlier, see `max_sessions` | `24` |
 | `max_sessions` | How many sessions of tasks the hub has open at once, at least 1. More tasks wait, and sessions of done tasks close earlier, also if `close_after_hours` is `0`, see [docs/usage.md](docs/usage.md). A second agent does not count extra. macOS allows 511 terminals by default (`sysctl kern.tty.ptmx_max`); on one Mac each pane used 2, so a task with a second agent used 4 | `25` |
@@ -133,7 +134,7 @@ github_user = "octocat"
 | `review_skill` | Skill for **Start review** in the Inbox, such as `pr` or `review:pr`, without a slash. The agents of the hub must have it. It decides how to review, also whether to run tests | none: a prepared text, which takes test results from the CI |
 | `brainstorm_skill`, `plan_skill`, `peer_chat_skill`, `peer_review_skill` | Skills for the options in the form of a new task, the last one for **Final review**, written like `review_skill` | none: a plain instruction |
 | `env` | Extra environment of the router and the agents. Not `HOME`, `TASKHUB_*` or `AGTERM_*` | none |
-| `projects` | `workspace` (in agterm, default `projects`) and `description` (for the router) of a project | none |
+| `projects` | `workspace` (in agterm, instead of the one of the hub) and `description` (for the router) of a project | none |
 
 - A project is a folder with a `.git` folder in it. Linked worktrees and submodules are not projects, and links to other folders are not followed.
 - An unknown key is an error.

@@ -2,6 +2,7 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -82,6 +83,7 @@ type Hub struct {
 
 	// rootInfo identifies the directory that was at Root when the config was loaded.
 	rootInfo  os.FileInfo
+	workspace string // of the projects without their own
 	scanDepth int
 	exclude   []string // paths relative to Root
 	overrides []fileProject
@@ -99,6 +101,7 @@ type fileHub struct {
 	Theme      string            `toml:"theme"`
 	Root       string            `toml:"root"`
 	Window     string            `toml:"window"`
+	Workspace  string            `toml:"workspace"`
 	Port       int               `toml:"port"`
 	ScanDepth  *int              `toml:"scan_depth"`
 	Exclude    []string          `toml:"exclude"`
@@ -324,6 +327,7 @@ func newHub(name string, fh fileHub, home string) (Hub, error) {
 		Env:             map[string]string{},
 		CloseAfter:      defaultCloseAfter,
 		MaxSessions:     defaultMaxSessions,
+		workspace:       cmp.Or(strings.TrimSpace(fh.Workspace), defaultWorkspace), // agterm trims the name too
 		scanDepth:       defaultScanDepth,
 		overrides:       slices.Clone(fh.Projects),
 	}

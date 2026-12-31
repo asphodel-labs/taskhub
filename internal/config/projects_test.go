@@ -19,7 +19,7 @@ func projectsHub(t *testing.T, repos ...string) Hub {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Hub{Root: root, rootInfo: info, scanDepth: 1}
+	return Hub{Root: root, rootInfo: info, workspace: "agents", scanDepth: 1}
 }
 
 func names(t *testing.T, h Hub) []string {
@@ -119,7 +119,7 @@ func TestProjectsOverrides(t *testing.T) {
 	h := projectsHub(t, "api", "docs", "web")
 	symlink(t, filepath.Join(h.Root, "web"), filepath.Join(h.Root, "site"))
 	h.overrides = []fileProject{
-		{Path: "api", Workspace: "services", Description: "API and jobs"},
+		{Path: "api", Workspace: " services ", Description: "API and jobs"},
 		{Path: "site", Description: "through a symlink inside the root"},
 	}
 	got, err := h.Projects()
@@ -128,8 +128,8 @@ func TestProjectsOverrides(t *testing.T) {
 	}
 	want := []Project{
 		{Name: "api", Path: filepath.Join(h.Root, "api"), Workspace: "services", Description: "API and jobs"},
-		{Name: "docs", Path: filepath.Join(h.Root, "docs"), Workspace: "projects"},
-		{Name: "web", Path: filepath.Join(h.Root, "web"), Workspace: "projects", Description: "through a symlink inside the root"},
+		{Name: "docs", Path: filepath.Join(h.Root, "docs"), Workspace: "agents"},
+		{Name: "web", Path: filepath.Join(h.Root, "web"), Workspace: "agents", Description: "through a symlink inside the root"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("projects:\n got %+v\nwant %+v", got, want)

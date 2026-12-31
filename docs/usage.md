@@ -193,6 +193,8 @@ With the worktree goes its local branch, if its changes are in the main branch o
 - an agent reports work, or something runs or may run in the background, such as after you interrupted the agent,
 - you have it open, or it has a terminal that the hub did not open.
 
+**Place in agterm.** The hub opens the session of a task in the workspace `projects`, below the first session there in the folder of the project. If there is none, it opens one first. `workspace` in the config changes the name. Sessions that are already open stay where they are.
+
 **Limit of open sessions.** A hub has at most 25 sessions of tasks open. `max_sessions` in the config changes that. Another task then shows **Queued**, and starts by itself as soon as a session is free.
 
 - The queue goes by the number of the task, the lowest first. A done task that you write to again keeps its number. If its session is still open, it does not wait.

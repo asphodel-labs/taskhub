@@ -11,6 +11,7 @@ const groups = [
     ['title', 'Title', 'line', 'Name on the page'],
     ['theme', 'Theme', 'theme', 'Colors of the page. Empty: the colors of agterm'],
     ['github_user', 'GitHub account', 'line', 'gh must be logged in to it'],
+    ['workspace', 'Workspace in agterm', 'line', 'New sessions of tasks open there. A project can have its own'],
     ['close_after_hours', 'Close done sessions after', 'number', 'Hours after which the session of a done task closes. 0: not by time'],
     ['max_sessions', 'Open sessions at once', 'number', 'More tasks wait. A second agent does not count extra'],
   ]],

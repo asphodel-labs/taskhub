@@ -50,6 +50,12 @@ Models: Haiku 5.5 unless noted.
 - The value is in seconds with a fraction. The agterm reference says the field is also missing for a session restored from a build that did not record it. That does not apply to sessions the hub creates.
 - **Conclusion:** missing together with `active: false` means the session was never visited. Closing a selected session can mark a neighbour as visited, which only keeps that neighbour open.
 
+### Names of workspaces: pass
+
+- Checked on 31 December 2026 with `session new --workspace-name=NAME --create-workspace` in a temporary window, then read back with `tree`.
+- ` projects ` with spaces around it went into the workspace `projects`. `Projects` made a workspace of its own.
+- So the config trims the name, and the hub compares it exactly.
+
 ### Page in a `--chromeless --js` overlay: pass
 
 - Ran: `session overlay open --url http://127.0.0.1:PORT/ --chromeless --js`, with a page that reported its CSS variables to its server.

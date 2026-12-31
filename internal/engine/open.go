@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/asphodel-labs/taskhub/internal/agterm"
+	"github.com/asphodel-labs/taskhub/internal/config"
 	"github.com/asphodel-labs/taskhub/internal/github"
 	"github.com/asphodel-labs/taskhub/internal/launch"
 	"github.com/asphodel-labs/taskhub/internal/store"
@@ -212,13 +213,23 @@ func (e *Engine) launchIn(ctx context.Context, run *store.Run, sessionID, pane s
 	return nil
 }
 
-// projectSession returns the id of the session under which the project's tasks are shown.
+// projectSession returns the id of the session under which the project's tasks are shown. It is in the project's
+// workspace: a session of the user elsewhere can be in the same folder.
 func (e *Engine) projectSession(ctx context.Context, path string, sessions []agterm.Session) (string, error) {
 	if id := e.projects[path]; id != "" {
 		return id, nil
 	}
+	projects, err := e.Hub.Projects()
+	if err != nil {
+		return "", err
+	}
+	i := slices.IndexFunc(projects, func(p config.Project) bool { return p.Path == path })
+	if i < 0 {
+		return "", fmt.Errorf("%s is no longer a project of this hub", path)
+	}
+	project := projects[i]
 	for _, s := range sessions {
-		if s.Parent != "" {
+		if s.Parent != "" || s.Workspace != project.Workspace {
 			continue
 		}
 		cwd := s.Cwd
@@ -229,20 +240,11 @@ func (e *Engine) projectSession(ctx context.Context, path string, sessions []agt
 			return s.ID, nil
 		}
 	}
-	projects, err := e.Hub.Projects()
-	if err != nil {
-		return "", err
+	id, err := e.window.OpenSession(ctx, project.Workspace, project.Path, project.Name)
+	if err == nil {
+		e.projects[path] = id
 	}
-	for _, p := range projects {
-		if p.Path == path {
-			id, err := e.window.OpenSession(ctx, p.Workspace, p.Path, p.Name)
-			if err == nil {
-				e.projects[path] = id
-			}
-			return id, err
-		}
-	}
-	return "", fmt.Errorf("%s is no longer a project of this hub", path)
+	return id, err
 }
 
 // openSecond starts the second agent in the right pane, unless a program already runs there. It returns

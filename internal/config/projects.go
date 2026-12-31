@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,7 +15,7 @@ type Project struct {
 	Name string
 	// Path is the absolute path, with symlinks resolved.
 	Path string
-	// Workspace is the agterm workspace of the project's session.
+	// Workspace is the agterm workspace of the project's session and its tasks.
 	Workspace   string
 	Description string
 }
@@ -47,9 +48,7 @@ func (h Hub) Projects() ([]Project, error) {
 			return nil, fmt.Errorf("project %q: listed twice", o.Path)
 		}
 		overridden[p.Path] = true
-		if o.Workspace != "" {
-			p.Workspace = o.Workspace
-		}
+		p.Workspace = cmp.Or(strings.TrimSpace(o.Workspace), h.workspace)
 		p.Description = o.Description
 	}
 	return projects, nil
@@ -138,7 +137,7 @@ func (h Hub) scan(rel string, depth int, excluded []os.FileInfo) ([]Project, err
 			if !entries[i].IsDir() {
 				return nil, nil
 			}
-			return []Project{{Name: rel, Path: dir, Workspace: defaultWorkspace}}, nil
+			return []Project{{Name: rel, Path: dir, Workspace: h.workspace}}, nil
 		}
 	}
 	if depth == h.scanDepth {

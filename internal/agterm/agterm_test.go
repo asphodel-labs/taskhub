@@ -78,6 +78,9 @@ func TestTree(t *testing.T) {
 	}
 
 	const project = "00000000-0000-4000-8000-000000000050"
+	if got := tree.Workspaces[0].Sessions[4].Workspace; got != "workspace 1" {
+		t.Errorf("the workspace of a session = %q", got)
+	}
 	first, selA, page := tree.Workspaces[0].Sessions[2], tree.Workspaces[0].Sessions[3], tree.Workspaces[0].Sessions[4]
 	if first.ID != "00000000-0000-4000-8000-000000000052" || first.Name != "first" || first.Cwd != "/tmp/probe/repo" ||
 		first.Parent != project || first.Active || first.Status != "completed" || first.LastSelectedAt != 0 || len(first.ActivePanes) != 0 {

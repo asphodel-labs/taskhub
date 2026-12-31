@@ -39,6 +39,7 @@ type Settings struct {
 	Title           string            `json:"title"`
 	Theme           string            `json:"theme"`
 	GitHubUser      string            `json:"github_user"`
+	Workspace       string            `json:"workspace"`
 	CloseAfterHours *int              `json:"close_after_hours"`
 	MaxSessions     *int              `json:"max_sessions"`
 	ScanDepth       *int              `json:"scan_depth"`
@@ -65,7 +66,7 @@ type ProjectSettings struct {
 // Defaults returns what the hub uses for the keys that are not in the file.
 func Defaults() Settings {
 	hours, sessions, depth := int(defaultCloseAfter/time.Hour), defaultMaxSessions, defaultScanDepth
-	return Settings{CloseAfterHours: &hours, MaxSessions: &sessions, ScanDepth: &depth, RouterCommand: slices.Clone(defaultRouterCommand), AgentCommand: slices.Clone(defaultAgentCommand)}
+	return Settings{Workspace: defaultWorkspace, CloseAfterHours: &hours, MaxSessions: &sessions, ScanDepth: &depth, RouterCommand: slices.Clone(defaultRouterCommand), AgentCommand: slices.Clone(defaultAgentCommand)}
 }
 
 // File is what the config file says about one hub.
@@ -177,7 +178,7 @@ func decode(data []byte) (fileConfig, error) {
 
 func settingsOf(fh fileHub) Settings {
 	s := Settings{
-		Title: fh.Title, Theme: fh.Theme, GitHubUser: fh.GitHub, CloseAfterHours: fh.CloseAfter, MaxSessions: fh.MaxOpen, ScanDepth: fh.ScanDepth, Exclude: fh.Exclude,
+		Title: fh.Title, Theme: fh.Theme, GitHubUser: fh.GitHub, Workspace: fh.Workspace, CloseAfterHours: fh.CloseAfter, MaxSessions: fh.MaxOpen, ScanDepth: fh.ScanDepth, Exclude: fh.Exclude,
 		ReviewSkill: fh.Review, BrainstormSkill: fh.Brainstorm, PlanSkill: fh.Plan, PeerChatSkill: fh.PeerChat, PeerReviewSkill: fh.PeerReview,
 		RouterCommand: fh.Router.Command, AgentCommand: fh.Agent.Command, SecondCommand: fh.Agent.Second, Env: fh.Env,
 	}
@@ -189,7 +190,7 @@ func settingsOf(fh fileHub) Settings {
 
 // setTo returns the hub of a file with other settings.
 func (fh fileHub) setTo(s Settings) fileHub {
-	fh.Title, fh.Theme, fh.GitHub, fh.CloseAfter, fh.MaxOpen, fh.ScanDepth, fh.Exclude = s.Title, s.Theme, s.GitHubUser, s.CloseAfterHours, s.MaxSessions, s.ScanDepth, s.Exclude
+	fh.Title, fh.Theme, fh.GitHub, fh.Workspace, fh.CloseAfter, fh.MaxOpen, fh.ScanDepth, fh.Exclude = s.Title, s.Theme, s.GitHubUser, s.Workspace, s.CloseAfterHours, s.MaxSessions, s.ScanDepth, s.Exclude
 	fh.Review, fh.Brainstorm, fh.Plan, fh.PeerChat, fh.PeerReview = s.ReviewSkill, s.BrainstormSkill, s.PlanSkill, s.PeerChatSkill, s.PeerReviewSkill
 	fh.Router.Command, fh.Agent.Command, fh.Agent.Second, fh.Env = s.RouterCommand, s.AgentCommand, s.SecondCommand, s.Env
 	fh.Projects = nil
@@ -258,6 +259,7 @@ func edit(data []byte, name string, was, want Settings) ([]byte, error) {
 	text("title", was.Title, want.Title)
 	text("theme", was.Theme, want.Theme)
 	text("github_user", was.GitHubUser, want.GitHubUser)
+	text("workspace", was.Workspace, want.Workspace)
 	number("close_after_hours", was.CloseAfterHours, want.CloseAfterHours)
 	number("max_sessions", was.MaxSessions, want.MaxSessions)
 	number("scan_depth", was.ScanDepth, want.ScanDepth)

@@ -37,7 +37,7 @@ func TestOpenNewProject(t *testing.T) {
 	}
 	w.pass()
 	want := []*session{
-		{ID: "s1", Name: "api", Cwd: w.project, Surfaces: []pane{{ID: "p1", Kind: "left"}}},
+		{ID: "s1", Name: "api", Cwd: w.project, workspace: "services", Surfaces: []pane{{ID: "p1", Kind: "left"}}},
 		{ID: "s2", Name: fmt.Sprintf("-Fix it #%d", id), Cwd: w.project, Parent: "s1", Surfaces: []pane{{ID: "p2", Kind: "left"}}},
 	}
 	if !reflect.DeepEqual(w.sessions, want) {
@@ -92,6 +92,43 @@ func TestOpenInExistingProject(t *testing.T) {
 		t.Fatalf("sessions = %+v, want one more under the project's", w.sessions)
 	}
 	w.wantCalls("session new", "p5: "+w.launchLine(id))
+}
+
+// A terminal of the user in another workspace can be in the folder of the project.
+func TestOpenOnlyInTheWorkspace(t *testing.T) {
+	w := newWorld(t, "")
+	left := []pane{{ID: "p", Kind: "left"}}
+	w.sessions = []*session{{ID: "mine", Name: "api", Cwd: w.project, workspace: "a tools", Surfaces: left}}
+	w.newTask("One")
+	w.pass()
+	w.newTask("Two")
+	w.pass()
+	if len(w.sessions) != 4 {
+		t.Fatalf("sessions = %+v, want one of the project and two of tasks", w.sessions)
+	}
+	project := w.sessions[1]
+	if project.workspace != "services" || project.Parent != "" || project.Cwd != w.project {
+		t.Errorf("the session of the project = %+v, want it in its workspace", project)
+	}
+	for _, s := range w.sessions[2:] {
+		if s.Parent != project.ID {
+			t.Errorf("the parent of %q = %q, want %q", s.Name, s.Parent, project.ID)
+		}
+	}
+}
+
+// The session of a task stays where it is, also in another workspace.
+func TestOpenAgainInAnotherWorkspace(t *testing.T) {
+	w := newWorld(t, "")
+	id := w.newTask("Fix it")
+	w.pass()
+	for _, s := range w.sessions {
+		s.workspace = "tools"
+	}
+	w.must(w.store.EndRun(t.Context(), w.run(id).ID, "", store.LogRead{}), w.store.SetTaskState(t.Context(), id, store.TaskNew))
+	w.calls = nil
+	w.pass()
+	w.wantCalls("p2: " + w.launchLine(id))
 }
 
 // The companion of an earlier run is used again, but not one that only has the same name.

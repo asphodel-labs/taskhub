@@ -106,6 +106,11 @@ func (w *Window) Tree(ctx context.Context) (*Tree, error) {
 	if res.Tree == nil || res.Tree.Workspaces == nil {
 		return nil, errors.New("agtermctl tree: the reply has no workspaces")
 	}
+	for _, workspace := range res.Tree.Workspaces {
+		for i := range workspace.Sessions {
+			workspace.Sessions[i].Workspace = workspace.Name
+		}
+	}
 	return res.Tree, nil
 }
 

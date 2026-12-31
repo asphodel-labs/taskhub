@@ -70,6 +70,7 @@ github_user = "me"
 scan_depth = 2
 close_after_hours = 0
 max_sessions = 7
+workspace = " agents "
 exclude = ["old-repo/"]
 [hubs.work.router]
 command = ["claude", "--model", "sonnet"]
@@ -103,6 +104,7 @@ github_user = "me"
 			SecondCommand: []string{"codex", "--no-daemon"},
 			Env:           map[string]string{"GH_CONFIG_DIR": filepath.Join(home, ".config/gh-work"), "MODE": "x", "HOMEBREW_PREFIX": "/brew"},
 			MaxSessions:   7,
+			workspace:     "agents",
 			scanDepth:     2,
 			exclude:       []string{"old-repo"},
 			overrides:     []fileProject{{Path: "backend", Workspace: "services", Description: "API and jobs"}},
@@ -115,6 +117,7 @@ github_user = "me"
 			Env:           map[string]string{},
 			CloseAfter:    24 * time.Hour,
 			MaxSessions:   25,
+			workspace:     "projects",
 			scanDepth:     1,
 		},
 	}

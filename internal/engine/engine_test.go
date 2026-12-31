@@ -1,11 +1,13 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,6 +54,7 @@ type session struct {
 	Surfaces       []pane    `json:"surfaces"`
 	Pages          []page    `json:"htmlOverlays,omitempty"`
 
+	workspace string // its name; empty for the one of the project
 	page      string // over the left pane
 	html      string // of its pages
 	reads     int    // of its pages
@@ -188,17 +191,22 @@ func (w *world) do(command string, value func(string) string, stdin string) any 
 	id := value("--pane-id")
 	switch command {
 	case "tree":
-		sessions := []session{}
+		workspaces := map[string][]session{"services": {}}
 		for _, s := range w.sessions {
-			sessions = append(sessions, *s)
-			if last := &sessions[len(sessions)-1]; !s.hidesWork && s.ActivePanes == nil {
-				last.ActivePanes = []string{}
+			one, name := *s, cmp.Or(s.workspace, "services")
+			if !s.hidesWork && s.ActivePanes == nil {
+				one.ActivePanes = []string{}
 			}
+			workspaces[name] = append(workspaces[name], one)
 		}
-		return map[string]any{"tree": map[string]any{"workspaces": []any{map[string]any{"name": "services", "sessions": sessions}}}}
+		var tree []any
+		for _, name := range slices.Sorted(maps.Keys(workspaces)) {
+			tree = append(tree, map[string]any{"name": name, "sessions": workspaces[name]})
+		}
+		return map[string]any{"tree": map[string]any{"workspaces": tree}}
 	case "session new":
 		n := fmt.Sprint(len(w.sessions) + len(w.closed) + 1)
-		w.sessions = append(w.sessions, &session{ID: "s" + n, Name: value("--name"), Cwd: value("--cwd"), Parent: value("--parent"),
+		w.sessions = append(w.sessions, &session{ID: "s" + n, Name: value("--name"), Cwd: value("--cwd"), Parent: value("--parent"), workspace: value("--workspace-name"),
 			Surfaces: []pane{{ID: "p" + n, Kind: "left"}}})
 		return map[string]string{"id": "s" + n}
 	case "session split":

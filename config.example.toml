@@ -14,6 +14,7 @@ github_user = "octocat-work"   # account that gh is logged in to, see: gh auth s
 
 # Optional, with the default:
 # scan_depth = 1               # how many folders deep to look for git repositories
+# workspace = "projects"       # agterm workspace for the sessions of tasks, created if missing
 # close_after_hours = 24       # when the session of a done task closes by itself, 0 for never
 # max_sessions = 25            # how many task sessions may be open at once; more tasks wait
 
@@ -44,7 +45,7 @@ github_user = "octocat-work"   # account that gh is logged in to, see: gh auth s
 # Settings of one project. taskhub finds the projects by itself, so this is only for a project that needs them.
 # [[hubs.work.projects]]
 # path = "backend"             # relative to root
-# workspace = "services"       # agterm workspace, default "projects"
+# workspace = "services"       # agterm workspace, default: the one of the hub
 # description = "API and jobs" # tells the router what the project is
 
 # A second hub, with only the required keys.

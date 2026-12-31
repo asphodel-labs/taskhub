@@ -11,7 +11,7 @@ function task(change = {}) {
   return {
     id: 1, title: 'Fix it', project: 'web/shop', state: 'running', needs_you: false, stage: 'implementing', phrase: 'Writes it',
     steps: [], steps_done: 0, left_min: null, left_at: 0, autopilot: false, result: '', result_kind: '', created_at: now - 60 * minute,
-    finished_at: 0, closed_at: 0, waited_ms: 0, left_waited_ms: 0, questions: [], offers: [], ...change,
+    finished_at: 0, done_at: change.finished_at ?? 0, closed_at: 0, waited_ms: 0, left_waited_ms: 0, questions: [], offers: [], ...change,
   };
 }
 
@@ -27,6 +27,7 @@ test('what is left after a task is finished', () => {
     [{ worktrees: [{ path: 'wt/a', reason: 'it has changes that are not committed' }] }, ['Worktree kept'], 'Completed. The worktree wt/a was kept: it has changes that are not committed. Write'],
     [{ branch: branch('unmerged', 3), run: { session: true } }, ['Not merged', 'Session open'], 'Completed. 3 commits of the branch topic are not'],
     [{ branch: branch('merged') }, ['Merged, not pushed'], 'Completed. The work is in the local main branch, but not on origin. Write'],
+    [{ done_by_agent: true, run: { session: true } }, ['Done by agent', 'Session open'], 'Completed. Write'],
     [{ state: 'running', run: { session: true } }, [], ''],
   ]) {
     assert.deepEqual(logic.leftovers(done(change)).map(({ text }) => text), labels);
@@ -126,6 +127,18 @@ test('filter for reviews', () => {
   const kept = (kind) => list.filter((one) => logic.keepsKind(one, kind)).map(({ id }) => id);
   assert.deepEqual(Object.keys(logic.reviewKinds).map(kept), [[1, 2], [1], [2]]);
   assert.deepEqual(list.map((one) => logic.matches(one, 'review', now)), [true, false]);
+});
+
+test('projects of Done', () => {
+  const done = (id, project, minutes, confirmed = minutes) => task({ id, project, state: 'done', finished_at: now - minutes * minute, done_at: now - confirmed * minute });
+  const list = [done(1, 'b', 50), done(2, 'a', 40), done(3, 'b', 90, 10), done(4, 'c', 60)];
+  assert.deepEqual(logic.byEnd(list).map(({ id }) => id), [3, 2, 1, 4], 'the click on Done counts, not the result');
+  assert.deepEqual(logic.doneGroups(list).map(({ project, tasks }) => [project, tasks.map(({ id }) => id)]), [['b', [3, 1]], ['a', [2]], ['c', [4]]]);
+  const kept = (choice) => list.filter((one) => logic.keepsProject(one, choice)).map(({ id }) => id);
+  assert.deepEqual(['', 'split', 'in:b', 'in:gone'].map(kept), [[1, 2, 3, 4], [1, 2, 3, 4], [1, 3], []]);
+  const all = [['', 'All projects'], ['split', 'Split by project']];
+  assert.deepEqual(logic.projectChoices(list, ''), [...all, ['in:a', 'a (1)'], ['in:b', 'b (2)'], ['in:c', 'c (1)']]);
+  assert.deepEqual(logic.projectChoices([], 'in:gone'), [...all, ['in:gone', 'gone (0)']]);
 });
 
 test('search', () => {

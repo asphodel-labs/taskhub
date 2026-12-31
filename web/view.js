@@ -63,7 +63,7 @@ export function doneRow(task, { time, readAt, selected }) {
     icon(mark),
     h('div', { class: 'what' },
       h('div', { class: 'line' }, h('h3', { title: task.title }, rowButton(task, selected)), number(task.id), reviewChip(task), projectName('span', task.project),
-        h('span', { class: 'time' }, `${logic.duration(time - task.finished_at)} ago`)),
+        h('span', { class: 'time' }, `${logic.duration(time - task.done_at)} ago`)),
       h('div', { class: 'line' }, h('span', { class: 'chip' }, label), ...leftChips(task), h('span', { class: 'took' }, `took ${logic.duration(logic.worked(task, time, readAt))}`),
         h('span', { class: 'text', title: text }, text))),
     openButton(task));
@@ -188,7 +188,7 @@ export function outcome({ projects }) {
   return projects.map(({ project, results }) => h('section', { class: 'outcome', 'data-key': `p${project}` },
     h('div', { class: 'line' }, projectName('h3', project), h('span', { class: 'count' }, `${results.length} finished`)),
     h('ul', {}, ...results.map(({ task, bad, text, links }) => h('li', { 'data-key': `o${task.id}`, class: bad ? 'bad' : null },
-      timeOf(task.finished_at),
+      timeOf(task.done_at),
       h('div', {}, h('div', { class: 'line' }, h('span', { class: 'title', title: task.title }, show(task.id, task.title)), number(task.id),
         h('span', { class: 'links' }, ...links.map(({ url, label }) => h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, label)))),
       h('p', {}, bad ? h('span', { class: 'label result bad' }, 'Failed') : null, ' ', text)))))));

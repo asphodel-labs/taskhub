@@ -75,14 +75,15 @@ export function dayAndClock(at, now) {
   return day + clock(at);
 }
 
-/** Returns what is left to do after a task is finished, as the labels of its row. A session stays open until the user
- * has confirmed the result, so it is not left over before. */
+/** Returns the labels in the row of a finished task: whether its agent marked it as done, and what is left to do. A session
+ * stays open until the result is confirmed, so it is not left over before. */
 export function leftovers(task) {
   if (task.state !== 'done') {
     return [];
   }
   const { branch, run, worktrees = [] } = task;
-  return [branch?.place === 'unmerged' && { text: 'Not merged', tone: 'needs', title: branchText(branch) },
+  return [task.done_by_agent && { text: 'Done by agent', tone: 'plain', title: 'The agent marked this task as done, without your click on Done' },
+    branch?.place === 'unmerged' && { text: 'Not merged', tone: 'needs', title: branchText(branch) },
     branch?.place === 'merged' && { text: 'Merged, not pushed', tone: 'working', title: branchText(branch) },
     worktrees.length > 0 && { text: 'Worktree kept', tone: 'plain', title: worktreeText(worktrees) },
     run?.session && !task.to_check && { text: 'Session open', tone: 'plain', title: 'The session of the agent is still open' }].filter(Boolean);
@@ -159,6 +160,19 @@ export const reviewKinds = { '': 'All tasks', only: 'Only reviews', none: 'No re
 /** Says whether the filter for reviews keeps a task. */
 export const keepsKind = (task, kind) => !kind || task.review === (kind === 'only');
 
+/** Says whether the choice of a project in Done keeps a task. The choice is '' or 'split' for all projects, or "in:" and the name of one. */
+export const keepsProject = (task, choice) => !choice.startsWith('in:') || task.project === choice.slice(3);
+
+/** Returns the choices of a project in Done as [value, label]. A chosen project stays, so that the user can take it back. */
+export function projectChoices(tasks, choice) {
+  const counts = new Map(choice.startsWith('in:') ? [[choice.slice(3), 0]] : []);
+  for (const { project } of tasks) {
+    counts.set(project, (counts.get(project) ?? 0) + 1);
+  }
+  return [['', 'All projects'], ['split', 'Split by project'],
+    ...[...counts].sort(([a], [b]) => a.localeCompare(b)).map(([project, count]) => [`in:${project}`, `${project} (${count})`])];
+}
+
 /** Returns the forms of new tasks that the list shows. */
 export const findForms = (forms, filter, search) => (filter && filter !== 'needs' ? [] : forms.filter((form) => {
   const all = [form.title, form.project, form.description].join('\n').toLowerCase();
@@ -172,6 +186,15 @@ export function groups(tasks) {
     found.set(task.project, [...(found.get(task.project) ?? []), task]);
   }
   return [...found].map(([project, list]) => ({ project, tasks: list })).sort((a, b) => a.project.localeCompare(b.project));
+}
+
+/** Groups done tasks by project, the project and the task that became done last first. */
+export function doneGroups(tasks) {
+  const found = new Map();
+  for (const task of byEnd(tasks)) {
+    found.set(task.project, [...(found.get(task.project) ?? []), task]);
+  }
+  return [...found].map(([project, list]) => ({ project, tasks: list }));
 }
 
 /** Chooses one of n colours for a project, always the same one. */
@@ -276,7 +299,7 @@ export function summary(state, now) {
   const snoozed = count('snoozed');
   const parts = [
     [open.length - waiting - lost - needs - snoozed, 'at work'], [waiting, 'waiting'], [needs, needs === 1 ? 'needs you' : 'need you'],
-    [state.forms.length, 'to submit'], [lost, 'without a session'], [snoozed, 'snoozed'], [state.tasks.filter((task) => task.state === 'done' && !task.to_check && task.finished_at >= now - day).length, 'finished'],
+    [state.forms.length, 'to submit'], [lost, 'without a session'], [snoozed, 'snoozed'], [state.tasks.filter((task) => task.state === 'done' && !task.to_check && isRecent(task, now)).length, 'finished'],
   ];
   return parts.filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}`).join(' · ') || 'Nothing has happened yet';
 }
@@ -1208,7 +1231,8 @@ export function folds(storage, name, max = Infinity) {
   };
 }
 
-export const byEnd = (tasks) => [...tasks].sort((a, b) => b.finished_at - a.finished_at || b.id - a.id);
+/** Sorts done tasks, the one that became done last first. */
+export const byEnd = (tasks) => [...tasks].sort((a, b) => b.done_at - a.done_at || b.id - a.id);
 
 /** Sums up finished tasks: a line with numbers, and the results by project, the oldest first. */
 export function outcome(tasks) {
@@ -1222,7 +1246,7 @@ export function outcome(tasks) {
 }
 
 /** Says whether a task was finished within the last day. */
-export const isRecent = (task, now) => task.finished_at >= now - day;
+export const isRecent = (task, now) => task.done_at >= now - day;
 
 // --- texts on their way ---
 

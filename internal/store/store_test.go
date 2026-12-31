@@ -93,7 +93,7 @@ func TestOpenCreates(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "hub.db")); err != nil {
 		t.Error(err)
 	}
-	for key, want := range map[string]string{metaHub: "work", metaVersion: "26", "autopilot": "0"} {
+	for key, want := range map[string]string{metaHub: "work", metaVersion: "27", "autopilot": "0"} {
 		if got, err := getMeta(t.Context(), s.db, key); err != nil || got != want {
 			t.Errorf("meta %s = %q, %v, want %q", key, got, err, want)
 		}
@@ -177,6 +177,7 @@ func TestUpgrade(t *testing.T) {
 		"23": nil,
 		"24": nil,
 		"25": nil,
+		"26": nil,
 	} {
 		t.Run("from version "+version, func(t *testing.T) {
 			dir := t.TempDir()
@@ -184,38 +185,41 @@ func TestUpgrade(t *testing.T) {
 			seed(t, s)
 			mustExec(t, s, `INSERT INTO pulls (task_id, url) VALUES (1, 'old')`)
 			mustExec(t, s, `INSERT INTO documents (question_id, name, kind, body, notes) VALUES (2, 'old', 'text', 'a', '[{"from":1,"to":1,"text":"n"}]')`)
-			before := []string{`DROP TABLE code_reviews`}
-			if version != "25" {
+			before := []string{`ALTER TABLE confirmations DROP COLUMN by_agent`}
+			if version != "26" {
+				before = append(before, `DROP TABLE code_reviews`)
+			}
+			if version != "25" && version != "26" {
 				before = append(before, `DROP TABLE pull_reviews`)
 			}
-			if version != "24" && version != "25" {
+			if version != "24" && version != "25" && version != "26" {
 				before = append(before, `ALTER TABLE tasks DROP COLUMN snoozed_until`)
 			}
-			if version != "23" && version != "24" && version != "25" {
+			if version != "23" && version != "24" && version != "25" && version != "26" {
 				before = append(before, `ALTER TABLE follows DROP COLUMN closed`, `ALTER TABLE follows DROP COLUMN old_closed`)
 			}
-			if version != "22" && version != "23" && version != "24" && version != "25" {
+			if version != "22" && version != "23" && version != "24" && version != "25" && version != "26" {
 				before = append(before, `ALTER TABLE pulls DROP COLUMN queued`)
 			}
-			if version != "21" && version != "22" && version != "23" && version != "24" && version != "25" {
+			if version != "21" && version != "22" && version != "23" && version != "24" && version != "25" && version != "26" {
 				before = append(before, `DROP TRIGGER follow_created`, `DROP TRIGGER follow_review`, `DROP TABLE follows`, `ALTER TABLE tasks DROP COLUMN follow`)
 			}
-			if version != "20" && version != "21" && version != "22" && version != "23" && version != "24" && version != "25" {
+			if version != "20" && version != "21" && version != "22" && version != "23" && version != "24" && version != "25" && version != "26" {
 				before = append(before, `ALTER TABLE tasks DROP COLUMN wait_until`, `ALTER TABLE runs DROP COLUMN wait_turn`)
 			}
-			if version != "19" && version != "20" && version != "21" && version != "22" && version != "23" && version != "24" && version != "25" {
+			if version != "19" && version != "20" && version != "21" && version != "22" && version != "23" && version != "24" && version != "25" && version != "26" {
 				before = append(before, `DROP TRIGGER mark_review`, `ALTER TABLE tasks DROP COLUMN is_review`)
 			}
-			if version != "18" && version != "19" && version != "20" && version != "21" && version != "22" && version != "23" && version != "24" && version != "25" {
+			if version != "18" && version != "19" && version != "20" && version != "21" && version != "22" && version != "23" && version != "24" && version != "25" && version != "26" {
 				before = append(before, `DROP TABLE pull_notes`)
 			}
-			if version != "17" && version != "18" && version != "19" && version != "20" && version != "21" && version != "22" && version != "23" && version != "24" && version != "25" {
+			if version != "17" && version != "18" && version != "19" && version != "20" && version != "21" && version != "22" && version != "23" && version != "24" && version != "25" && version != "26" {
 				before = append(before, `DROP TABLE confirmations`)
 			}
-			if version != "15" && version != "16" && version != "17" && version != "18" && version != "19" && version != "20" && version != "21" && version != "22" && version != "23" && version != "24" && version != "25" {
+			if version != "15" && version != "16" && version != "17" && version != "18" && version != "19" && version != "20" && version != "21" && version != "22" && version != "23" && version != "24" && version != "25" && version != "26" {
 				before = append(before, `ALTER TABLE forms DROP COLUMN peer_chat`)
 			}
-			if version != "14" && version != "15" && version != "16" && version != "17" && version != "18" && version != "19" && version != "20" && version != "21" && version != "22" && version != "23" && version != "24" && version != "25" {
+			if version != "14" && version != "15" && version != "16" && version != "17" && version != "18" && version != "19" && version != "20" && version != "21" && version != "22" && version != "23" && version != "24" && version != "25" && version != "26" {
 				before = append(before, `DROP TABLE worktrees`, `ALTER TABLE pulls DROP COLUMN last_commit`)
 			}
 			for _, query := range append(before, undo...) {
@@ -235,7 +239,7 @@ func TestUpgrade(t *testing.T) {
 			}
 			wg.Wait()
 			s = open(t, dir)
-			if got, err := getMeta(t.Context(), s.db, metaVersion); err != nil || got != "26" {
+			if got, err := getMeta(t.Context(), s.db, metaVersion); err != nil || got != "27" {
 				t.Errorf("version = %q, %v", got, err)
 			}
 			if got := task(t, s, 1); got.Title != "t" {
@@ -268,6 +272,7 @@ func TestUpgrade(t *testing.T) {
 				`INSERT INTO forms (message_id, project_path, title, description, created_at) SELECT min(id), '/p', 't', 'd', 1 FROM messages`,
 				`INSERT INTO worktrees (path, task_id, first_commit, made_at) VALUES ('/w', 1, 'a', 1)`,
 				`INSERT INTO confirmations (task_id, confirmed_at) VALUES (1, 1)`,
+				`UPDATE confirmations SET by_agent = 1`,
 				`INSERT INTO label_colors (name, color) VALUES ('bug', 1)`,
 				`INSERT INTO inbox (url, kind, reason, title, author, project_path, updated_at, checks) VALUES ('u', 'issue', 'assigned', 't', 'a', '/p', 1, 'ERROR')`,
 				`UPDATE pulls SET queued = 1 WHERE url = 'new'`,
@@ -296,7 +301,7 @@ func TestOpenRefuses(t *testing.T) {
 	if _, err := Open(t.Context(), dir, "personal"); !errors.Is(err, ErrMismatch) {
 		t.Errorf("open as another hub: %v, want ErrMismatch", err)
 	}
-	mustExec(t, s, `UPDATE meta SET value = '27' WHERE key = 'schema_version'`)
+	mustExec(t, s, `UPDATE meta SET value = '28' WHERE key = 'schema_version'`)
 	if _, err := Open(t.Context(), dir, "work"); err == nil || !strings.Contains(err.Error(), "newer") {
 		t.Errorf("open a newer version: %v, want an error", err)
 	}
@@ -766,6 +771,7 @@ func TestUpgradeMarksReviews(t *testing.T) {
 	mustExec(t, s, `ALTER TABLE tasks DROP COLUMN snoozed_until`)
 	mustExec(t, s, `DROP TABLE pull_reviews`)
 	mustExec(t, s, `DROP TABLE code_reviews`)
+	mustExec(t, s, `ALTER TABLE confirmations DROP COLUMN by_agent`)
 	mustExec(t, s, `ALTER TABLE tasks DROP COLUMN wait_until`)
 	mustExec(t, s, `ALTER TABLE runs DROP COLUMN wait_turn`)
 	mustExec(t, s, `UPDATE meta SET value = '18' WHERE key = 'schema_version'`)

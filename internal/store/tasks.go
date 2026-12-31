@@ -51,12 +51,14 @@ type Task struct {
 	Autopilot   bool
 	Result      string
 	ResultKind  ResultKind
-	ToCheck     bool // the user has not confirmed the result yet
+	ToCheck     bool // nobody has confirmed the result yet
+	DoneByAgent bool // the agent confirmed the result itself, and not the user
 	Draft       string
 	// DraftQuestion is the question that was open when the user began the draft, 0 for none.
 	DraftQuestion int64
 	CreatedAt     int64
 	FinishedAt    int64
+	DoneAt        int64 // when the result was confirmed, or FinishedAt before that
 	Review        bool  // started with "Start review" in the inbox
 	Follow        bool  // the agent hears of changes in the task's pull requests
 	SnoozedUntil  int64 // the user does not want to see the task before, 0 or a past time if it is not snoozed
@@ -154,14 +156,18 @@ func createTask(ctx context.Context, tx *sql.Tx, title, projectPath string) (id 
 	return id, startPause(ctx, tx, id, now) // until it gets a run
 }
 
+// doneAt is Task.DoneAt for a row of tasks, NULL without a result. A confirmation of an earlier result is older than the last one.
+const doneAt = `max(finished_at, coalesce((SELECT confirmed_at FROM confirmations WHERE task_id = tasks.id), 0))`
+
 func getTask(ctx context.Context, q querier, id int64) (Task, error) {
 	var t Task
 	var steps string
 	err := q.QueryRowContext(ctx, `SELECT id, title, project_path, state, stage, phrase, steps, steps_done,
-		left_min, coalesce(left_at, 0), autopilot, result, result_kind, unread, draft, draft_question, created_at, coalesce(finished_at, 0), is_review, coalesce(wait_until, 0), follow, snoozed_until
+		left_min, coalesce(left_at, 0), autopilot, result, result_kind, unread, draft, draft_question, created_at, coalesce(finished_at, 0), is_review, coalesce(wait_until, 0), follow, snoozed_until,
+		state = 'done' AND unread = 0 AND EXISTS (SELECT 1 FROM confirmations WHERE task_id = tasks.id AND by_agent = 1), coalesce(`+doneAt+`, 0)
 		FROM tasks WHERE id = ?`, id).
 		Scan(&t.ID, &t.Title, &t.ProjectPath, &t.State, &t.Stage, &t.Phrase, &steps, &t.StepsDone,
-			&t.LeftMin, &t.LeftAt, &t.Autopilot, &t.Result, &t.ResultKind, &t.ToCheck, &t.Draft, &t.DraftQuestion, &t.CreatedAt, &t.FinishedAt, &t.Review, &t.WaitUntil, &t.Follow, &t.SnoozedUntil)
+			&t.LeftMin, &t.LeftAt, &t.Autopilot, &t.Result, &t.ResultKind, &t.ToCheck, &t.Draft, &t.DraftQuestion, &t.CreatedAt, &t.FinishedAt, &t.Review, &t.WaitUntil, &t.Follow, &t.SnoozedUntil, &t.DoneByAgent, &t.DoneAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, fmt.Errorf("task %d: %w", id, ErrNotFound)
 	}

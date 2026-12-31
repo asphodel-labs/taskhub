@@ -24,6 +24,8 @@ let tab = 'tasks';
 let filter = '';
 const kindKey = `taskhub ${hub} reviews`;
 let kind = localStorage.getItem(kindKey) ?? ''; // of logic.reviewKinds, for Tasks and Done
+const projectKey = `taskhub ${hub} done project`;
+let inProject = localStorage.getItem(projectKey) ?? ''; // the choice of a project in Done, see logic.keepsProject
 const inboxFilter = { by: '', author: '', label: '', draft: '' };
 const foldsKey = `taskhub ${hub} folds`;
 const folded = logic.folds(localStorage, foldsKey); // the projects that the inbox shows only as a heading
@@ -94,6 +96,7 @@ function close() {
   sessionStorage.removeItem(notesKey);
   localStorage.removeItem(foldsKey);
   localStorage.removeItem(kindKey);
+  localStorage.removeItem(projectKey);
   sessionStorage.removeItem(formsKey);
   sessionStorage.removeItem(pullNotesKey);
   sessionStorage.removeItem(repliesKey);
@@ -241,20 +244,27 @@ function drawList() {
   }
   const done = tab === 'done';
   const all = state.tasks.filter((task) => logic.isDone(task) === done && (!done || older || logic.isRecent(task, time)));
-  const list = all.filter((task) => logic.keepsKind(task, kind));
+  const kept = all.filter((task) => logic.keepsKind(task, kind));
+  const list = done ? kept.filter((task) => logic.keepsProject(task, inProject)) : kept;
   const search = $('search').value;
   const forms = done ? [] : logic.findForms(state.forms, filter, search);
   const buttons = done ? [] : logic.filters(list, time, filter, search, logic.findForms(state.forms, '', search).length);
-  const choice = kind || all.some((task) => task.review) ? [h('select', { class: `filter${kind ? ' chosen' : ''}`, name: 'kind', 'data-key': 'kind', 'aria-label': 'Reviews' },
+  const choice = done || kind || all.some((task) => task.review) ? [h('select', { class: `filter${kind ? ' chosen' : ''}`, name: 'kind', 'data-key': 'kind', 'aria-label': 'Reviews' },
     ...Object.entries(logic.reviewKinds).map(([value, label]) => h('option', { value }, label)))] : [];
+  if (done) {
+    choice.push(h('select', { class: `filter${inProject ? ' chosen' : ''}`, name: 'project', 'data-key': 'project', 'aria-label': 'Projects' },
+      ...logic.projectChoices(kept, inProject).map(([value, label]) => h('option', { value }, label))));
+  }
   patchChildren($('filters'), [...choice, ...buttons.map(({ key, label, count }) => h('button',
     { type: 'button', class: `filter ${key}`, 'data-key': key, 'data-do': 'filter', 'aria-pressed': String(key === filter) }, label, ' ', h('span', { class: 'count' }, String(count))))]);
-  if (choice.length > 0) {
-    $('filters').querySelector('select').value = kind;
+  for (const { name } of choice) {
+    $('filters').querySelector(`select[name=${name}]`).value = name === 'kind' ? kind : inProject;
   }
   const found = list.filter((task) => (done || (filter ? logic.status(task, time).key === filter : !logic.isSnoozed(task, time) || search.trim() !== '')) && logic.matches(task, search, time));
   const common = (task) => ({ time, readAt: state.now, autopilot: state.autopilot, selected: task.id === taskID });
-  const parts = done ? [h('ul', { class: 'rows', 'data-key': 'done' }, ...logic.byEnd(found).map((task) => view.doneRow(task, common(task))))]
+  const doneRows = (tasks) => h('ul', { class: 'rows', 'data-key': 'done' }, ...logic.byEnd(tasks).map((task) => view.doneRow(task, common(task))));
+  const parts = done && inProject === 'split' ? logic.doneGroups(found).map(({ project, tasks }) => h('section', { 'data-key': `p${project}` }, view.projectName('h2', project), doneRows(tasks)))
+    : done ? [doneRows(found)]
     : logic.groups(found).map(({ project, tasks }) => h('section', { 'data-key': `p${project}` },
       view.projectName('h2', project), h('ul', { class: 'rows' }, ...tasks.map((task) => view.row(task, { ...common(task), bar: task.state === 'done' ? null : bar(task, time) })))));
   if (forms.length > 0) {
@@ -340,6 +350,9 @@ function nothing(list, search) {
   }
   if (kind) {
     return `No task here matches the filter “${logic.reviewKinds[kind]}”.`;
+  }
+  if (tab === 'done' && inProject.startsWith('in:')) {
+    return `No task here is in the project “${inProject.slice(3)}”.`;
   }
   if (tab !== 'done') {
     return 'No open tasks. Write below what should be done, and the hub finds the project.';
@@ -1147,6 +1160,9 @@ function pickDigit(event) {
 $('filters').addEventListener('change', ({ target }) => {
   if (target.name === 'kind') {
     setKind(target.value);
+  } else if (target.name === 'project') {
+    inProject = target.value;
+    localStorage.setItem(projectKey, inProject);
   } else if (target.name === 'author') { // People and Bots are in the list of the authors; a login has no colon
     const group = target.value.startsWith('by:');
     inboxFilter.by = group ? target.value.slice(3) : '';

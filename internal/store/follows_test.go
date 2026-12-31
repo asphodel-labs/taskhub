@@ -302,7 +302,7 @@ func TestUpgradeFollowsReviews(t *testing.T) {
 		}
 	}
 	for _, query := range []string{`UPDATE inbox SET reason = iif(reason = 'review', 'mentioned', 'open')`, `DROP TRIGGER follow_created`, `DROP TRIGGER follow_review`,
-		`DROP TABLE follows`, `DROP TABLE pull_reviews`, `DROP TABLE code_reviews`, `ALTER TABLE tasks DROP COLUMN follow`, `ALTER TABLE pulls DROP COLUMN queued`, `ALTER TABLE tasks DROP COLUMN snoozed_until`, `UPDATE meta SET value = '20' WHERE key = 'schema_version'`} {
+		`DROP TABLE follows`, `ALTER TABLE confirmations DROP COLUMN by_agent`, `DROP TABLE pull_reviews`, `DROP TABLE code_reviews`, `ALTER TABLE tasks DROP COLUMN follow`, `ALTER TABLE pulls DROP COLUMN queued`, `ALTER TABLE tasks DROP COLUMN snoozed_until`, `UPDATE meta SET value = '20' WHERE key = 'schema_version'`} {
 		mustExec(t, s, query)
 	}
 	if err := s.Close(); err != nil {
@@ -375,7 +375,7 @@ func TestReviewWaits(t *testing.T) {
 
 func TestFinishReview(t *testing.T) {
 	f := followReview(t)
-	f.must(f.s.FinishReview(t.Context(), f.c, "approved", ResultGood, nil))
+	f.must(f.s.FinishWith(t.Context(), f.c, "approved", ResultGood, nil, FinishOptions{ReviewOver: true}))
 	if got := task(t, f.s, 1); got.State != TaskDone || !got.ToCheck {
 		t.Errorf("task = %+v", got)
 	}

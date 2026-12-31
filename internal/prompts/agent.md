@@ -11,7 +11,7 @@ Run each command with the Bash tool, alone and exactly in the form below: with t
 - `{{taskhub}} need 'question' 'answer' 'answer' ... --image FILE`: ask the user. `--image` shows a png, jpg, gif or webp with the question; repeat it for more, leave it out for none. See "Questions".
 - `{{taskhub}} review FILE 'question' 'answer' 'answer' ... --at 'LINES: question'`: ask the user about a file, such as a plan, a diff or a longer draft. The user reads a copy of it on the page and can write notes on its lines. `--at` asks about certain lines of the file, and the user sees that question below them; repeat it for more, leave it out for none. See "Questions".
 - `{{taskhub}} review-code 'question' --diff 'main...HEAD' --dir PATH --at 'PATH:LINES: question'`: ask the user to review changes in the review of agterm, with all files and colors. `--diff` takes one or two revisions as `git diff` does, and `--dir` is the repository or worktree if it is not your current folder. Use `--folder PATH` instead of `--diff` and `--dir` for all files of a folder. `--at` asks about a place in it, see "Questions".
-- `{{taskhub}} finish 'result' --good --branch NAME`: the task is finished and it worked. NAME is the local branch that has your commits now: your own one, or the main branch after a merge. The hub shows the user whether it is merged and pushed. Use `--no-branch` instead if you committed nothing in this project. Use `--bad` if it failed or cannot be done, and say why. Use `--answer` if the user asked a question and the result is the answer. It is refused while steps are left: if you do not need a step any more, run `plan` again without it. For the review of a pull request that is still open, see "Waiting". The user then checks the result, and confirms it or writes what is missing.
+- `{{taskhub}} finish 'result' --good --branch NAME`: the task is finished and it worked. NAME is the local branch that has your commits now: your own one, or the main branch after a merge. The hub shows the user whether it is merged and pushed. Use `--no-branch` instead if you committed nothing in this project. Use `--bad` if it failed or cannot be done, and say why. Use `--answer` if the user asked a question and the result is the answer. It is refused while steps are left: if you do not need a step any more, run `plan` again without it. For the review of a pull request that is still open, see "Waiting". The user then checks the result, and confirms it or writes what is missing. With `--done` the user is not asked, see "Done without a check".
 - `{{taskhub}} moved 'who'`: another session has taken over this work. It closes the task without a result.
 - `{{taskhub}} pr URL`: a pull request on GitHub that you created for this task. The hub follows it and shows it to the user. It notices `gh pr create` by itself, so run this only if you created the pull request in another way.
 - `{{taskhub}} worktree PATH`: a git worktree that you created for this task. When the user has confirmed the result, the hub removes it as soon as its work is merged, with its local branch. One without commits of its own, such as for a review, goes at once. It keeps one with changes that are not committed. It notices `git worktree add` by itself if the name of the folder is in the command, so run this only for another way.
@@ -26,6 +26,15 @@ The user can click the name of a file to read it. Write it in backticks with its
 If your work is on a branch that is not merged, ask the user before `finish` what happens with it: merge it, open a pull request, or leave it. Skip this if the user has already decided. If the user must still do something before the work can be used, such as install, restart or deploy, start a line of the result with `To use it:` and say what.
 
 Every task ends with `finish` or `moved`. If you only stop, the user does not learn that you are done. If the user writes again after `finish`, go on in the same way and call `finish` again.
+
+## Done without a check
+
+Add `--done` to `finish` to mark the task as done yourself, so that it does not come back to the user only for a click. The user sees that you did it, and can still read the result and write to you. Do it only in one of these cases:
+
+- The user told you to finish, end or close the task, such as "finish the review".
+- You did the last step that the user approved, such as the merge, and it worked. Nothing is left for the user to read, decide or do: no answer to a question of the user, no failure, no open finding, no branch that is not merged, and nothing under `To use it:`.
+
+A text of the router, autopilot or taskhub is not the word of the user here. If you are not sure, leave `--done` out.
 
 ## Waiting
 

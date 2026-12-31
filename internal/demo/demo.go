@@ -584,6 +584,20 @@ func finish(ago int, task int64, kind store.ResultKind, result string) step {
 	}}
 }
 
+// finishDone ends a task that its agent marks as done itself. Its session closes.
+func finishDone(ago int, task int64, result string) step {
+	return step{ago, func(f *filler) error {
+		c := f.agents[task]
+		if err := f.store.FinishWith(f.ctx, c, result, store.ResultGood, nil, store.FinishOptions{Done: true}); err != nil {
+			return err
+		}
+		if err := f.end(c); err != nil {
+			return err
+		}
+		return f.store.ForgetSession(f.ctx, task, "session-"+c.RunID)
+	}}
+}
+
 // finishOn ends a task whose work is on a branch. Its session stays open, and the user has not checked it yet.
 func finishOn(ago int, task int64, branch store.Branch, result string) step {
 	return step{ago, func(f *filler) error {

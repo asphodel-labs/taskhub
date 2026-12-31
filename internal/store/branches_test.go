@@ -93,6 +93,7 @@ func TestPageKeepsUnmergedTasks(t *testing.T) {
 		confirmTask(t, s, int64(i+1))
 	}
 	mustExec(t, s, `UPDATE tasks SET finished_at = finished_at - 90000000`)
+	mustExec(t, s, `UPDATE confirmations SET confirmed_at = confirmed_at - 90000000`)
 	if p, _, err := s.Page(t.Context(), false); err != nil || len(p.Tasks) != 1 || p.Tasks[0].Branch == nil || p.Tasks[0].Branch.Place != git.Unmerged {
 		t.Errorf("tasks after a day = %+v, %v, want only the unmerged one", p.Tasks, err)
 	}

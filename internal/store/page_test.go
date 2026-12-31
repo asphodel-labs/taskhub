@@ -193,6 +193,37 @@ func TestConfirm(t *testing.T) {
 	}
 }
 
+// An agent can confirm its own result. A later result without that waits for the user again.
+func TestFinishDone(t *testing.T) {
+	s := newStore(t)
+	c := activeRun(t, s, newTask(t, s))
+	finish := func(done bool) {
+		t.Helper()
+		if err := s.FinishWith(t.Context(), c, "merged", ResultGood, nil, FinishOptions{Done: done}); err != nil {
+			t.Fatal(err)
+		}
+		if got := card(t, s, 1); got.State != TaskDone || got.DoneByAgent != done || got.ToCheck == done || got.NeedsUser() == done || got.DoneAt < got.FinishedAt {
+			t.Errorf("done = %v: task = %+v", done, got.Task)
+		}
+	}
+	finish(true)
+	endTurn(t, s, c)
+	if may, err := s.MayClose(t.Context(), c.RunID, time.Now().Add(time.Hour), CloseUnused); err != nil || !may {
+		t.Errorf("MayClose = %v, %v, want the session closed as after a click", may, err)
+	}
+	if err := s.SetStage(t.Context(), c, "planning", "more", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := card(t, s, 1); got.State != TaskRunning || got.DoneByAgent || got.DoneAt != 0 {
+		t.Errorf("after more work: task = %+v", got.Task)
+	}
+	finish(false)
+	confirmTask(t, s, 1)
+	if got := card(t, s, 1); got.DoneByAgent || got.ToCheck {
+		t.Errorf("after the click of the user: task = %+v", got.Task)
+	}
+}
+
 func TestRestartTask(t *testing.T) {
 	s := newStore(t)
 	c := activeRun(t, s, newTask(t, s))
@@ -362,17 +393,19 @@ func TestPageLeavesOutOldTasks(t *testing.T) {
 	}
 	mustExec(t, s, fmt.Sprintf(`INSERT INTO tasks (title, project_path, state, unread, created_at, finished_at) VALUES ('t', '/p', 'done', 1, %d, %[1]d)`, old))
 	mustExec(t, s, fmt.Sprintf(`INSERT INTO tasks (title, project_path, state, created_at, finished_at) VALUES ('t', '/p', 'done', %d, %d)`, old, nowMS()))
+	mustExec(t, s, fmt.Sprintf(`INSERT INTO tasks (title, project_path, state, created_at, finished_at) VALUES ('t', '/p', 'done', %d, %[1]d)`, old))
+	mustExec(t, s, fmt.Sprintf(`INSERT INTO confirmations (task_id, confirmed_at) VALUES (7, %d)`, nowMS())) // an old result, confirmed now
 	ids := func(all bool) (ids []int64) {
 		for _, c := range page(t, s, all).Tasks {
 			ids = append(ids, c.ID)
 		}
 		return ids
 	}
-	if got, want := ids(false), []int64{1, 3, 5, 6}; !reflect.DeepEqual(got, want) {
+	if got, want := ids(false), []int64{1, 3, 5, 6, 7}; !reflect.DeepEqual(got, want) {
 		t.Errorf("tasks = %v, want %v", got, want)
 	}
-	if got := ids(true); len(got) != 6 {
-		t.Errorf("all tasks = %v, want 6", got)
+	if got := ids(true); len(got) != 7 {
+		t.Errorf("all tasks = %v, want 7", got)
 	}
 }
 
@@ -465,6 +498,7 @@ func TestPageKeepsOldTaskThatNeedsUser(t *testing.T) {
 		}
 		mustExec(t, s, fmt.Sprintf(`UPDATE tasks SET finished_at = finished_at - %d`, 2*recent.Milliseconds()))
 		wait(s, c)
+		mustExec(t, s, fmt.Sprintf(`UPDATE confirmations SET confirmed_at = confirmed_at - %d`, 2*recent.Milliseconds()))
 		needs := name != "nothing"
 		if got := page(t, s, false).Tasks; (len(got) == 1) != needs {
 			t.Errorf("%s: %d tasks", name, len(got))

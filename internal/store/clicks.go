@@ -122,15 +122,16 @@ func (s *Store) Confirm(ctx context.Context, taskID, finishedAt int64) error {
 		if !task.ToCheck {
 			return nil
 		}
-		return confirmResult(ctx, tx, taskID)
+		return confirmResult(ctx, tx, taskID, false)
 	})
 }
 
-func confirmResult(ctx context.Context, tx *sql.Tx, taskID int64) error {
+// confirmResult moves a finished task to the done ones. byAgent says that its agent decided this, and not the user.
+func confirmResult(ctx context.Context, tx *sql.Tx, taskID int64, byAgent bool) error {
 	if _, err := change(ctx, tx, "confirm result", `UPDATE tasks SET unread = 0 WHERE id = ?`, taskID); err != nil {
 		return err
 	}
-	if _, err := change(ctx, tx, "save time of confirmation", `INSERT OR REPLACE INTO confirmations (task_id, confirmed_at) VALUES (?, ?)`, taskID, nowMS()); err != nil {
+	if _, err := change(ctx, tx, "save time of confirmation", `INSERT OR REPLACE INTO confirmations (task_id, confirmed_at, by_agent) VALUES (?, ?, ?)`, taskID, nowMS(), byAgent); err != nil {
 		return err
 	}
 	return dropFollowNotes(ctx, tx, taskID)

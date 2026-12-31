@@ -67,8 +67,8 @@ var commands = map[string]Command{
 	"review": {"review FILE 'question' ['answer' ...] [--at 'LINES: question']", map[string]bool{"at": true}, Call.review},
 	"review-code": {"review-code 'question' --diff 'REVISION [REVISION]' [--dir PATH] [--at 'PATH:LINES: question'], or --folder PATH instead of --diff",
 		map[string]bool{"diff": true, "dir": true, "folder": true, "at": true}, Call.reviewCode},
-	"finish": {"finish 'result' --good|--bad|--answer [--branch NAME|--no-branch] [--review-over]",
-		map[string]bool{"good": false, "bad": false, "answer": false, "branch": true, "no-branch": false, "review-over": false}, Call.finish},
+	"finish": {"finish 'result' --good|--bad|--answer [--branch NAME|--no-branch] [--review-over] [--done]",
+		map[string]bool{"good": false, "bad": false, "answer": false, "branch": true, "no-branch": false, "review-over": false, "done": false}, Call.finish},
 	"moved":    {"moved 'who'", nil, Call.moved},
 	"reply":    {"reply NUMBER 'text'", nil, Call.reply},
 	"pr":       {"pr URL", nil, Call.pr},
@@ -359,11 +359,9 @@ func (c Call) finish(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	finish := c.Store.FinishOn
-	if _, over := c.Args.Flags["review-over"]; over {
-		finish = c.Store.FinishReview
-	}
-	err = finish(ctx, c.Caller, c.Args.Texts[0], kinds[0], branch)
+	_, over := c.Args.Flags["review-over"]
+	_, done := c.Args.Flags["done"]
+	err = c.Store.FinishWith(ctx, c.Caller, c.Args.Texts[0], kinds[0], branch, store.FinishOptions{ReviewOver: over, Done: done})
 	if errors.Is(err, store.ErrReviewOpen) {
 		return "", fmt.Errorf("not finished, %w. Do what fits:\n"+
 			"- The author must react to comments or a request for changes: run `%s stage waiting 'for the author'` without --until, and end your turn. taskhub wakes you when there is something new\n"+
@@ -374,6 +372,9 @@ func (c Call) finish(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("not finished, %w\nIf they are done, or not needed any more, run `%s plan` with the steps as they are now. Then run finish again", err, c.Command)
 	}
 	text := "The user now checks the result, and confirms it or writes what is missing."
+	if done {
+		text = "The task is done, and the user is not asked to check it."
+	}
 	if branch != nil && branch.Place == git.Unmerged {
 		text += fmt.Sprintf(" It has the label \"Not merged\": the main branch lacks %d commits of %s. If the user has not decided yet what happens with this branch, "+
 			"ask now with `%s need`: merge it, open a pull request, or leave it. Then run finish again", branch.Missing, branch.Name, c.Command)

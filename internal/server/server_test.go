@@ -1024,6 +1024,9 @@ func TestDraftAndConfirm(t *testing.T) {
 	if h.task(1).Task.ToCheck {
 		t.Error("the result is not confirmed")
 	}
+	if got := h.task(1).Task; got.DoneByAgent || got.DoneAt < got.FinishedAt {
+		t.Errorf("done by agent = %v, done at %d, finished at %d", got.DoneByAgent, got.DoneAt, got.FinishedAt)
+	}
 	h.post(404, "/api/tasks/99/confirm", `{"finished_at":1}`)
 }
 

@@ -291,7 +291,7 @@ func endReview(ctx context.Context, tx *sql.Tx, taskID int64) (over bool, err er
 		task.ToCheck = true
 	}
 	if task.ToCheck {
-		err = confirmResult(ctx, tx, taskID)
+		err = confirmResult(ctx, tx, taskID, false)
 	}
 	return err == nil, err
 }

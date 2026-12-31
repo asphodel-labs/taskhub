@@ -256,6 +256,19 @@ func TestFinishKinds(t *testing.T) {
 	}
 }
 
+func TestFinishDone(t *testing.T) {
+	s := newSession(t, false)
+	s.ok("plan", "0", "left")
+	s.refused("steps are left", "finish", "merged", "--good", "--no-branch", "--done")
+	s.ok("plan", "1", "left")
+	if out := s.ok("finish", "merged", "--good", "--no-branch", "--done"); !strings.Contains(out, "not asked to check it") {
+		t.Errorf("answer = %q", out)
+	}
+	if got := s.task(); got.State != store.TaskDone || got.ToCheck || !got.DoneByAgent || got.Result != "merged" {
+		t.Errorf("task = %+v, want it done by the agent", got)
+	}
+}
+
 // branchGit has the branches main and topic, and main lacks 2 commits of topic.
 type branchGit struct{}
 

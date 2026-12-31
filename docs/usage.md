@@ -58,9 +58,18 @@ The whole page works without a mouse. `?` shows all keys. While a text box has t
 
 **Follow a task.** The list shows the stage, the steps and the estimated time. Click a task for its conversation. A text that you write there goes to its agent, also while it works or after the task is finished. The notes that tell the agent about other started tasks take one closed line: click it to read them.
 
-**Reviews in the list.** A task that you started with **Start review** in the Inbox has the mark "Review". As soon as there is one, the lists Tasks and Done have a choice: all tasks, only reviews, or no reviews. The page remembers it after a reload. New tasks to submit are always shown. The button "need you" at the top sets it back to all tasks, so that you see every task that it counts.
+**Reviews in the list.** A task that you started with **Start review** in the Inbox has the mark "Review". The tab Done, and the tab Tasks as soon as there is one, have a choice: all tasks, only reviews, or no reviews. The page remembers it after a reload. New tasks to submit are always shown. The button "need you" at the top sets it back to all tasks, so that you see every task that it counts.
 
 **Check.** When an agent finishes, its task waits in the list as "Check: completed", "Check: failed" or "Check: answered", and counts under "Needs you". Read the result, then click **Done** to move it to the tab Done. If something is missing, write it to the task: the agent goes on, and the task comes back to you with the next result. Autopilot never confirms a result. The session stays open until you click Done.
+
+**The tab Done** has the task that became done last at the top. For the order, and for the last 24 hours that the tab shows at first, the time of your click on Done counts, not the time of the result. A second choice shows only one project, or splits the list by project. The page remembers it after a reload.
+
+**Done by agent.** An agent can mark its task as done itself, so that it does not come back to you only for a click. It is told to do this only in two cases:
+
+- You told it to finish or close the task, such as "finish the review".
+- It did the last step that you approved, such as the merge, and nothing is left for you to read, decide or do.
+
+The task then goes directly to the tab Done with the label "Done by agent". Everything else is as after your own click: the session closes, and worktrees whose work is merged are removed. If something is missing, write it to the task, and it opens again.
 
 **Done, but not in use yet.** A finished task shows what is left:
 

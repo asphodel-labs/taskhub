@@ -16,7 +16,7 @@ import (
 )
 
 // schemaVersion is the version of schema.sql with all of laterTables.
-const schemaVersion = 26
+const schemaVersion = 27
 
 // Keys of the meta table. schema.sql adds "revision" and the hub-wide autopilot, "0" or "1".
 const (
@@ -103,6 +103,9 @@ var pullQueueSchema string
 //go:embed review_closed.sql
 var reviewClosedSchema string
 
+//go:embed done_by_agent.sql
+var doneByAgentSchema string
+
 //go:embed snoozes.sql
 var snoozesSchema string
 
@@ -113,7 +116,7 @@ var laterTables = []struct{ name, schema string }{{"pulls", pullsSchema}, {"docu
 	{"forms", formsSchema}, {"inbox", inboxStatusSchema}, {"worktrees", worktreesSchema}, {"forms", peerChatSchema},
 	{"inbox", ownPullsSchema}, {"confirmations", confirmationsSchema}, {"pull_notes", pullNotesSchema},
 	{"tasks", reviewsSchema}, {"tasks", waitsSchema}, {"follows", followsSchema}, {"pulls", pullQueueSchema}, {"follows", reviewClosedSchema},
-	{"tasks", snoozesSchema}, {"pull_reviews", pullReviewsSchema}, {"code_reviews", codeReviewsSchema}}
+	{"tasks", snoozesSchema}, {"pull_reviews", pullReviewsSchema}, {"code_reviews", codeReviewsSchema}, {"confirmations", doneByAgentSchema}}
 
 var (
 	// ErrMismatch means that the database belongs to another hub, root or window than the config names.

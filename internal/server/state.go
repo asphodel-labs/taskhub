@@ -55,11 +55,13 @@ type taskJSON struct {
 	Result      string           `json:"result"`
 	ResultHTML  string           `json:"result_html"`
 	ResultKind  store.ResultKind `json:"result_kind"`
-	ToCheck     bool             `json:"to_check"` // the user has not confirmed the result yet
+	ToCheck     bool             `json:"to_check"`      // nobody has confirmed the result yet
+	DoneByAgent bool             `json:"done_by_agent"` // the agent marked the task as done, and not the user
 	Draft       string           `json:"draft"`
 	DraftFor    int64            `json:"draft_question"` // open when the user began the draft, 0 for none
 	CreatedAt   int64            `json:"created_at"`
 	FinishedAt  int64            `json:"finished_at"`
+	DoneAt      int64            `json:"done_at"`        // when the result was confirmed, or finished_at before that
 	ClosedAt    int64            `json:"closed_at"`      // also set for a lost task, and for a review that waits
 	WaitedMS    int64            `json:"waited_ms"`      // nobody worked on the task
 	LeftWaited  int64            `json:"left_waited_ms"` // the part of it since left_at
@@ -244,8 +246,8 @@ func (s *Server) task(r *http.Request) (any, string, error) {
 func (s *Server) taskJSON(c store.TaskCard) (taskJSON, error) {
 	t := taskJSON{ID: c.ID, Title: c.Title, Project: s.project(c.ProjectPath), State: c.State, NeedsYou: c.NeedsUser(),
 		Stage: c.Stage, Phrase: c.Phrase, WaitUntil: c.WaitUntil, Snoozed: c.SnoozedUntil, Steps: c.Steps, StepsDone: c.StepsDone, LeftMin: c.LeftMin, LeftAt: c.LeftAt,
-		Autopilot: c.Autopilot, Follows: c.Follows, Follow: c.Follow, Result: c.Result, ResultKind: c.ResultKind, ToCheck: c.ToCheck, Draft: c.Draft, DraftFor: c.DraftQuestion,
-		CreatedAt: c.CreatedAt, FinishedAt: c.FinishedAt, ClosedAt: c.ClosedAt, WaitedMS: c.Waited, LeftWaited: c.LeftWaited, WaitingText: c.Texts,
+		Autopilot: c.Autopilot, Follows: c.Follows, Follow: c.Follow, Result: c.Result, ResultKind: c.ResultKind, ToCheck: c.ToCheck, DoneByAgent: c.DoneByAgent, Draft: c.Draft, DraftFor: c.DraftQuestion,
+		CreatedAt: c.CreatedAt, FinishedAt: c.FinishedAt, DoneAt: c.DoneAt, ClosedAt: c.ClosedAt, WaitedMS: c.Waited, LeftWaited: c.LeftWaited, WaitingText: c.Texts,
 		Run:       runJSON{ID: c.Run.ID, State: c.Run.State, Turn: c.Run.Turn, TurnNo: c.Run.TurnNo, Session: c.Session},
 		Questions: []questionJSON{}, Offers: []offerJSON{}, Pulls: s.pullsJSON(c.Pulls), Reviewed: s.reviewedJSON(c.Reviewed), Branch: branchOf(c.Branch), Worktrees: worktreesOf(c), Review: c.Review}
 	var err error

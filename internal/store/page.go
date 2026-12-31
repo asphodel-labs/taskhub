@@ -131,7 +131,7 @@ func (s *Store) Page(ctx context.Context, all bool) (p Page, revision int64, err
 			return err
 		}
 		tasks, err := queryInts(ctx, tx, `SELECT id FROM tasks
-			WHERE ?1 OR state NOT IN ('done', 'moved') OR finished_at >= ?2 OR `+needsUser+`
+			WHERE ?1 OR state NOT IN ('done', 'moved') OR `+doneAt+` >= ?2 OR `+needsUser+`
 			OR id IN (SELECT task_id FROM branches WHERE place = 'unmerged' AND `+leftBranch+`) OR `+hasKept+` ORDER BY id`, all, since)
 		if err != nil {
 			return err
@@ -143,7 +143,7 @@ func (s *Store) Page(ctx context.Context, all bool) (p Page, revision int64, err
 			}
 			p.Tasks = append(p.Tasks, card)
 			if (card.State == TaskDone || card.State == TaskMoved) && !card.NeedsUser() {
-				p.lastsFor(card.FinishedAt)
+				p.lastsFor(card.DoneAt)
 			}
 			if card.Snoozed(p.Now) {
 				p.holdsUntil(card.SnoozedUntil - 1)

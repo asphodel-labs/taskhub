@@ -97,7 +97,7 @@ var steps = []step{
 	start(170, "tools/backup", "Show the size of each backup", "list should show how big each backup is"),
 	stage(169, 4, "implementing", "Adding a column to the list", 10),
 	pull(159, 4, store.PullStatus{Title: "Show the size of each backup", State: "MERGED", Checks: "SUCCESS", Review: "APPROVED"}, "https://github.com/example/backup/pull/58"),
-	finish(158, 4, store.ResultGood, "`backup list` shows the size of each backup and the total below. Merged as #58."),
+	finishDone(158, 4, "`backup list` shows the size of each backup and the total below. Merged as #58."),
 	ask(155, "which projects have open work right now?", "Two:\n\n- **tools/backup**: #3, the nightly backup fails on large files\n- nothing in **web/shop** and **web/docs**, their tasks are finished"),
 	stage(150, 3, "implementing", "The file size is kept in 32 bits; changing it to 64", 25),
 	pull(132, 3, store.PullStatus{Title: "Keep the file size in 64 bits", State: store.PullOpen, Checks: "FAILURE", Mergeable: "CONFLICTING", Review: "REVIEW_REQUIRED"}, "https://github.com/example/backup/pull/59"),

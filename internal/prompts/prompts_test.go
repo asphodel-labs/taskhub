@@ -52,6 +52,16 @@ func TestReviewWaitsForAuthor(t *testing.T) {
 	}
 }
 
+// Only the user's words or a finished last step let the agent skip the check of the user.
+func TestAgentMarksDone(t *testing.T) {
+	got := Agent(command)
+	for _, want := range []string{"Add `--done` to `finish`", "The user told you to finish", "the last step that the user approved", "leave `--done` out"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("agent.md does not say %q", want)
+		}
+	}
+}
+
 // A click opens a relative name in the project's folder, or for the router in the root.
 func TestFileNames(t *testing.T) {
 	for want, got := range map[string]string{"make a link with the full path": Agent(command), "has its path from this folder": Router(command)} {

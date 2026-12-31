@@ -276,8 +276,8 @@ export function taskHead({ task, messages, time, autopilot, described }) {
 }
 
 /** Makes the conversation of a task, with a card for everything that waits for the user at its end. state(question) is
- * what the user has done in its card: {at, picked, sending, notes, places}, where places are the questions in its document
- * and written is how many answers and notes the user has on it. notes(entry) says what became of the notes on its document. */
+ * what the user has done in its card: {at, picked, sending, notes, places, written}, where places are the questions in its
+ * document and written is how many answers and notes the user has on it. notes(entry) says what became of the notes on its document. */
 export function conversation({ task, messages, time, autopilot, state, notes }) {
   const asked = new Map(messages.filter(logic.isAsked).map((entry) => [entry.question, entry]));
   const held = logic.heldUp(messages, task.state === 'lost');
@@ -403,7 +403,7 @@ function questionCard(question, task, entry, time, autopilot, { at, picked, send
     })),
     options.length + places.length === 0 ? null : h('div', { class: 'line send', 'data-key': 'send' },
       button(send.label, send.action, { question: id }, { class: 'reply', disabled: send.disabled }),
-      h('span', { class: 'help keys' }, 'j k move · ↵ picks, and sends the picked answer')),
+      h('span', { class: 'help keys' }, logic.keyHint(places.length, options.length))),
     question.held && autopilot && question.recommended !== null ? h('p', { class: 'help' }, 'You took over: autopilot does not answer this question.') : null);
 }
 

@@ -1079,6 +1079,9 @@ function pressAnswer(event, key) {
     focusOption(Number(question), Number(index));
     return true;
   }
+  if (key === 'Enter' && event.target !== options[at]) {
+    return false; // a link in a question, which Enter opens
+  }
   const place = at >= 0 && key === 'Enter' ? options[at].closest('.review-question') : null;
   if (place) {
     const { known, question } = placeOf(place);
@@ -1134,7 +1137,7 @@ $('search').addEventListener('input', () => {
 // --- the document of a question ---
 
 const notesKey = `taskhub ${hub} notes`;
-const reviews = new Map(); // of each question whose document was open here and can have notes: see openDocument
+const reviews = new Map(); // of each question whose card shows the questions in its document, or whose document was open here: see readReviews and openDocument
 const notSaved = new Map(); // of each question whose last notes were not saved: {error, box, line}, where line in box says it
 
 const noteDrafts = logic.drafts(sessionStorage, notesKey, async ({ task: question, text: sent }) => {

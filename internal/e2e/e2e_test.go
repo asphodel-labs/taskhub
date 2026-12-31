@@ -719,8 +719,6 @@ func TestWholePath(t *testing.T) {
 	}
 }
 
-// TestReview: the user reads a document that the agent has deleted since, and writes notes. The page is loaded again, and
-// the answer from the card takes the notes with it.
 // TestAnswerQuestionsInTask: the task gets the lines of each question with the document. What the user answers there is in
 // the document too, and the agent gets it without an answer to the whole document.
 func TestAnswerQuestionsInTask(t *testing.T) {
@@ -746,6 +744,8 @@ func TestAnswerQuestionsInTask(t *testing.T) {
 	d.next(agent, "Answers on plan.md:\n\n## line 1\n> # Plan\nQuestion: Which title?\nNot answered.\n\n## line 4\n> then the page.\nQuestion: Which page?\nAnswer: The last")
 }
 
+// TestReview: the user reads a document that the agent has deleted since, and writes notes. The page is loaded again, and
+// the answer from the card takes the notes with it.
 func TestReview(t *testing.T) {
 	d := newDesk(t)
 	d.up("work")

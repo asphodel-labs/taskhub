@@ -867,6 +867,26 @@ test('when the page reads the document for the card', () => {
   assert.equal(logic.mustRead({ asked: 1, saves: 3 }, { saves: 2 }, true), false); // what the user types here goes first
 });
 
+test('a save of the page itself is no reason to read the document again', () => {
+  const known = { ...logic.pageNotes([], null), saves: 7 }; // 7 from pages before this one
+  const saved = (number) => logic.takeNotes(known, { ...known, number }, []);
+  const reads = (saves) => logic.mustRead({ asked: 1, saves }, known, false);
+  saved(1);
+  assert.equal(reads(8), false);
+  saved(2);
+  assert.equal(reads(9), false);
+  saved(5); // 3 and 4 were not taken over, because the user typed on
+  assert.equal(reads(12), false);
+  saved(6);
+  assert.equal(reads(14), true); // another page has saved too
+});
+
+test('the keys that a card names', () => {
+  assert.match(logic.keyHint(0, 2), /↵ picks, and sends the picked answer$/);
+  assert.doesNotMatch(logic.keyHint(2, 0), /sends/); // nothing there goes with Enter
+  assert.match(logic.keyHint(2, 1), /second ↵ sends only one to the whole document$/);
+});
+
 test('the button that sends a card', () => {
   const of = (change) => logic.sendButton({ asked: 0, picked: -1, written: 0, sending: false, ...change });
   assert.deepEqual(of({}), { label: 'Send reply', action: 'reply', disabled: true });

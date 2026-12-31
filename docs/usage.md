@@ -101,6 +101,12 @@ With the worktree goes its local branch, if its changes are in the main branch o
 - You can write to the task at any time. To change the time, tell the agent.
 - The session must stay open: the hub cannot wake an agent whose session is closed. If the agent does not wake up, the task asks you.
 
+**Snooze a task.** Snooze… hides an open task that you want to deal with later: for 1 or 4 hours, until tomorrow 09:00 or until Monday 09:00.
+
+- Until then it is not in the list and does not count under "Needs you", also if its agent asks something. The filter "Snoozed" and the search show it.
+- The agent goes on, and so does autopilot if it is on. The session in agterm stays in the sidebar.
+- The task comes back at that time. It comes back earlier if you answer it or write to it on the page or in Chat, or click Bring back.
+
 **Review a document.** An agent can ask you about a plan, a diff or a draft. The task then has a card "Needs your review" with the button Open document.
 
 - The document covers the page. Click a paragraph or a line to write a note, or "Whole file" at the top for a note on all of it. With the keyboard: `j` and `k` move, Enter writes a note, Tab or Cmd+Enter keeps it, and Esc goes back to the task. While you write a note, Esc cancels what you typed.

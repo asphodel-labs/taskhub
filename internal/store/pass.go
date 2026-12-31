@@ -14,7 +14,7 @@ type Work struct {
 	// RouterWaits says that a text for the router waits, is being sent, has no confirmed author yet, or
 	// was given to its run by a hook without proof so far.
 	RouterWaits bool
-	// NeedsUser says that a task has an open question to the user, an open offer or a result to check.
+	// NeedsUser says that a task has an open question to the user, an open offer or a result to check, and is not snoozed.
 	NeedsUser bool
 	OpenTasks bool // at least one task is new, opening or running
 }
@@ -48,8 +48,8 @@ func (s *Store) Work(ctx context.Context) (w Work, err error) {
 			WHERE recipient = 'router' AND (state IN ('queued', 'sending', 'checking') OR resend = 1))
 			OR EXISTS (SELECT 1 FROM runs JOIN deliveries AS d ON d.run_id = runs.id WHERE runs.task_id IS NULL
 				AND runs.state <> 'ended' AND d.state IN ('open', 'uncertain') AND d.way IN ('wake', 'tool')),
-			EXISTS (SELECT 1 FROM tasks WHERE `+needsUser+`),
-			EXISTS (SELECT 1 FROM tasks WHERE state IN ('new', 'opening', 'running'))`).
+			EXISTS (SELECT 1 FROM tasks WHERE snoozed_until <= ? AND `+needsUser+`),
+			EXISTS (SELECT 1 FROM tasks WHERE state IN ('new', 'opening', 'running'))`, nowMS()).
 			Scan(&w.RouterWaits, &w.NeedsUser, &w.OpenTasks)
 		if err != nil {
 			return fmt.Errorf("read what waits: %w", err)

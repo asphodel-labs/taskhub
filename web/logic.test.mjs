@@ -845,6 +845,39 @@ test('answers to questions in a document', () => {
   assert.equal(logic.setNote(notes, { ...asked, text: '' }).length, 1);
 });
 
+test('the questions of a document in the card of a task', () => {
+  const questions = [{ from: 1, to: 1, options: ['Yes (Recommended)', 'No'], recommended: 0 }, { from: 3, to: 4, options: [] }];
+  const first = { ...questions[0], question: 1 };
+  let notes = [{ from: 1, to: 1, text: 'a note' }];
+  assert.equal(logic.firstOpen(questions, notes), 0); // a note is no answer
+  notes = logic.setNote(notes, { ...first, text: logic.pickedText(notes, first, 1) });
+  assert.equal(logic.answerAt(notes, first).picked, 1);
+  assert.equal(logic.firstOpen(questions, notes), 1);
+  assert.equal(logic.pickedText(notes, first, 0), 'Yes');
+  assert.equal(logic.pickedText(notes, first, 1), ''); // taken back
+  assert.equal(logic.firstOpen(questions, [...notes, { from: 3, to: 4, text: 'Card', question: 2 }]), -1);
+  assert.equal(logic.firstOpen([], notes), -1);
+});
+
+test('when the page reads the document for the card', () => {
+  assert.equal(logic.mustRead({ asked: 0, saves: 2 }, undefined, false), false);
+  assert.equal(logic.mustRead({ asked: 1, saves: 0 }, undefined, false), true);
+  assert.equal(logic.mustRead({ asked: 1, saves: 2 }, { saves: 2 }, false), false);
+  assert.equal(logic.mustRead({ asked: 1, saves: 3 }, { saves: 2 }, false), true); // another page
+  assert.equal(logic.mustRead({ asked: 1, saves: 3 }, { saves: 2 }, true), false); // what the user types here goes first
+});
+
+test('the button that sends a card', () => {
+  const of = (change) => logic.sendButton({ asked: 0, picked: -1, written: 0, sending: false, ...change });
+  assert.deepEqual(of({}), { label: 'Send reply', action: 'reply', disabled: true });
+  assert.deepEqual(of({ picked: 0 }), { label: 'Send reply', action: 'reply', disabled: false });
+  assert.deepEqual(of({ written: 1 }), { label: 'Send reply', action: 'reply', disabled: true }); // the document has its own button
+  assert.deepEqual(of({ asked: 2 }), { label: 'Send answers', action: 'send-notes', disabled: true });
+  assert.deepEqual(of({ asked: 2, written: 1 }), { label: 'Send answers', action: 'send-notes', disabled: false });
+  assert.deepEqual(of({ asked: 2, written: 1, picked: 0 }), { label: 'Send reply', action: 'reply', disabled: false }); // the notes go with it
+  assert.deepEqual(of({ asked: 2, written: 1, sending: true }), { label: 'Sending…', action: 'send-notes', disabled: true });
+});
+
 test('the block that a question stands below', () => {
   const blocks = [[0, 0], [1, 1], [3, 5], [4, 4], [8, 8]].map(([from, to]) => ({ from, to }));
   const of = (to) => logic.blockOf(blocks, { from: to, to });

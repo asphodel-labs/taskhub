@@ -42,7 +42,7 @@ Is this plan right? I start with the table when you approve it.
 - Enter picks. A second Enter sends only at an answer to the whole document. At a question about lines it does nothing, as in the document.
 - In the field for own words Esc, Tab and Cmd+Enter go back to the card. What was typed stays.
 - Option+1 to 9 stay for the answers to the whole document.
-- A task that opens has the focus at the first answer of its card. This is now the first question about lines, so Enter twice cannot approve a document whose questions the user has not passed.
+- A task that opens has the focus at the first answer of its card. This is now the first question about lines without an answer, so Enter twice cannot approve a document whose questions the user has not passed.
 
 ## Decisions
 
@@ -72,11 +72,11 @@ Is this plan right? I start with the table when you approve it.
 - Modify: `internal/server/document_test.go`
 - Modify: `internal/server/server_test.go`
 
-- [ ] add `excerptHTML(document, from, to)`: the blocks that have one of the lines, with what they stand in; for a diff, a text, code and front matter the lines themselves
-- [ ] if no block has the lines (an empty line), take the block that the question stands below in the document
-- [ ] add `about` to the questions of `GET /api/documents/{id}`
-- [ ] test: paragraph, heading, list item, nested and numbered list, row of a table, code, quote, front matter, diff, empty line, start of the file
-- [ ] test: HTML in the document stays text, also in `about`
+- [x] add `excerptHTML(document, from, to)`: the blocks that have one of the lines, with what they stand in; for a diff, a text, code and front matter the lines themselves
+- [x] if no block has the lines (an empty line), take the block that the question stands below in the document
+- [x] add `about` to the questions of `GET /api/documents/{id}`
+- [x] test: paragraph, heading, list item, nested and numbered list, row of a table, code, quote, front matter, diff, empty line, start of the file
+- [x] test: HTML in the document stays text, also in `about`
 
 ### Task 2: Tell the page that notes have changed
 
@@ -86,9 +86,9 @@ Is this plan right? I start with the table when you approve it.
 - Modify: `internal/store/documents_test.go`
 - Modify: `internal/server/server_test.go`
 
-- [ ] add `Saves` to `Question`, the sum of `note_saves.number`, and `saves` to its JSON
-- [ ] test: it grows with a save of each of two pages, and not with a save that arrives twice
-- [ ] test: the task still has no text of the document and no note
+- [x] add `Saves` to `Question`, the sum of `note_saves.number`, and `saves` to its JSON
+- [x] test: it grows with a save of each of two pages, and not with a save that arrives twice
+- [x] test: the task still has no text of the document and no note
 
 ### Task 3: Answer in the card
 
@@ -101,35 +101,34 @@ Is this plan right? I start with the table when you approve it.
 - Modify: `web/style.css`
 - Modify: `web/logic.test.mjs`
 
-- [ ] read the document with the task if one of its open questions has questions in it, and again if `saves` has changed and nothing is unsaved here
-- [ ] show the questions in the card with the same element as in the document, plus the lines
-- [ ] share the drawing of an answer (picked, own words, height of the field) between the document and the card
-- [ ] save an answer from the card through the notes of the document; also take the question over from autopilot
-- [ ] draw the button as "Send answers" or "Send reply", and lock the answers while they are sent
-- [ ] keys: movement, Enter, the field for own words, Option+digit, and the first focus
-- [ ] test in `logic.test.mjs`: which button the card has, what Enter does at each kind of answer, and when the page reads the notes again
+- [x] read the document with the task if one of its open questions has questions in it, and again if `saves` has changed and nothing is unsaved here
+- [x] show the questions in the card with the same element as in the document, plus the lines
+- [x] share the drawing of an answer (picked, own words, height of the field) between the document and the card
+- [x] save an answer from the card through the notes of the document; also take the question over from autopilot
+- [x] draw the button as "Send answers" or "Send reply", and lock the answers while they are sent
+- [x] keys: movement, Enter, the field for own words, Option+digit, and the first focus
+- [x] test in `logic.test.mjs`: which button the card has, what Enter does at each kind of answer, and when the page reads the notes again
 
 ### Task 4: Test the whole path
 
 **Files:**
-- Modify: `internal/e2e/restart_test.go`
+- Modify: `internal/e2e/e2e_test.go`
 - Modify: `docs/checks.md`
 
-- [ ] test with the real program: an answer saved as the card does it is in the document, and the agent gets it with its line numbers after "Send answers"
-- [ ] check the page of `serve --demo` in a browser, wide and narrow, light and dark: pick, take back, own words, reload, open the document and go back, a change from a second page, send, keyboard, a question with autopilot on
-- [ ] write what was checked to `docs/checks.md`
+- [x] test with the real program: an answer saved as the card does it is in the document, and the agent gets it with its line numbers after "Send answers"
+- [x] check the page of `serve --demo` in a browser, wide and narrow, light and dark: pick, take back, own words, reload, open the document and go back, a change from a second page, send, keyboard. A countdown of autopilot was not checked: the sample data has none
+- [x] write what was checked to `docs/checks.md`
 
 ### Task 5: Update the documentation
 
 **Files:**
 - Modify: `docs/usage.md`
-- Modify: `web/commands.js` (help, only if a key changes)
 - Modify: `CLAUDE.md`
 - Delete: `docs/backlog/questions-of-a-document-in-the-task.md`
 
-- [ ] describe the questions in the task in "Review a document" and in "Keyboard" of `docs/usage.md`
-- [ ] delete the backlog item
-- [ ] move this plan to `docs/plans/completed/`
+- [x] describe the questions in the task in "Review a document" and in "Keyboard" of `docs/usage.md`
+- [x] delete the backlog item
+- [x] move this plan to `docs/plans/completed/`
 
 ## After the merge
 

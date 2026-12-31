@@ -523,6 +523,7 @@ type document struct {
 	Notes            []store.Note
 	NotesText        string `json:"notes_text"`
 	Open             bool
+	Questions        []struct{ About string }
 }
 
 func (d *desk) document(hub string, question int64) (doc document) {
@@ -720,6 +721,31 @@ func TestWholePath(t *testing.T) {
 
 // TestReview: the user reads a document that the agent has deleted since, and writes notes. The page is loaded again, and
 // the answer from the card takes the notes with it.
+// TestAnswerQuestionsInTask: the task gets the lines of each question with the document. What the user answers there is in
+// the document too, and the agent gets it without an answer to the whole document.
+func TestAnswerQuestionsInTask(t *testing.T) {
+	d := newDesk(t)
+	d.up("work")
+	agent, u := d.startTask("work", "Make a plan")
+	d.must(os.WriteFile(filepath.Join(agent.dir, "plan.md"), []byte(plan), 0o600))
+	u.run("review plan.md 'Is this plan right?' 'Approve' --at '4: Which page?\n- The first\n- The last' --at '1: Which title?'")
+	u.end("")
+	got, _ := d.task("work", 1)
+	question := got.Questions[0].ID
+	doc := d.document("work", question)
+	if len(doc.Questions) != 2 || !strings.Contains(doc.Questions[0].About, "First the table,\nthen the page.") || strings.Contains(doc.Questions[0].About, "Plan") ||
+		!strings.Contains(doc.Questions[1].About, "Plan") {
+		t.Fatalf("questions = %+v, want each with its lines", doc.Questions)
+	}
+	answer := store.Note{From: 4, To: 4, Text: "The last", Question: 1}
+	d.saveNotes("work", question, answer)
+	if doc := d.document("work", question); !slices.Equal(doc.Notes, []store.Note{answer}) {
+		t.Errorf("notes = %+v, want the answer from the task", doc.Notes)
+	}
+	d.post("work", fmt.Sprintf("/api/questions/%d/answer", question), object{"text": ""}) // Send answers
+	d.next(agent, "Answers on plan.md:\n\n## line 1\n> # Plan\nQuestion: Which title?\nNot answered.\n\n## line 4\n> then the page.\nQuestion: Which page?\nAnswer: The last")
+}
+
 func TestReview(t *testing.T) {
 	d := newDesk(t)
 	d.up("work")

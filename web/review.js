@@ -30,9 +30,29 @@ function place(block, note) {
 const remove = (note) => (note.closest('td')?.parentNode ?? note).remove();
 
 /** Makes a field as high as its text. */
-function grow(area) {
+export function grow(area) {
   area.style.height = 'auto';
   area.style.height = `${area.scrollHeight}px`;
+}
+
+/** Shows the answer to a question in its card, in the document or in the task. The field stays as it is while the user
+ * types in it, also if the words are those of an answer to click. edit says that the answer can be changed. */
+export function showAnswer(card, question, notes, edit) {
+  const { picked, words } = logic.answerAt(notes, question);
+  const area = card.querySelector('textarea');
+  [...card.querySelectorAll('[role=radio]')].forEach((radio, index) => {
+    radio.setAttribute('aria-checked', String(index === picked));
+    radio.setAttribute('tabindex', index === (picked < 0 ? question.recommended ?? 0 : picked) ? '0' : '-1');
+    radio.disabled = !edit;
+  });
+  area.readOnly = !edit;
+  const isTyped = area === document.activeElement && area.value.trim() === (logic.noteAt(notes, question)?.text ?? '').trim();
+  if (!isTyped && area.value.trim() !== words.trim()) {
+    const toEnd = area.value.length - area.selectionEnd; // what another page has written is before the user's text
+    area.value = words;
+    area.selectionStart = area.selectionEnd = Math.max(0, words.length - toEnd);
+    grow(area);
+  }
 }
 
 /** Makes the reader of documents. on has what app.js does: change(review) after its notes have changed, touch(question)
@@ -57,38 +77,19 @@ export function reader(on) {
   /** The question of a card, with its number. */
   const questionOf = (card) => ({ ...review.questions[card.dataset.number - 1], question: Number(card.dataset.number) });
 
-  /** Shows the answer to the question of a card. The field stays as it is while the user types in it. */
-  function drawAnswer(card, typing = false) {
-    const question = questionOf(card);
-    const { picked, words } = logic.answerAt(review.notes, question);
-    const area = areaOf(card);
-    [...card.querySelectorAll('[role=radio]')].forEach((radio, index) => {
-      radio.setAttribute('aria-checked', String(index === picked));
-      radio.setAttribute('tabindex', index === (picked < 0 ? question.recommended ?? 0 : picked) ? '0' : '-1');
-      radio.disabled = !edit;
-    });
-    area.readOnly = !edit;
-    if (!typing && area.value.trim() !== words.trim()) {
-      const toEnd = area.value.length - area.selectionEnd; // what another page has written is before the user's text
-      area.value = words;
-      area.selectionStart = area.selectionEnd = Math.max(0, words.length - toEnd);
-    }
-    grow(area);
-  }
+  const drawAnswer = (card) => showAnswer(card, questionOf(card), review.notes, edit);
 
   const drawAnswers = () => body.querySelectorAll('.review-question').forEach((card) => drawAnswer(card));
 
-  function setAnswer(card, text, typing) {
+  function setAnswer(card, text) {
     const { from, to, question } = questionOf(card);
     review.notes = logic.setNote(review.notes, { from, to, question, text });
     on.change(review);
-    drawAnswer(card, typing);
+    drawAnswer(card);
   }
 
-  /** Picks an answer. The one that is picked already is taken back. */
   function pick(card, index) {
-    const question = questionOf(card);
-    setAnswer(card, logic.answerAt(review.notes, question).picked === index ? '' : logic.option(question, index).text);
+    setAnswer(card, logic.pickedText(review.notes, questionOf(card), index));
     card.querySelectorAll('[role=radio]')[index].focus({ preventScroll: true });
   }
 
@@ -99,7 +100,10 @@ export function reader(on) {
     review.questions.forEach((question, index) => {
       const at = logic.blockOf(lines, question);
       const card = view.placeQuestion(question, index + 1);
-      areaOf(card).addEventListener('input', () => setAnswer(card, areaOf(card).value, true));
+      areaOf(card).addEventListener('input', () => {
+        setAnswer(card, areaOf(card).value);
+        grow(areaOf(card));
+      });
       places.set(at, [...places.get(at) ?? [], card]);
     });
     for (const [at, cards] of places) {

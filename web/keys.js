@@ -161,7 +161,7 @@ export function keyboard(on) {
       case 'i':
         stop(event);
         on.stay();
-        on.write();
+        on.write(target);
         return;
       case 'Escape':
         if (on.back()) {
@@ -186,6 +186,8 @@ export function keyboard(on) {
       review.press(event, key);
     } else if (changes.shown()) {
       changes.press(event, key);
+    } else if (on.pressWords(event, key)) {
+      stop(event);
     } else if (field === $('search') && (key === 'Tab' || event.key === 'Enter') && rows().length > 0) {
       stop(event);
       focusRow(rows()[0]);

@@ -671,6 +671,24 @@ export function answerAt(notes, question) {
   return { picked, words: picked < 0 ? text : '' };
 }
 
+/** Returns the text of the answer after a click on an option. One that is picked already is taken back. */
+export const pickedText = (notes, question, index) => (answerAt(notes, question).picked === index ? '' : option(question, index).text);
+
+/** Returns the position of the first question in a document without an answer, or -1. */
+export const firstOpen = (questions, notes) => questions.findIndex((question, index) => !noteAt(notes, { ...question, question: index + 1 }));
+
+/** Says whether the page must read the document of an open question for its card: it has questions, and the page does not
+ * know them yet or another page has changed the notes. What this page has not saved yet goes first. known is what the page
+ * has read, with saves from the question as it was then. */
+export const mustRead = ({ asked, saves }, known, unsaved) => asked > 0 && (!known || known.saves !== saves && !unsaved);
+
+/** Returns the button that sends what the user has done in a question's card: {label, action, disabled}. written is the
+ * number of answers and notes on the document, picked the picked answer to the question itself, or -1. */
+export function sendButton({ asked, picked, written, sending }) {
+  const notes = asked > 0 && picked < 0;
+  return { label: sending ? 'Sending…' : notes ? 'Send answers' : 'Send reply', action: notes ? 'send-notes' : 'reply', disabled: sending || picked < 0 && !(notes && written > 0) };
+}
+
 /** Returns the position of the block that a question stands below: the last one that starts before the end of its lines.
  * The first block is for the whole file and has the lines 0 to 0. */
 export const blockOf = (blocks, { to }) => blocks.findLastIndex(({ from }) => from <= to);

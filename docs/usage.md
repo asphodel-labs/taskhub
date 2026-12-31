@@ -25,6 +25,7 @@ The whole page works without a mouse. `?` shows all keys. While a text box has t
 | Tab, Shift+Tab | Next, previous button or link |
 
 - On an answer Enter picks it, and a second Enter sends it. In a document Enter only picks: `:send` sends all answers and notes.
+- At a question about lines of a document, also in the task, Enter only picks too. `i` goes to the field for your own words, and Tab or Esc leaves it. In the task, Option+1 to 9 pick an answer to the whole document.
 - In changes Enter writes a note on the line. `v` marks a line first: the note is then for all lines from there.
 - Letters count by their place on a US keyboard, so they also work with another layout, such as a Cyrillic one.
 - Moving through the answers keeps the question from autopilot. A key that only leaves the question does not.
@@ -104,8 +105,10 @@ With the worktree goes its local branch, if its changes are in the main branch o
 **Review a document.** An agent can ask you about a plan, a diff or a draft. The task then has a card "Needs your review" with the button Open document.
 
 - The document covers the page. Click a paragraph or a line to write a note, or "Whole file" at the top for a note on all of it. With the keyboard: `j` and `k` move, Enter writes a note, Tab or Cmd+Enter keeps it, and Esc goes back to the task. While you write a note, Esc cancels what you typed.
-- The agent can also ask about certain lines. Such a question is a card below them: pick an answer, click it again to take it back, or write your own. The card in the task says how many you have answered. You can send with questions still open; the agent is told which ones. Autopilot answers a document only if each question in it has a recommended answer.
-- Send notes, or Send answers if the document has questions, sends only what you wrote in the document. To add an answer, go back to the task: the notes go with every answer that you give there, with one that you pick, your own text, or an approval from Chat. The agent gets them in one message, with the line numbers.
+- The agent can also ask about certain lines. The card in the task shows each such question with the lines that it is about: pick an answer, click it again to take it back, or write your own. Send answers sends them, also without an answer to the whole document.
+- The same questions stand in the document, each below its lines. The answers are the same in both places: what you pick in the task is picked in the document, and the other way round.
+- The card in the task says how many you have answered. You can send with questions still open; the agent is told which ones. Autopilot answers a document only if each question in it has a recommended answer.
+- Send notes, or Send answers if the document has questions, sends only your answers to the questions about lines and your notes. To add an answer to the whole document, go back to the task: they go with every answer that you give there, with one that you pick, your own text, or an approval from Chat. The agent gets them in one message, with the line numbers.
 - The notes stay when you go back to the task or load the page again. After the first note autopilot does not answer this question any more, also if you delete the note.
 - The document can be open in two pages: the hub keeps the notes of both. If both change the same note, it gets both texts, and the page says so. If the hub cannot save your notes, the page says so too: they are then only in that page.
 - A question can end without your answer, for example because the agent asks a new one or its session ends. The conversation then says how many notes "were not sent with an answer". Open the document there and click "Put the notes into the text box" to send them as a text.

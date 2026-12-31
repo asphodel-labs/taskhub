@@ -23,6 +23,7 @@ import (
 	"github.com/asphodel-labs/taskhub/internal/server"
 	"github.com/asphodel-labs/taskhub/internal/skills"
 	"github.com/asphodel-labs/taskhub/internal/store"
+	"github.com/asphodel-labs/taskhub/internal/theme"
 )
 
 // runServe runs the server of a hub until it gets a signal to stop.
@@ -70,6 +71,10 @@ func serve(ctx context.Context, hubName string, runner execx.Runner, listen func
 	if err != nil {
 		return err
 	}
+	colors, err := loadTheme(hub.Theme)
+	if err != nil {
+		return err
+	}
 	binary, err := checkedBinary()
 	if err != nil {
 		return err
@@ -103,7 +108,7 @@ func serve(ctx context.Context, hubName string, runner execx.Runner, listen func
 	}
 
 	e := engine.New(engine.Options{Hub: hub, Store: db, Runner: runner, WindowID: window.ID, Binary: binary, Report: report})
-	srv, err := server.New(server.Options{Hub: hub, Store: db, DataDir: dir, Binary: binary, Window: window, Wake: e.Wake, Report: report,
+	srv, err := server.New(server.Options{Hub: hub, Store: db, DataDir: dir, Binary: binary, Window: window, Theme: colors, Wake: e.Wake, Report: report,
 		GitHub: github.Client{Runner: runner, Env: hub.Env, User: hub.GitHubUser},
 		Skills: skills.Client{Runner: runner, Command: hub.AgentCommand, Env: hub.Env}.List, Git: runner, Changes: runner}, listener)
 	if err != nil {
@@ -116,6 +121,18 @@ func serve(ctx context.Context, hubName string, runner execx.Runner, listen func
 	cancel()
 	wg.Wait() // the engine uses the database
 	return err
+}
+
+// loadTheme returns the style sheet for the theme of a hub, or "" if it has none.
+func loadTheme(name string) (string, error) {
+	if name == "" {
+		return "", nil
+	}
+	dir, err := theme.Dir()
+	if err != nil {
+		return "", err
+	}
+	return theme.Load(dir, name)
 }
 
 // serverWindow finds the hub's window, makes sure that no other hub uses it or the hub's root, and opens it.

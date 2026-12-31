@@ -487,3 +487,12 @@ func TestSkills(t *testing.T) {
 		}
 	}
 }
+
+func TestTheme(t *testing.T) {
+	testHome(t, "work")
+	for _, theme := range []string{"", "Hot Dog Stand (Mustard)"} {
+		if cfg, err := load(t, hub("work", "~/work", "work", 7801, `theme = "`+theme+`"`)); err != nil || cfg.Hubs["work"].Theme != theme {
+			t.Errorf("theme %q: config = %+v, %v", theme, cfg, err)
+		}
+	}
+}

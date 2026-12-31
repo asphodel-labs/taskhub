@@ -49,6 +49,8 @@ type Hub struct {
 	// Color is the position of the hub's name in the sorted list of all hubs. The page chooses the hub's
 	// colour by it, so that two hubs look different.
 	Color int
+	// Theme is the name of the agterm theme for the page; empty means the colors that agterm uses now.
+	Theme string
 	// Root is the absolute path of the projects root, with symlinks resolved.
 	Root string
 	// Window is the name of the hub's agterm window.
@@ -92,6 +94,7 @@ type fileConfig struct {
 
 type fileHub struct {
 	Title      string            `toml:"title"`
+	Theme      string            `toml:"theme"`
 	Root       string            `toml:"root"`
 	Window     string            `toml:"window"`
 	Port       int               `toml:"port"`
@@ -312,6 +315,7 @@ func newHub(name string, fh fileHub, home string) (Hub, error) {
 		PeerChatSkill:   fh.PeerChat,
 		PeerReviewSkill: fh.PeerReview,
 		Title:           fh.Title,
+		Theme:           fh.Theme,
 		Window:          fh.Window,
 		Port:            fh.Port,
 		Env:             map[string]string{},

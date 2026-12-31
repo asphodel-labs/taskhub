@@ -252,6 +252,23 @@ func (h *hub) revision() int64 {
 	return n
 }
 
+func TestTheme(t *testing.T) {
+	h := newHub(t, "work")
+	if got := h.do("GET", "/", ""); strings.Contains(got.body, "/theme.css") || h.do("GET", "/theme.css", "").code != http.StatusNotFound {
+		t.Error("a hub without a theme has a style sheet for one")
+	}
+	o := h.server.Options
+	o.Theme = ":root { --bg: #1a1b26; }"
+	h.start(o)
+	page := h.do("GET", "/", "").body
+	if own := strings.Index(page, "/theme.css"); own < strings.Index(page, "/style.css") { // the later one wins
+		t.Errorf("theme.css does not come after style.css:\n%.600s", page)
+	}
+	if got := h.do("GET", "/theme.css", ""); got.code != http.StatusOK || got.body != o.Theme || !strings.HasPrefix(got.header.Get("Content-Type"), "text/css") {
+		t.Errorf("theme.css = %d %q %v", got.code, got.body, got.header)
+	}
+}
+
 func TestPageAndHeaders(t *testing.T) {
 	h := newHub(t, "work")
 	got := h.do("GET", "/", "", header(hubHeader, ""))

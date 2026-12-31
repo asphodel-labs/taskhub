@@ -17,6 +17,7 @@ github_user = "octocat-work"   # account that gh is logged in to, see: gh auth s
 # close_after_hours = 24       # when the session of a done task closes by itself, 0 for never
 
 # Optional, examples:
+# theme = "TokyoNight"         # colors of the page; without it those of agterm. Names: agtermctl theme list
 # exclude = ["old-repo"]       # folders to leave out, relative to root
 
 # Optional, examples: skills that your Claude Code has, without a slash. Without one, the agent gets a plain instruction.

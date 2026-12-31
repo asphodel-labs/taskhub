@@ -121,6 +121,7 @@ github_user = "octocat"
 | `root` | Folder with the projects. It must exist. It and the root of another hub, or taskhub's data folder `~/.local/share/taskhub`, must not contain each other. So your home folder cannot be a root | required |
 | `window` | Name of the agterm window, created if missing. Each hub has its own | required |
 | `port` | Local port of the page. Each hub has its own | required |
+| `theme` | Colors of the page: the name of a theme from `agtermctl theme list`, such as `"TokyoNight"`. It does not change the terminals. Colors that are hard to read on the background of the theme are changed until they can be read | the theme that agterm uses |
 | `scan_depth` | How many folders deep to look for projects | `1` |
 | `close_after_hours` | Hours after which the session of a done task closes by itself, see [docs/usage.md](docs/usage.md). `0` means never, except for a session that you never opened and that has no second agent, and for a review whose pull request was merged | `24` |
 | `exclude` | Folders to leave out, relative to `root` | none |
@@ -218,7 +219,7 @@ If an agent must not be able to reach some data, use another macOS user or anoth
 
 ## Change, move or delete a hub
 
-**Title, project settings, commands, `env`, `github_user`:** change the config, then `down` and `up`. This restarts only the server. A router, agent or second agent that runs already keeps its old command and environment, and so its old accounts; only new ones get the change. For another account:
+**Title, theme, project settings, commands, `env`, `github_user`:** change the config, then `down` and `up`. This restarts only the server. A router, agent or second agent that runs already keeps its old command and environment, and so its old accounts; only new ones get the change. For another account:
 
 1. Finish the open tasks, or close their sessions on the page.
 2. `taskhub --hub work down`

@@ -24,6 +24,7 @@ See `README.md` for the install and the config, `docs/usage.md` for the daily us
 - `internal/server`: the HTTP API and the page of one hub, on 127.0.0.1. Agent text becomes HTML here; `document.go` does it for a document to review, with the line numbers for the notes. `quiet.go` gives the last working day, which the page shows when nothing is open.
 - `internal/git`: count the commits and changed lines on the main branch of a project, and find out whether a branch is merged and pushed, and read and remove worktrees.
 - `internal/github`: read pull requests and the inbox with `gh`, find the repositories of the projects in their git remotes, and get the token of the hub's account. `activity.go` reads what others did in one, for the agent of its task.
+- `internal/theme`: make the colors of the page from a theme file of the agterm app, with enough contrast.
 - `internal/pullreview`: fetch the commits of a pull request, and read their files, lines and colors for the page. Also show one in revdiff, and send the notes as one review. `taskhub revdiff` runs it in a panel over the page.
 - `internal/skills`: ask Claude Code which skills an agent has in a project.
 - `internal/webrev`: read the document from the page of webrev, a skill that an agent can open in its session, and write notes as that page does. `engine/reviews.go` finds the pages.

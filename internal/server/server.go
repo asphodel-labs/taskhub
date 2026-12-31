@@ -52,6 +52,7 @@ type Options struct {
 	DataDir string
 	Binary  string // full path of taskhub, checked by prompts.CheckBinary
 	Window  *agterm.Window
+	Theme   string        // style sheet with the colors of the hub, see package theme; empty: those of style.css
 	Wake    func()        // starts a pass of the engine
 	Report  func(error)   // gets the failures that the user only sees as "failed"
 	GitHub  github.Client // without a Runner nothing is checked
@@ -97,7 +98,10 @@ func New(o Options, l net.Listener) (*Server, error) {
 		return nil, fmt.Errorf("read the page: %w", err)
 	}
 	var page bytes.Buffer
-	if err := t.Execute(&page, o.Hub); err != nil {
+	if err := t.Execute(&page, struct {
+		config.Hub
+		HasTheme bool
+	}{o.Hub, o.Theme != ""}); err != nil {
 		return nil, fmt.Errorf("prepare the page: %w", err)
 	}
 	return &Server{Options: o, listener: l, page: page.Bytes(), uploadAge: uploadAge, refresh: make(chan struct{}, 1), stops: map[turn]time.Time{}, reviews: map[string]bool{}}, nil
@@ -160,6 +164,12 @@ func (s *Server) handler() http.Handler {
 	})
 	for _, name := range []string{"style.css", "app.js", "changes.js", "commands.js", "dom.js", "form.js", "keys.js", "logic.js", "review.js", "view.js", "icon.svg"} {
 		mux.HandleFunc("GET /"+name, func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, web.Files, name) })
+	}
+	if s.Theme != "" {
+		mux.HandleFunc("GET /theme.css", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/css; charset=utf-8")
+			_, _ = w.Write([]byte(s.Theme)) // the browser is gone if this fails
+		})
 	}
 	mux.HandleFunc("GET /attachments/{hub}/{id}", s.attachment)
 

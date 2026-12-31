@@ -7,7 +7,8 @@
 <title>{{.Title}}</title>
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
-<script type="module" src="/app.js"></script>
+{{if .HasTheme}}<link rel="stylesheet" href="/theme.css">
+{{end}}<script type="module" src="/app.js"></script>
 </head>
 <body>
 <svg class="symbols" aria-hidden="true">

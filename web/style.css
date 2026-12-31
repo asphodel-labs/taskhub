@@ -1,4 +1,4 @@
-/* agterm gives its theme as --agterm-*. The second value is for a browser. */
+/* agterm gives its theme as --agterm-*. The second value is for a browser. If the config names a theme, /theme.css replaces these colors. */
 :root {
   color-scheme: light dark;
   --bg: var(--agterm-background, light-dark(#fbfbfa, #26272b));
@@ -9,6 +9,7 @@
   --blue: var(--agterm-color-4, light-dark(#2866b8, #7daae0));
   --magenta: var(--agterm-color-5, light-dark(#9440a0, #d5a3dc));
   --cyan: var(--agterm-color-6, light-dark(#0c7a83, #6cc3cb));
+  --on-yellow: #1b1200;
 
   --dim: color-mix(in srgb, var(--fg) 68%, var(--bg));
   --line: color-mix(in srgb, var(--fg) 14%, var(--bg));
@@ -59,7 +60,7 @@ header > div { display: flex; align-items: center; gap: 8px; padding: 8px 12px; 
 .switch { display: flex; align-items: center; gap: 6px; }
 .switch b { display: inline-block; min-width: 2em; text-align: left; }
 .switch[aria-pressed=true] { background: color-mix(in srgb, var(--blue) 26%, var(--bg)); border-color: var(--blue); }
-.need { background: var(--yellow); color: #1b1200; font-weight: 650; }
+.need { background: var(--yellow); color: var(--on-yellow); font-weight: 650; }
 .need:hover:not(:disabled) { background: color-mix(in srgb, var(--yellow) 85%, var(--fg)); }
 .need[aria-pressed=true] { border-color: var(--fg); }
 .need.quiet { background: none; color: var(--dim); font-weight: 400; }
@@ -209,7 +210,7 @@ a { color: color-mix(in srgb, var(--blue) 80%, var(--fg)); }
 .older { display: flex; align-items: center; gap: 7px; margin: 12px auto 0; color: var(--dim); }
 nav .count:empty { display: none; }
 nav .new .count, nav .stuck .count { padding: 0 6px; border-radius: 9px; background: var(--blue); color: var(--bg); font-weight: 600; }
-nav .stuck .count { background: var(--yellow); color: #1b1200; }
+nav .stuck .count { background: var(--yellow); color: var(--on-yellow); }
 
 /* Done */
 .outcome { padding: 10px 0 6px; }
@@ -330,7 +331,7 @@ h3.asks { display: flex; align-items: center; gap: 7px; font-size: 13px; font-we
 .options kbd { color: var(--dim); }
 .several .card:not(:focus-within) .options kbd { visibility: hidden; } /* see logic.keyTarget */
 .send { flex-wrap: wrap; }
-.reply { background: var(--yellow); color: #1b1200; font-weight: 650; }
+.reply { background: var(--yellow); color: var(--on-yellow); font-weight: 650; }
 .reply:hover:not(:disabled) { background: color-mix(in srgb, var(--yellow) 85%, var(--fg)); }
 
 #menu { position: fixed; z-index: 2; display: grid; min-width: 190px; padding: 5px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); box-shadow: 0 6px 22px rgb(0 0 0 / .3); }
@@ -489,7 +490,7 @@ textarea { resize: none; border: 0; background: none; padding: 4px 0; max-height
 #box.to-task #send:not(:disabled) { background: var(--fg); }
 #box.to-task.answer { border-color: color-mix(in srgb, var(--yellow) 70%, var(--bg)); border-left-color: var(--yellow); }
 #box.to-task.answer #to { color: var(--need-text); }
-#box.to-task.answer #send:not(:disabled) { background: var(--yellow); color: #1b1200; }
+#box.to-task.answer #send:not(:disabled) { background: var(--yellow); color: var(--on-yellow); }
 #new-task, #change { background: none; color: var(--dim); }
 #send { display: flex; align-items: center; gap: 5px; background: var(--raised); }
 #send:not(:disabled) { background: var(--hub); color: var(--bg); font-weight: 600; }

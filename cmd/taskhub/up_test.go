@@ -987,6 +987,34 @@ func TestUpServerFails(t *testing.T) {
 	}
 }
 
+func TestUpTheme(t *testing.T) {
+	d := newDesk(t)
+	app := filepath.Join(d.home, "agterm.app", "Contents")
+	themes := filepath.Join(app, "Resources", "ghostty", "themes")
+	d.must(os.MkdirAll(filepath.Join(app, "MacOS"), 0o755), os.MkdirAll(themes, 0o755))
+	d.must(os.WriteFile(filepath.Join(app, "MacOS", "agtermctl"), []byte("#!/bin/sh\nexit 1\n"), 0o755))
+	d.must(os.WriteFile(filepath.Join(themes, "Night"), []byte("palette = 1=#f7768e\npalette = 2=#9ece6a\npalette = 3=#e0af68\npalette = 4=#7aa2f7\npalette = 5=#bb9af7\npalette = 6=#7dcfff\nbackground = #1a1b26\nforeground = #c0caf5\n"), 0o644))
+	t.Setenv("PATH", filepath.Join(app, "MacOS")+":"+os.Getenv("PATH"))
+
+	port := fmt.Sprintf("port = %d\n", d.port["work"])
+	d.write(strings.Replace(d.config, port, port+"theme = 'Nigth'\n", 1))
+	if _, err := up(t.Context(), "work", false, d.agterm); err == nil || !strings.Contains(err.Error(), `no theme "Nigth"`) {
+		t.Errorf("up with an unknown theme = %v", err)
+	}
+
+	d.write(strings.Replace(d.config, port, port+"theme = 'Night'\n", 1))
+	d.up("work")
+	d.up("personal")
+	for hub, want := range map[string]int{"work": http.StatusOK, "personal": http.StatusNotFound} {
+		res, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/theme.css", d.port[hub]))
+		d.must(err)
+		d.must(res.Body.Close())
+		if res.StatusCode != want {
+			t.Errorf("the colors of %s = %d, want %d", hub, res.StatusCode, want)
+		}
+	}
+}
+
 // TestDownWrongProcess: a saved pid proves nothing.
 func TestDownWrongProcess(t *testing.T) {
 	d := newDesk(t)

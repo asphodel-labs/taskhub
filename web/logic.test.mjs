@@ -139,6 +139,18 @@ test('projects of Done', () => {
   const all = [['', 'All projects'], ['split', 'Split by project']];
   assert.deepEqual(logic.projectChoices(list, ''), [...all, ['in:a', 'a (1)'], ['in:b', 'b (2)'], ['in:c', 'c (1)']]);
   assert.deepEqual(logic.projectChoices([], 'in:gone'), [...all, ['in:gone', 'gone (0)']]);
+  assert.equal(logic.isRecent(done(5, 'a', 48 * 60, 10), now), true);
+  assert.equal(logic.isRecent(done(6, 'a', 72 * 60, 25 * 60), now), false);
+});
+
+test('tasks that stay in Done after a day', () => {
+  const stays = (hours, change) => logic.staysInDone(task({ state: 'done', done_at: now - hours * 60 * minute, branch: null, worktrees: [], ...change }), now);
+  const kept = [{ path: 'wt/a', reason: 'it has changes that are not committed' }];
+  assert.equal(stays(23), true);
+  assert.equal(stays(25), false);
+  assert.equal(stays(25, { branch: { place: 'unmerged' } }), true);
+  assert.equal(stays(25, { branch: { place: 'merged' } }), false, 'merged, not pushed');
+  assert.equal(stays(25, { worktrees: kept }), true);
 });
 
 test('search', () => {

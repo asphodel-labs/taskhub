@@ -60,7 +60,7 @@ The whole page works without a mouse. `?` shows all keys. While a text box has t
 
 **Reviews in the list.** A task that you started with **Start review** in the Inbox has the mark "Review". The tab Done, and the tab Tasks as soon as there is one, have a choice: all tasks, only reviews, or no reviews. The page remembers it after a reload. New tasks to submit are always shown. The button "need you" at the top sets it back to all tasks, so that you see every task that it counts.
 
-**Check.** When an agent finishes, its task waits in the list as "Check: completed", "Check: failed" or "Check: answered", and counts under "Needs you". Read the result, then click **Done** to move it to the tab Done. If something is missing, write it to the task: the agent goes on, and the task comes back to you with the next result. Autopilot never confirms a result. The session stays open until you click Done.
+**Check.** When an agent finishes, its task waits in the list as "Check: completed", "Check: failed" or "Check: answered", and counts under "Needs you". Read the result, then click **Done** to move it to the tab Done. If something is missing, write it to the task: the agent goes on, and the task comes back to you with the next result. Autopilot never confirms a result. The session stays open until you click Done. A task that its agent marked as done does not wait, and its session can close without your click: see **Done by agent** below.
 
 **The tab Done** has the task that became done last at the top. For the order, and for the last 24 hours that the tab shows at first, the time of your click on Done counts, not the time of the result. A second choice shows only one project, or splits the list by project. The page remembers it after a reload.
 

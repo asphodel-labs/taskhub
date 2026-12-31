@@ -202,7 +202,7 @@ function drawHeader() {
   const done = state.tasks.filter(logic.isDone);
   const { fresh, stuck } = logic.chatCount(state);
   const blocked = logic.routerBlocked(state.chat) !== '';
-  const counts = { tasks: state.forms.length + state.tasks.filter((task) => !logic.isDone(task) && !logic.isSnoozed(task, now())).length, done: done.filter((task) => logic.isRecent(task, now())).length, pulls: state.pulls.filter(logic.isOpenPull).length, inbox: logic.inboxCount(state.inbox), chat: fresh + stuck + (blocked ? 1 : 0) };
+  const counts = { tasks: state.forms.length + state.tasks.filter((task) => !logic.isDone(task) && !logic.isSnoozed(task, now())).length, done: done.filter((task) => logic.staysInDone(task, now())).length, pulls: state.pulls.filter(logic.isOpenPull).length, inbox: logic.inboxCount(state.inbox), chat: fresh + stuck + (blocked ? 1 : 0) };
   for (const node of $('tabs').children) {
     const name = node.dataset.tab;
     if (name === tab) {
@@ -243,7 +243,7 @@ function drawList() {
     return;
   }
   const done = tab === 'done';
-  const all = state.tasks.filter((task) => logic.isDone(task) === done && (!done || older || logic.isRecent(task, time)));
+  const all = state.tasks.filter((task) => logic.isDone(task) === done && (!done || older || logic.staysInDone(task, time)));
   const kept = all.filter((task) => logic.keepsKind(task, kind));
   const list = done ? kept.filter((task) => logic.keepsProject(task, inProject)) : kept;
   const search = $('search').value;
@@ -348,11 +348,12 @@ function nothing(list, search) {
   if (list.length > 0) {
     return tab !== 'done' && !filter ? 'All open tasks are snoozed.' : 'No task is in this state now.';
   }
+  const project = tab === 'done' && inProject.startsWith('in:') ? ` in the project “${inProject.slice(3)}”` : '';
   if (kind) {
-    return `No task here matches the filter “${logic.reviewKinds[kind]}”.`;
+    return `No task here${project} matches the filter “${logic.reviewKinds[kind]}”.`;
   }
-  if (tab === 'done' && inProject.startsWith('in:')) {
-    return `No task here is in the project “${inProject.slice(3)}”.`;
+  if (project) {
+    return `No task here is${project}.`;
   }
   if (tab !== 'done') {
     return 'No open tasks. Write below what should be done, and the hub finds the project.';

@@ -59,6 +59,7 @@ func TestWorktrees(t *testing.T) {
 
 	must(s.KeepWorktree(ctx, path, "dirty"))
 	mustExec(t, s, `UPDATE tasks SET finished_at = finished_at - 90000000 WHERE id = 1`)
+	mustExec(t, s, `UPDATE confirmations SET confirmed_at = confirmed_at - 90000000 WHERE task_id = 1`)
 	p, _, err := s.Page(ctx, false)
 	if err != nil || len(p.Tasks) != 2 || !reflect.DeepEqual(p.Tasks[0].Worktrees, []KeptWorktree{{path, "dirty"}}) {
 		t.Errorf("tasks after a day = %+v, %v", p.Tasks, err)

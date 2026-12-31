@@ -1020,11 +1020,12 @@ func TestDraftAndConfirm(t *testing.T) {
 	if !h.task(1).Task.ToCheck {
 		t.Error("another result was confirmed")
 	}
+	time.Sleep(5 * time.Millisecond) // so that the two times differ
 	h.post(204, "/api/tasks/1/confirm", `{"finished_at":%d}`, finished)
 	if h.task(1).Task.ToCheck {
 		t.Error("the result is not confirmed")
 	}
-	if got := h.task(1).Task; got.DoneByAgent || got.DoneAt < got.FinishedAt {
+	if got := h.task(1).Task; got.DoneByAgent || got.FinishedAt != finished || got.DoneAt <= finished {
 		t.Errorf("done by agent = %v, done at %d, finished at %d", got.DoneByAgent, got.DoneAt, got.FinishedAt)
 	}
 	h.post(404, "/api/tasks/99/confirm", `{"finished_at":1}`)

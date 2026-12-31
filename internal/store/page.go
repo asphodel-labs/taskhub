@@ -106,7 +106,7 @@ func (s *Store) Revision(ctx context.Context) (int64, error) {
 	return s.Read(ctx, func(*sql.Tx) error { return nil })
 }
 
-// Page returns the state of the hub. all adds the tasks that were closed more than a day ago; without it only those
+// Page returns the state of the hub. all adds the tasks that became done, or were moved, more than a day ago; without it only those
 // of them are there that wait for the user, have work that is not merged, or have a worktree that was kept.
 func (s *Store) Page(ctx context.Context, all bool) (p Page, revision int64, err error) {
 	revision, err = s.Read(ctx, func(tx *sql.Tx) error {

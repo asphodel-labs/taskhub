@@ -1245,8 +1245,11 @@ export function outcome(tasks) {
   return { projects: found, line: parts.length > 0 ? `${parts.join(', ')} in ${found.length} ${found.length === 1 ? 'project' : 'projects'}` : '' };
 }
 
-/** Says whether a task was finished within the last day. */
+/** Says whether a task became done, or was moved, within the last day. */
 export const isRecent = (task, now) => task.done_at >= now - day;
+
+/** Says whether Done shows a task without "Show older tasks": a recent one, or one with work that is not merged or a worktree that was kept. */
+export const staysInDone = (task, now) => isRecent(task, now) || task.branch?.place === 'unmerged' || task.worktrees?.length > 0;
 
 // --- texts on their way ---
 

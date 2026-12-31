@@ -435,6 +435,9 @@ func TestPageUntil(t *testing.T) {
 	check("an older entry of the journal", now-9000+day)
 	add("moved", 0, now-20_000)
 	check("an older task", now-20_000+day)
+	add("done", 0, now-2*day)
+	mustExec(t, s, fmt.Sprintf(`INSERT INTO confirmations (task_id, confirmed_at) SELECT max(id), %d FROM tasks`, now-30_000))
+	check("an old result that was confirmed later", now-30_000+day)
 }
 
 // TestSnooze: a snoozed task calls for the user only after its time, or once the user goes on with it.

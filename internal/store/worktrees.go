@@ -98,7 +98,7 @@ func Names(text, path string) bool {
 	return strings.Contains(text, path) && regexp.MustCompile(`(?:^|[^\w.-])`+regexp.QuoteMeta(path)+`(?:$|[^\w.-])`).MatchString(text)
 }
 
-// unneeded finds the worktrees that no task needs any more: the user has confirmed the result of each of its tasks, no
+// unneeded finds the worktrees that no task needs any more: the result of each of its tasks is confirmed, no
 // session or text of them is left, and none of their pull requests is open.
 const unneeded = `NOT EXISTS (SELECT 1 FROM worktrees AS u JOIN tasks AS t ON t.id = u.task_id WHERE u.path = worktrees.path AND (
 	t.state <> 'done' OR t.unread = 1

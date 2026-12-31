@@ -11,7 +11,10 @@ import (
 	"github.com/asphodel-labs/taskhub/internal/github"
 )
 
-const maxRows = 20_000 // of one file that the page shows
+const (
+	maxRows = 20_000   // of one file that the page shows
+	maxFile = 32 << 20 // bytes of a file whose lines have notes, as in the reviews of agterm
+)
 
 // ErrCommit means that a text is not the full name of a commit.
 var ErrCommit = errors.New("this is not a commit")
@@ -217,6 +220,23 @@ func parseHunks(diff string) (hunks []Hunk, tooLarge bool) {
 		last.Rows = append(last.Rows, row)
 	}
 	return hunks, false
+}
+
+// FileLines returns the text of the lines first to last of a changed file, also of those that no hunk shows.
+func (d Diff) FileLines(ctx context.Context, f File, side github.Side, first, last int) (string, bool) {
+	commit, path := d.Head, f.Path
+	if side == github.Left {
+		commit = d.Base
+		if f.Old != "" {
+			path = f.Old
+		}
+	}
+	text := d.blob(ctx, commit, path, maxFile)
+	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	if text == "" || first < 1 || last < first || last > len(lines) {
+		return "", false
+	}
+	return strings.Join(lines[first-1:last], "\n"), true
 }
 
 // Lines returns the text of the lines first to last on one side, and whether one hunk shows all of them.

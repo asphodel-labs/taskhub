@@ -49,13 +49,12 @@ taskhub runs only on macOS: it controls the agterm app, and it uses macOS system
 | Program | Tested version |
 |---|---|
 | macOS | 27.2 |
-| agterm, in Live sessions mode, with its command line tool `agtermctl` | 0.49.1 |
+| agterm, in Live sessions mode, with its command line tool `agtermctl` | 0.51.0 |
 | Claude Code, logged in | 2.1.358 |
 | fish as login shell | 4.9.3 |
 | Go, only to build from source | 1.27.3, the oldest that works |
 | `gh`, logged in | 2.106.0 |
 | `git`. To find a squash merge it needs 2.38 or later | 2.56.0 |
-| [revdiff](https://github.com/umputun/revdiff), only for the button **Revdiff** | 1.15.0 |
 
 - Other versions and other modes of agterm were not tested.
 - agterm installs `agtermctl` with **Help > Install Command Line Tool…**. `agtermctl restore mode` shows the mode.

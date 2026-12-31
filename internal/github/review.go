@@ -3,7 +3,6 @@ package github
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 )
 
@@ -33,26 +32,6 @@ func Parts(address string) (repository, number string, err error) {
 		return "", "", fmt.Errorf("%q is not a pull request", address)
 	}
 	return parts[1] + "/" + parts[2], parts[3], nil
-}
-
-// Base returns the branch into which a pull request goes.
-func (c Client) Base(ctx context.Context, env map[string]string, address string) (string, error) {
-	repository, number, err := Parts(address)
-	if err != nil {
-		return "", err
-	}
-	out, err := c.run(ctx, env, "api", "--hostname", host, "repos/"+repository+"/pulls/"+number)
-	if err != nil {
-		return "", err
-	}
-	var pull struct{ Base struct{ Ref string } }
-	if err := json.Unmarshal([]byte(out), &pull); err != nil {
-		return "", fmt.Errorf("read the answer of gh: %w", err)
-	}
-	if pull.Base.Ref == "" {
-		return "", errors.New("GitHub did not return the base branch")
-	}
-	return pull.Base.Ref, nil
 }
 
 // Review sends one review with all comments, or none of them, and returns its address. It neither approves nor asks for

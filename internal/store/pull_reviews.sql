@@ -1,0 +1,10 @@
+-- Added in version 24. The reviews of agterm at the changes of a pull request. A cancelled one has no row.
+CREATE TABLE pull_reviews (
+    id        TEXT    PRIMARY KEY,        -- of agterm
+    url       TEXT    NOT NULL,           -- of the pull request, in lower case
+    project   TEXT    NOT NULL,           -- the folder of the clone
+    base      TEXT    NOT NULL,           -- this and the next one are the commits that it compares
+    head      TEXT    NOT NULL,
+    notes     TEXT    NOT NULL,           -- JSON: what the hub read last, with the rows of pull_notes that have it
+    submitted INTEGER NOT NULL DEFAULT 0  -- 1 when the user has submitted it, until the next review of the pull request
+) STRICT;

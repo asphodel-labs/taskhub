@@ -24,7 +24,7 @@ func (d Diff) Color(ctx context.Context, path, old string, hunks []Hunk) {
 	}
 	var before, after []string
 	if lexer := lexers.Match(path); lexer != nil {
-		before, after = colored(lexer, d.blob(ctx, d.Base, old)), colored(lexer, d.blob(ctx, d.Head, path))
+		before, after = colored(lexer, d.blob(ctx, d.Base, old, maxColored)), colored(lexer, d.blob(ctx, d.Head, path, maxColored))
 	}
 	for _, hunk := range hunks {
 		for i := range hunk.Rows {
@@ -42,9 +42,9 @@ func (d Diff) Color(ctx context.Context, path, old string, hunks []Hunk) {
 }
 
 // blob returns a file of a commit, or "" if it is missing there or too large.
-func (d Diff) blob(ctx context.Context, commit, path string) string {
+func (d Diff) blob(ctx context.Context, commit, path string, limit int) string {
 	size, err := d.git(ctx, "cat-file", "-s", commit+":"+path)
-	if n, bad := strconv.Atoi(strings.TrimSpace(size)); err != nil || bad != nil || n > maxColored {
+	if n, bad := strconv.Atoi(strings.TrimSpace(size)); err != nil || bad != nil || n > limit {
 		return ""
 	}
 	text, err := d.git(ctx, "cat-file", "blob", commit+":"+path)

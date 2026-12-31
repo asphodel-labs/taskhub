@@ -112,26 +112,6 @@ func TestInbox(t *testing.T) {
 	}
 }
 
-func TestOpenRevdiff(t *testing.T) {
-	h, _ := newInboxHub(t)
-	t.Setenv("PATH", "/it's/bin")
-	h.server.Binary = "/bin/taskhub"
-	h.must(h.store.SaveInbox(t.Context(), []store.InboxItem{
-		{URL: "https://github.com/o/r/pull/7", Kind: store.InboxPull, Reason: store.InboxReview, ProjectPath: "/p"},
-		{URL: "https://github.com/o/r/issues/8", Kind: store.InboxIssue, Reason: store.InboxAssigned, ProjectPath: "/p"}}, ""))
-	h.post(http.StatusConflict, "/api/inbox/1/revdiff", "") // the hub has no session
-	h.active(0)
-	h.post(http.StatusNoContent, "/api/inbox/1/revdiff", "")
-	want := `session overlay open env PATH='/it'\''s/bin' '/bin/taskhub' --hub work revdiff 1 --size-percent 95 --target session-0 --window W --json`
-	if len(h.calls) != 1 || h.calls[0] != want {
-		t.Errorf("calls = %q, want %q", h.calls, want)
-	}
-	h.post(http.StatusBadRequest, "/api/inbox/2/revdiff", "")
-	h.post(http.StatusNotFound, "/api/inbox/9/revdiff", "")
-	h.fails = "overlay already open"
-	h.post(http.StatusConflict, "/api/inbox/1/revdiff", "")
-}
-
 // reviewGH is gh. GitHub refuses a review if refuse is set.
 type reviewGH struct {
 	refuse string

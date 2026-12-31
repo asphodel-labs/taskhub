@@ -47,8 +47,10 @@ type InboxItem struct {
 	Labels      []string
 	ProjectPath string
 	UpdatedAt   int64
-	TaskID      int64 // that the user started for it, 0 if there is none
-	Own         bool  // an open pull request of the user, which does not wait
+	TaskID      int64  // that the user started for it, 0 if there is none
+	Own         bool   // an open pull request of the user, which does not wait
+	Notes       int    // of the user at its changes, that were not sent
+	Submitted   string // the last review of agterm at its changes, if the user has submitted it
 }
 
 // Inbox is what the last check of GitHub found.
@@ -228,7 +230,9 @@ func inboxOf(ctx context.Context, tx *sql.Tx) (box Inbox, err error) {
 }
 
 func readInbox(ctx context.Context, tx *sql.Tx, where string, args ...any) (items []InboxItem, err error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id, url, kind, reason, title, author, project_path, updated_at, coalesce(task_id, 0), bot, labels, draft, mergeable, review, checks, queued, own
+	rows, err := tx.QueryContext(ctx, `SELECT id, url, kind, reason, title, author, project_path, updated_at, coalesce(task_id, 0), bot, labels, draft, mergeable, review, checks, queued, own,
+		(SELECT count(*) FROM pull_notes n WHERE n.url = lower(inbox.url) AND n.sent = 0 AND n.attempt = '' AND n.text <> ''),
+		coalesce((SELECT max(id) FROM pull_reviews r WHERE r.url = lower(inbox.url) AND r.submitted = 1), '')
 		FROM inbox WHERE `+where+` ORDER BY updated_at DESC, id`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("read the inbox: %w", err)
@@ -237,7 +241,7 @@ func readInbox(ctx context.Context, tx *sql.Tx, where string, args ...any) (item
 	for rows.Next() {
 		var i InboxItem
 		var labels string
-		if err := rows.Scan(&i.ID, &i.URL, &i.Kind, &i.Reason, &i.Title, &i.Author, &i.ProjectPath, &i.UpdatedAt, &i.TaskID, &i.Bot, &labels, &i.Draft, &i.Mergeable, &i.Review, &i.Checks, &i.Queued, &i.Own); err != nil {
+		if err := rows.Scan(&i.ID, &i.URL, &i.Kind, &i.Reason, &i.Title, &i.Author, &i.ProjectPath, &i.UpdatedAt, &i.TaskID, &i.Bot, &labels, &i.Draft, &i.Mergeable, &i.Review, &i.Checks, &i.Queued, &i.Own, &i.Notes, &i.Submitted); err != nil {
 			return nil, fmt.Errorf("read the inbox: %w", err)
 		}
 		if err := json.Unmarshal([]byte(labels), &i.Labels); err != nil {

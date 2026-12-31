@@ -322,7 +322,7 @@ test('the commands of pull requests and of the inbox', () => {
   assert.deepEqual([description.name, description.data], ['description', { do: 'description', path: '/api/pulls/3', url: pull.url, where: 'side' }]);
   assert.deepEqual(namesOf({ pulls: [pull, { ...pull, state: 'MERGED', url: 'https://github.com/acme/shop/pull/8' }] }).filter((name) => name.startsWith('copy')), ['copy shop#7', 'copy shop#8']);
   const item = { id: 2, kind: 'pull', reason: 'review', url: pull.url, draft: true, task: 0 };
-  assert.deepEqual(namesOf({ item }, { tab: 'inbox' }), ['start', 'description', 'changes', 'revdiff', 'approve', 'merge', 'copy', 'ready', 'hide', 'new', 'refresh', 'autopilot all', 'help']);
+  assert.deepEqual(namesOf({ item }, { tab: 'inbox' }), ['start', 'description', 'changes', 'diff', 'approve', 'merge', 'copy', 'ready', 'hide', 'new', 'refresh', 'autopilot all', 'help']);
   assert.deepEqual(dequeue({ item: { ...item, queued: true } }), [['dequeue', '/api/inbox/2']]);
   assert.deepEqual(namesOf({ item: { ...item, kind: 'issue', task: 4 } }), ['hide', ...ofHub]);
 });

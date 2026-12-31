@@ -328,14 +328,13 @@ func (w *Window) OpenFile(ctx context.Context, session, path string, line int) e
 	return w.openPanel(ctx, session, args...)
 }
 
-// OpenProgram runs a line of sh in a panel over a session. The panel closes when the program ends. agterm refuses it while
-// another panel is open.
-func (w *Window) OpenProgram(ctx context.Context, session, line string) error {
-	return w.openPanel(ctx, session, "session", "overlay", "open", line)
-}
-
 func (w *Window) openPanel(ctx context.Context, session string, args ...string) error {
 	_, err := w.onSession(ctx, "", session, append(args, "--size-percent", "95")...)
+	return overlayError(err)
+}
+
+// overlayError finds out whether a command was refused because something is open over the session.
+func overlayError(err error) error {
 	if errors.Is(err, ErrRefused) && strings.HasSuffix(err.Error(), ": "+ErrOverlayOpen.Error()) {
 		return errors.Join(ErrOverlayOpen, err)
 	}
@@ -378,6 +377,7 @@ type result struct {
 	Text    *string      `json:"text"`
 	Windows []WindowInfo `json:"windows"`
 	Tree    *Tree        `json:"tree"`
+	Review  *Review      `json:"review"`
 	Zmx     *struct {
 		Endpoint struct {
 			Executable      string `json:"executable"`
@@ -396,7 +396,11 @@ type result struct {
 // run calls agtermctl and reads its JSON reply. Every failure is an error: agterm not
 // running, a refused command and an unreadable reply.
 func run(ctx context.Context, r execx.Runner, stdin string, args ...string) (result, error) {
-	stdout, stderr, code, err := r.Run(ctx, stdin, "agtermctl", append(args, "--json")...)
+	end := len(args) // what stands after "--" is no option
+	if i := slices.Index(args, "--"); i >= 0 {
+		end = i
+	}
+	stdout, stderr, code, err := r.Run(ctx, stdin, "agtermctl", slices.Insert(slices.Clone(args), end, "--json")...)
 	if err != nil {
 		return result{}, err
 	}
@@ -413,7 +417,7 @@ func run(ctx context.Context, r execx.Runner, stdin string, args ...string) (res
 	case reply.Error != "":
 		return result{}, fmt.Errorf("agtermctl %s: %w: %s", name, ErrRefused, reply.Error)
 	case code != 0:
-		return result{}, fmt.Errorf("agtermctl %s: exit code %d: %s", name, code, strings.TrimSpace(stderr))
+		return result{}, fmt.Errorf("agtermctl %s: %w: %s", name, exitError(code), strings.TrimSpace(stderr))
 	case jsonErr != nil:
 		return result{}, fmt.Errorf("agtermctl %s: read the reply: %w", name, jsonErr)
 	case !reply.OK:
@@ -421,6 +425,11 @@ func run(ctx context.Context, r execx.Runner, stdin string, args ...string) (res
 	}
 	return reply.Result, nil
 }
+
+// exitError is the exit code of an agtermctl that gave no reply.
+type exitError int
+
+func (e exitError) Error() string { return fmt.Sprintf("exit code %d", int(e)) }
 
 // newID returns the id of a created window or session.
 func newID(res result, err error) (string, error) {

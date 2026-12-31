@@ -152,3 +152,21 @@ func TestColor(t *testing.T) {
 		}
 	}
 }
+
+func TestFileLines(t *testing.T) {
+	r := &repository{files: map[string]string{baseCommit + ":old.go": "a\nb\r\nc", headCommit + ":new.go": "x\ny\n"}}
+	d, f := Diff{Runner: r, Project: "/p", Base: baseCommit, Head: headCommit}, File{Path: "new.go", Old: "old.go"}
+	for _, tt := range []struct {
+		side        github.Side
+		first, last int
+		want        string
+		ok          bool
+	}{{github.Left, 2, 3, "b\r\nc", true}, {github.Right, 2, 2, "y", true}, {github.Right, 2, 3, "", false}, {github.Right, 0, 0, "", false}} {
+		if got, ok := d.FileLines(t.Context(), f, tt.side, tt.first, tt.last); got != tt.want || ok != tt.ok {
+			t.Errorf("%s %d-%d = %q, %v", tt.side, tt.first, tt.last, got, ok)
+		}
+	}
+	if _, ok := d.FileLines(t.Context(), File{Path: "gone.go"}, github.Right, 1, 1); ok {
+		t.Error("a missing file has lines")
+	}
+}

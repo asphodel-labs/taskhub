@@ -302,7 +302,7 @@ func TestUpgradeFollowsReviews(t *testing.T) {
 		}
 	}
 	for _, query := range []string{`UPDATE inbox SET reason = iif(reason = 'review', 'mentioned', 'open')`, `DROP TRIGGER follow_created`, `DROP TRIGGER follow_review`,
-		`DROP TABLE follows`, `ALTER TABLE tasks DROP COLUMN follow`, `ALTER TABLE pulls DROP COLUMN queued`, `UPDATE meta SET value = '20' WHERE key = 'schema_version'`} {
+		`DROP TABLE follows`, `DROP TABLE pull_reviews`, `ALTER TABLE tasks DROP COLUMN follow`, `ALTER TABLE pulls DROP COLUMN queued`, `UPDATE meta SET value = '20' WHERE key = 'schema_version'`} {
 		mustExec(t, s, query)
 	}
 	if err := s.Close(); err != nil {

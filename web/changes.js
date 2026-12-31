@@ -99,8 +99,8 @@ export function changesView(on, folds) {
   }
 
   const noteNode = (note) => h('div', { class: 'review-note', 'data-id': note.id },
-    h('p', { class: 'label' }, `Your note, ${logic.placeName(note)}`, note.fits ? null : ' · these lines have changed since:'),
-    note.fits ? null : h('pre', { class: 'quote-lines' }, note.quote),
+    h('p', { class: 'label' }, `Your note, ${logic.placeName(note)}`, note.fits ? null : note.hidden ? ' · GitHub does not show this place' : ' · these lines have changed since:'),
+    note.fits || !note.quote ? null : h('pre', { class: 'quote-lines' }, note.quote),
     h('p', { class: 'words' }, note.text),
     note.attempt ? null : h('div', { class: 'line' }, button('Change', 'note-change'), button('Delete', 'note-delete')));
 
@@ -447,10 +447,10 @@ export function changesView(on, folds) {
     const { open } = logic.noteGroups(data.notes);
     const boxes = new Map();
     const list = h('div', { class: 'to-send' }, ...open.map((note) => {
-      const box = note.fits ? null : h('input', { type: 'checkbox' });
+      const box = note.fits ? null : h('input', { type: 'checkbox', checked: note.hidden });
       boxes.set(note, box);
       return h('div', { class: 'review-note' }, h('p', { class: 'label' }, `${note.path}, ${logic.placeName(note)}`), h('p', { class: 'words' }, note.text),
-        box && h('label', { class: 'line' }, box, 'Its lines have changed. Put it into the text of the review; otherwise it stays here.'));
+        box && h('label', { class: 'line' }, box, note.hidden ? 'GitHub does not show this place. Put it into the text of the review; otherwise it stays here.' : 'Its lines have changed. Put it into the text of the review; otherwise it stays here.'));
     }));
     const question = `Send ${logic.several(open.length, 'note')} to ${logic.pullName(view.url)}?`;
     if (!await on.confirm(question, `They go to GitHub as one review from ${data.user}, for everyone who can see the pull request. It neither approves nor asks for changes.`, 'Send', 'Cancel', list) || view !== opened) {
@@ -745,12 +745,18 @@ export function changesView(on, folds) {
       drawHead();
     },
     /** Opens the changes of a pull request. path is that of its actions in the hub. */
-    show(path, url) {
+    /** Opens the changes of a pull request. With send it asks at once whether the notes go to GitHub. */
+    async show(path, url, asks = false) {
       view = { path, url, data: null, files: [], problem: '', info: null, busy: false };
       body.replaceChildren(h('div', { class: 'changes-top' }));
       pane.hidden = false;
-      refresh();
+      const opened = view;
+      const read = refresh();
       document.getElementById('changes-title').focus({ preventScroll: true });
+      await read;
+      if (asks && view === opened && view.data && logic.noteGroups(view.data.notes).open.length > 0) {
+        send();
+      }
     },
     hide() {
       if (view?.data) {

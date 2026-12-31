@@ -34,6 +34,7 @@ let shown = null; // the last answer of /api/tasks/{id} for it: {now, task, mess
 let arriving = false; // the open task has not been drawn yet
 let takesFocus = false; // it gets the focus then: the user has not gone elsewhere since
 let changesFrom = 'list'; // where the user was before the changes of a pull request: 'list' or 'side'
+let diff = ''; // the review in agterm that this page has opened, until the user has submitted it
 let closed = false; // another server has this address now
 const bars = new Map(); // of each task: what logic.steady needs
 const picks = new Map(); // of each question: what the user has done in its options, {at, picked}
@@ -149,6 +150,7 @@ async function poll() {
     }
     if (next) {
       followForms();
+      followDiff();
     }
     if (quiet() && !lastDay) {
       poll(); // at once, so that the journal is not seen first
@@ -651,7 +653,12 @@ const actions = {
     }
   },
   changes: ({ path, url }) => showChanges(path, url),
-  'inbox-revdiff': ({ id }) => post(`/api/inbox/${id}/revdiff`),
+  'inbox-diff': async ({ id, url }) => {
+    say(`Fetching ${logic.pullName(url)}…`);
+    const { review } = await (await call('POST', `/api/inbox/${id}/diff`, undefined, {}, false, readLimit)).json();
+    diff = review;
+    say(`${logic.pullName(url)} is open in agterm, over this page.`);
+  },
   confirm: ({ task, finished }) => post(`/api/tasks/${task}/confirm`, { finished_at: Number(finished) }),
   open: ({ task }) => post(`/api/tasks/${task}/open`),
   stop: async ({ task, run, turnNo }) => {
@@ -1320,10 +1327,21 @@ function leaveChanges() {
   }
 }
 
-function showChanges(path, url) {
+/** After the user has submitted the review that this page has opened, asks whether its notes go to GitHub. */
+function followDiff() {
+  const item = diff && state.inbox.items.find(({ submitted }) => submitted === diff);
+  if (item) {
+    diff = '';
+    if (item.notes > 0) {
+      showChanges(`/api/inbox/${item.id}`, item.url, true);
+    }
+  }
+}
+
+function showChanges(path, url, send = false) {
   changesFrom = $('side').contains(document.activeElement) || $('side-head').contains(document.activeElement) ? 'side' : 'list';
   setInert('changes', true);
-  changes.show(path, url);
+  changes.show(path, url, send);
 }
 
 // --- the form of a new task ---

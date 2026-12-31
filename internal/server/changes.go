@@ -74,6 +74,7 @@ type pullNoteJSON struct {
 	Text      string `json:"text"`
 	Version   int64  `json:"version"`
 	Fits      bool   `json:"fits"`    // its lines are in the changes, as the user saw them
+	Hidden    bool   `json:"hidden"`  // its lines are as the user saw them, but GitHub does not show them. Also for a whole file
 	Attempt   string `json:"attempt"` // the review with which it was sent, or empty
 	Sending   bool   `json:"sending"` // that review is on its way. Otherwise it may have arrived
 }
@@ -138,30 +139,35 @@ func gitHubFailed(err error) error {
 	return status(http.StatusBadGateway, err.Error())
 }
 
-// changes fetches a pull request and returns what the page shows first. The lines of a file come from changedFile.
-func (s *Server) changes(r *http.Request, at pullPlace) (any, error) {
-	ctx := r.Context()
+// fetchChanges fetches an open pull request, and lists its files.
+func (s *Server) fetchChanges(ctx context.Context, at pullPlace) (c github.Client, d github.Discussion, diff pullreview.Diff, files []pullreview.File, err error) {
 	c, env, err := s.onGitHub(ctx)
 	if err != nil {
-		return nil, err
+		return c, d, diff, nil, err
 	}
-	d, err := c.Discussion(ctx, env, at.url)
-	if err != nil {
-		return nil, gitHubFailed(err)
+	if d, err = c.Discussion(ctx, env, at.url); err != nil {
+		return c, d, diff, nil, gitHubFailed(err)
 	}
 	if d.State != store.PullOpen {
-		return nil, status(http.StatusConflict, "this pull request is not open any more")
+		return c, d, diff, nil, status(http.StatusConflict, "this pull request is not open any more")
 	}
 	base, head, err := pullreview.Commits(ctx, s.Changes, env, at.project, at.url, d.Base)
 	if err != nil {
-		return nil, gitHubFailed(err)
+		return c, d, diff, nil, gitHubFailed(err)
 	}
-	diff := pullreview.Diff{Runner: s.Changes, Project: at.project, Base: base, Head: head}
-	files, err := diff.Files(ctx)
+	diff = pullreview.Diff{Runner: s.Changes, Project: at.project, Base: base, Head: head}
+	files, err = diff.Files(ctx)
+	return c, d, diff, files, gitHubFailed(err)
+}
+
+// changes fetches a pull request and returns what the page shows first. The lines of a file come from changedFile.
+func (s *Server) changes(r *http.Request, at pullPlace) (any, error) {
+	ctx := r.Context()
+	c, d, diff, files, err := s.fetchChanges(ctx, at)
 	if err != nil {
-		return nil, gitHubFailed(err)
+		return nil, err
 	}
-	out := changesJSON{URL: at.url, Title: d.Title, User: c.User, Base: base, Head: head, Files: []changedFileJSON{}}
+	out := changesJSON{URL: at.url, Title: d.Title, User: c.User, Base: diff.Base, Head: diff.Head, Files: []changedFileJSON{}}
 	for _, f := range files {
 		out.Files = append(out.Files, changedFileJSON(f))
 	}
@@ -178,9 +184,12 @@ func (s *Server) changes(r *http.Request, at pullPlace) (any, error) {
 
 // placeNotes says of each note whether its lines are in the changes, as the user saw them.
 func (s *Server) placeNotes(ctx context.Context, diff pullreview.Diff, files []pullreview.File, notes []store.PullNote) ([]pullNoteJSON, error) {
-	hunks := map[string][]pullreview.Hunk{}
+	hunks, changed := map[string][]pullreview.Hunk{}, map[string]pullreview.File{}
 	for _, f := range files {
 		for _, n := range notes {
+			if n.Path == f.Path {
+				changed[f.Path] = f
+			}
 			if _, known := hunks[f.Path]; n.Path == f.Path && !known {
 				var err error
 				if hunks[f.Path], _, err = diff.Hunks(ctx, f.Path, f.Old); err != nil {
@@ -189,13 +198,21 @@ func (s *Server) placeNotes(ctx context.Context, diff pullreview.Diff, files []p
 			}
 		}
 	}
-	s.reviewMu.Lock()
-	defer s.reviewMu.Unlock()
 	placed := []pullNoteJSON{}
 	for _, n := range notes {
 		text, shown := pullreview.Lines(hunks[n.Path], github.Side(n.Side), n.StartLine, n.Line)
+		f, hidden := changed[n.Path]
+		if hidden = hidden && !shown; hidden && n.Line > 0 {
+			text, hidden = diff.FileLines(ctx, f, github.Side(n.Side), n.StartLine, n.Line)
+			hidden = hidden && text == n.Quote
+		}
 		placed = append(placed, pullNoteJSON{ID: n.ID, Path: n.Path, Side: n.Side, Line: n.Line, StartLine: n.StartLine, Quote: n.Quote, Text: n.Text,
-			Version: n.Version, Fits: shown && text == n.Quote, Attempt: n.Attempt, Sending: s.reviews[n.Attempt]})
+			Version: n.Version, Fits: shown && text == n.Quote, Hidden: hidden, Attempt: n.Attempt})
+	}
+	s.reviewMu.Lock()
+	defer s.reviewMu.Unlock()
+	for i := range placed {
+		placed[i].Sending = s.reviews[placed[i].Attempt]
 	}
 	return placed, nil
 }
@@ -393,7 +410,7 @@ func (s *Server) sendPullNotes(r *http.Request, at pullPlace) (any, error) {
 		Notes []struct {
 			ID      string `json:"id"`
 			Version int64  `json:"version"`
-			InText  bool   `json:"in_text"` // it goes into the text of the review, because its lines are gone
+			InText  bool   `json:"in_text"` // it goes into the text of the review, because GitHub does not show its lines
 		} `json:"notes"`
 	}
 	if err := decode(r, &in); err != nil {

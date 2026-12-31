@@ -79,7 +79,7 @@ function ofItem(item) {
     !item.task && command('start', logic.inboxLabels(item).start, { do: 'inbox-start', id }),
     isPull && describe(`/api/inbox/${id}`, url, 'list'),
     isPull && command('changes', 'Read the changes here', { do: 'changes', path: `/api/inbox/${id}`, url }),
-    isPull && command('revdiff', 'Read the changes in revdiff', { do: 'inbox-revdiff', id }),
+    isPull && command('diff', 'Read the changes in agterm', { do: 'inbox-diff', id, url }),
     isPull && command('approve', 'Approve it on GitHub', { do: 'inbox-approve', id }),
     isPull && (item.queued ? dequeue(`/api/inbox/${id}`) : command('merge', 'Merge it on GitHub', { do: 'inbox-merge', id })),
     isPull && command('copy', 'Copy the link', { do: 'copy-link', url }),

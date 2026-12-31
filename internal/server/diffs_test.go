@@ -1,0 +1,173 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/asphodel-labs/taskhub/internal/agterm"
+	"github.com/asphodel-labs/taskhub/internal/execx"
+	"github.com/asphodel-labs/taskhub/internal/store"
+)
+
+const ofPull = "/api/inbox/1/changes"
+
+// newDiffHub returns a hub with a pull request in the inbox, and what agtermctl answers about its reviews.
+func newDiffHub(t *testing.T) (*hub, *reviewAgterm) {
+	t.Helper()
+	h, _ := newChangesHub(t)
+	a := &reviewAgterm{hub: h, replies: map[string]string{"open": `{"id":"R"}`}}
+	h.start(Options{Hub: h.server.Hub, Store: h.store, DataDir: h.server.DataDir, Window: agterm.NewWindow(a, "W"), Wake: h.server.Wake, Report: h.server.Report, GitHub: h.server.GitHub, Changes: h.server.Changes})
+	h.must(h.store.SaveInbox(t.Context(), []store.InboxItem{
+		{URL: "https://github.com/O/r/pull/7", Kind: store.InboxPull, Reason: store.InboxReview, ProjectPath: "/p"},
+		{URL: "https://github.com/o/r/issues/8", Kind: store.InboxIssue, Reason: store.InboxAssigned, ProjectPath: "/p"}}, ""))
+	return h, a
+}
+
+func (h *hub) pullNotes() (texts []string) {
+	h.Helper()
+	notes, err := h.store.PullNotes(h.Context(), "https://github.com/o/r/pull/7")
+	h.must(err)
+	for _, n := range notes {
+		texts = append(texts, fmt.Sprintf("%s %s:%d-%d %q %s", n.Side, n.Path, n.StartLine, n.Line, n.Quote, n.Text))
+	}
+	return texts
+}
+
+func TestOpenDiff(t *testing.T) {
+	h, a := newDiffHub(t)
+	h.post(http.StatusConflict, "/api/inbox/1/diff", "") // the hub has no session
+	h.active(0)
+	h.addNote("n1", "why?", 3)
+	h.addNote("n2", "and this", 3)
+	h.post(http.StatusOK, ofPull+"/note", `{"id":"n3","text":"copy","quote":"old","page":"q","path":"a.txt","side":"RIGHT","line":2,"start_line":2}`)
+	if got := h.post(http.StatusOK, "/api/inbox/1/diff", ""); strings.TrimSpace(got.body) != `{"review":"R"}` {
+		t.Errorf("answer = %s", got.body)
+	}
+	want := []string{
+		"review open --diff " + baseCommit + " " + headCommit + " --title=r#7: <b>T</b> --tag taskhub --target session-0 --window W --json",
+		"review note R --path a.txt --lines 2-3 --side new --json -- why?\n\nand this", // n3 has other lines
+	}
+	if !slices.Equal(a.calls, want) || a.dir != "/p" {
+		t.Errorf("in %s: calls = %q\nwant %q", a.dir, a.calls, want)
+	}
+
+	// the user changes it, and writes one at a line that GitHub does not show and one on the file
+	a.replies["show"] = `{"id":"R","review":{"id":"R","state":"open","draft":{"notes":[
+		{"anchor":{"path":"a.txt","side":"new","lines":{"first":2,"last":3}},"text":"both"},
+		{"anchor":{"path":"a.txt","side":"old","lines":{"first":9,"last":9}},"text":"far"},
+		{"anchor":{"path":"a.txt"},"text":"whole"}]}}}`
+	h.must(h.server.readDiffs(t.Context()))
+	if got, want := h.pullNotes(), []string{`RIGHT a.txt:0-0 "" whole`, `RIGHT a.txt:2-2 "old" copy`, `RIGHT a.txt:2-3 "<two>\nthree" both`, `LEFT a.txt:9-9 "line 9" far`}; !slices.Equal(got, want) {
+		t.Errorf("notes = %q\nwant %q", got, want)
+	}
+	var c changesJSON
+	h.must(json.Unmarshal([]byte(h.do("GET", ofPull, "").body), &c))
+	var places []string
+	for _, n := range c.Notes {
+		places = append(places, fmt.Sprintf("%s %v %v", n.Text, n.Fits, n.Hidden))
+	}
+	if want := []string{"whole false true", "copy false false", "both true false", "far false true"}; !slices.Equal(places, want) {
+		t.Errorf("places = %q, want %q", places, want)
+	}
+
+	a.replies["show"] = `{"id":"R","review":{"id":"R","state":"submitted","answer":{"by":"user","notes":[{"path":"a.txt","side":"new","lines":"2-3","text":"both"}]}}}`
+	h.must(h.server.readDiffs(t.Context()))
+	item, err := h.store.InboxItem(t.Context(), 1)
+	h.must(err)
+	if item.Submitted != "R" || item.Notes != 2 {
+		t.Errorf("after submit = %+v", item)
+	}
+	a.calls = nil
+	h.must(h.server.readDiffs(t.Context()))
+	if len(a.calls) != 0 {
+		t.Errorf("a submitted review is read again: %q", a.calls)
+	}
+}
+
+func TestDiffEnds(t *testing.T) {
+	for reply, left := range map[string]int{
+		`{"id":"R","review":{"id":"R","state":"cancelled","answer":{"by":"user"}}}`:    0,
+		`{"id":"R","review":{"id":"R","state":"cancelled","answer":{"by":"control"}}}`: 1,
+		"review.show: no such review: R":                                               1,
+	} {
+		h, a := newDiffHub(t)
+		h.active(0)
+		h.addNote("n1", "why?", 3)
+		h.post(http.StatusOK, "/api/inbox/1/diff", "")
+		a.replies["show"] = reply
+		h.must(h.server.readDiffs(t.Context()))
+		if notes, open := h.pullNotes(), h.open(); len(notes) != left || open != 0 {
+			t.Errorf("%s: notes %q, %d open reviews", reply, notes, open)
+		}
+	}
+}
+
+func (h *hub) open() int {
+	h.Helper()
+	open, err := h.store.PullReviews(h.Context())
+	h.must(err)
+	return len(open)
+}
+
+func TestDiffFails(t *testing.T) {
+	h, a := newDiffHub(t)
+	h.active(0)
+	h.post(http.StatusBadRequest, "/api/inbox/2/diff", "")
+	h.post(http.StatusNotFound, "/api/inbox/9/diff", "")
+	for reply, want := range map[string]string{
+		"unknown command: review.open":      "Update it to 0.51.0",
+		"overlay already open":              "close it first",
+		"review.open: no changes to review": "agterm cannot show it: no changes to review. Use Changes",
+	} {
+		a.replies["open"] = reply
+		if got := h.post(http.StatusConflict, "/api/inbox/1/diff", ""); !strings.Contains(got.body, want) {
+			t.Errorf("%s: %s", reply, got.body)
+		}
+	}
+
+	// agterm gives no answer to a note: the review goes away, and the note stays
+	h.addNote("n1", "why?", 3)
+	a.replies = map[string]string{"open": `{"id":"R"}`, "note": ""}
+	h.post(http.StatusBadGateway, "/api/inbox/1/diff", "")
+	if last := a.calls[len(a.calls)-1]; last != "review cancel R --json" || h.open() != 0 || len(h.pullNotes()) != 1 {
+		t.Errorf("last call %q, notes %q", last, h.pullNotes())
+	}
+	// it refuses one: the others are there
+	a.replies["note"] = "lines 2-3 are not on the new side of a.txt"
+	h.post(http.StatusOK, "/api/inbox/1/diff", "")
+	a.replies["show"] = `{"id":"R","review":{"id":"R","state":"cancelled","answer":{"by":"user"}}}`
+	h.must(h.server.readDiffs(t.Context()))
+	if notes := h.pullNotes(); len(notes) != 1 {
+		t.Errorf("a note that was not in the review was discarded with it: %q", notes)
+	}
+}
+
+// reviewAgterm is agtermctl. replies has the result of each command of review; a text that is no JSON is a refusal, and an empty one no answer.
+type reviewAgterm struct {
+	*hub
+	replies map[string]string
+	calls   []string
+	dir     string // where a review was opened
+}
+
+func (a *reviewAgterm) Run(ctx context.Context, _, _ string, args ...string) (string, string, int, error) {
+	a.calls = append(a.calls, strings.Join(args, " "))
+	if args[1] == "open" {
+		a.dir = execx.Dir(ctx)
+	}
+	reply, known := a.replies[args[1]]
+	switch {
+	case !known:
+		reply = "{}"
+	case reply == "":
+		return "", "", -1, context.DeadlineExceeded
+	case !strings.HasPrefix(reply, "{"):
+		return fmt.Sprintf(`{"ok":false,"error":%q}`, reply), "", 1, nil
+	}
+	return `{"ok":true,"result":` + reply + `}`, "", 0, nil
+}

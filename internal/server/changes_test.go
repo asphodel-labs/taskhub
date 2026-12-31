@@ -19,6 +19,7 @@ const (
 	baseCommit = "1111111111111111111111111111111111111111"
 	headCommit = "2222222222222222222222222222222222222222"
 	filePatch  = "@@ -1,2 +1,3 @@\n one\n-two\n+<two>\n+three\n"
+	fileText   = "one\n<two>\nthree\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\n" // of both commits
 )
 
 // changesGH is git and gh for one pull request with one file.
@@ -67,6 +68,11 @@ func (g *changesGH) Run(_ context.Context, stdin, name string, args ...string) (
 		return ":100644 100644 a b M\x00a.txt\x002\t1\ta.txt\x00", "", 0, nil
 	case slices.Contains(args, "diff"):
 		return g.patch, "", 0, nil
+	case slices.Contains(args, "cat-file"):
+		if slices.Contains(args, "-s") {
+			return fmt.Sprint(len(fileText)), "", 0, nil
+		}
+		return fileText, "", 0, nil
 	}
 	return "", "", 0, nil
 }

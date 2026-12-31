@@ -87,6 +87,8 @@ type Server struct {
 	reviewMu sync.Mutex
 	reviews  map[string]bool // that are on their way to GitHub now, by their attempt
 
+	diffMu sync.Mutex // held while a review of agterm is opened, or read and saved
+
 	settingsMu sync.Mutex // held while the config file is changed
 	restarts   bool       // with other settings, so this server takes no more of them
 
@@ -128,6 +130,9 @@ func (s *Server) Run(ctx context.Context) error {
 	if s.GitHub.Runner != nil {
 		wg.Go(func() { s.followGitHub(ctx) })
 		wg.Go(func() { s.followTasks(ctx) })
+	}
+	if s.Changes != nil {
+		wg.Go(func() { s.followDiffs(ctx) })
 	}
 	if s.Git != nil {
 		wg.Go(func() { s.followBranches(ctx) })
@@ -215,7 +220,7 @@ func (s *Server) handler() http.Handler {
 		"/api/pulls/{id}/draft":      func(r *http.Request) (any, error) { return s.setDraft(r, s.taskPull) },
 		"/api/inbox/{id}/start":      s.startInbox,
 		"/api/inbox/{id}/hide":       s.hideInbox,
-		"/api/inbox/{id}/revdiff":    s.openRevdiff,
+		"/api/inbox/{id}/diff":       s.of(s.inboxChanges, s.openDiff),
 		"/api/inbox/{id}/approve":    s.approveInbox,
 		"/api/inbox/{id}/merge":      s.mergeInbox,
 		"/api/inbox/{id}/draft":      func(r *http.Request) (any, error) { return s.setDraft(r, s.inboxAddress) },

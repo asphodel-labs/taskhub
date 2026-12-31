@@ -110,8 +110,7 @@ With the worktree goes its local branch, if its changes are in the main branch o
 - The document can be open in two pages: the hub keeps the notes of both. If both change the same note, it gets both texts, and the page says so. If the hub cannot save your notes, the page says so too: they are then only in that page.
 - A question can end without your answer, for example because the agent asks a new one or its session ends. The conversation then says how many notes "were not sent with an answer". Open the document there and click "Put the notes into the text box" to send them as a text.
 - The hub shows a copy from the moment of the question. The file must be text in UTF-8 of at most 512 KB.
-- The agents are told to use this instead of webrev or revdiff. If one opens webrev itself, the hub shows its document in the same way, with the answers "Submit the review" and "Cancel the review". Your notes, and words in the text box, go to webrev. You can also answer in the session: the card then goes away. The card waits while the task has another question for you.
-- revdiff is only in the session: click Open session.
+- The agents are told to use this instead of webrev or revdiff. revdiff is only in the session: click Open session. If an agent opens webrev itself, the hub shows its document in the same way, with the answers "Submit the review" and "Cancel the review". Your notes, and words in the text box, go to webrev. You can also answer in the session: the card then goes away. The card waits while the task has another question for you.
 
 **Read a file.** If an agent or the router names a file in backticks or in a link, and the file exists, its name is a link. A click opens the file in an agterm panel over the page, at the line if the name has one, as in `src/list.go:42`.
 
@@ -165,7 +164,12 @@ With the worktree goes its local branch, if its changes are in the main branch o
   - If the answer of GitHub is lost, the page says that the notes may have arrived. Look there, and then remove them, or put them back and send them again.
   - While you have an unfinished review on GitHub, the hub sends no notes and replies.
   - Pictures in comments are not shown.
-- **Revdiff** shows the changes of a pull request in the program `revdiff`, over the page in agterm. Write notes there and quit. The hub lists them and asks. After `y` they go to GitHub as one review with comments, from the account of `github_user`. It neither approves nor asks for changes. A note at a line that GitHub does not show in its diff goes into the text of the review. Notes that you did not send are there again the next time. Your clone keeps its files and branches: only commits are fetched.
+- **Diff** shows the changes of a pull request in the review of agterm, over the page. It needs agterm 0.51.0 or later.
+  - The notes are the same as in **Changes**: those that you have not sent are in the review, and the hub reads what you write there about every 2 seconds. A note whose lines have changed since stays only in **Changes**. Several notes at the same lines become one there.
+  - After Submit, the page where you clicked **Diff** opens **Changes** and asks whether the notes go to GitHub, as **Send notes…** does. If you say no, they stay, and the row in the Inbox says how many were not sent.
+  - A note at a line that GitHub does not show, or on a whole file, goes into the text of the review. The question has a box for it, which is ticked at the start.
+  - Cancel discards the notes, after agterm has asked. Notes from **Changes** that are in the review are then gone too. If the review ends in another way, such as with its window, the notes stay.
+  - Your clone keeps its files and branches: only commits are fetched.
 - **Approve…** reads how the pull request is now, shows its last commit, checks and conflicts, and asks. Then it approves exactly that commit, from the account of `github_user`. No agent takes part.
 - A pull request shows its CI (passed, failed or running, for all checks of the last commit) and how it is: changes requested, draft, conflict, in the merge queue, approved, or pending review. These words also work in the search. If GitHub does not answer in time for some, they have no status until the next check.
 - **Merge…** reads how the pull request is now and asks. You choose a merge method that the repository allows; your last one there comes first. Then GitHub merges exactly the commit that you saw, from the account of `github_user`. If it cannot be merged, the page says why. Checks that fail but are not required do not stop it.

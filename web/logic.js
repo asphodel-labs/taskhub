@@ -429,6 +429,15 @@ export function keyOf({ key, code, ctrlKey, metaKey, altKey, shiftKey }, inField
   return key === ' ' && !shiftKey ? ' ' : signs[shiftKey ? `${code}+` : code] ?? '';
 }
 
+/** Says where a key goes from the text box: 'side', 'list', or '' if it stays. isListed says that the list of skills is
+ * open: Esc closes only that. picks says that it has a skill, which Tab takes. isFixed is a box that takes no text now. */
+export function leaveBox(key, { isListed, picks, isFixed }) {
+  if (key === 'Escape') {
+    return isListed ? '' : 'side';
+  }
+  return picks ? '' : key === 'Shift+Tab' ? 'list' : key === 'Tab' && !isFixed ? 'side' : '';
+}
+
 /** Says whether a key goes away from a question. Autopilot may go on with it then. */
 export const isLeaving = (key) => ['ArrowLeft', '[', ']', 'Tab', 'Shift+Tab', 'Escape', ' ', ':', '?', '/', '^f', '^n', 'i'].includes(key);
 

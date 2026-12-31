@@ -189,10 +189,18 @@ export function keyboard(on) {
     } else if (field === $('search') && (key === 'Tab' || event.key === 'Enter') && rows().length > 0) {
       stop(event);
       focusRow(rows()[0]);
-    } else if (field === $('text') && !on.picksSkill() && !(on.isFixed() && key === 'Tab') && (key === 'Tab' || key === 'Shift+Tab')) {
+    } else if (field === $('search') && key === 'Escape') {
       stop(event);
-      if (key === 'Shift+Tab' || !on.focusSide()) {
-        toList();
+      field.value = '';
+      field.dispatchEvent(new Event('input', { bubbles: true })); // draws all rows
+      focusList();
+    } else if (field === $('text')) {
+      const to = logic.leaveBox(key, on.box());
+      if (to) {
+        stop(event);
+        if (to === 'list' || !on.focusSide()) {
+          toList();
+        }
       }
     } else if (field.nodeName === 'SELECT' && key === 'Escape' && !form.shown() && on.back()) {
       stop(event);

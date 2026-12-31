@@ -227,6 +227,14 @@ test('names of keys', () => {
   }
 });
 
+test('which keys leave the text box', () => {
+  const to = (change = {}) => ['Escape', 'Tab', 'Shift+Tab', ''].map((key) => logic.leaveBox(key, { isListed: false, picks: false, isFixed: false, ...change }));
+  assert.deepEqual(to(), ['side', 'side', 'list', '']);
+  assert.deepEqual(to({ isListed: true, picks: true }), ['', '', '', '']); // the keys are for the list of skills
+  assert.deepEqual(to({ isListed: true }), ['', 'side', 'list', '']); // it says that there is no such skill
+  assert.deepEqual(to({ isFixed: true }), ['side', '', 'list', '']); // Tab goes on to the buttons
+});
+
 test('which keys leave a question to autopilot', () => {
   assert.deepEqual(['ArrowLeft', '[', ']', 'Tab', 'Escape', ' ', ':', '?', '/', '^f', '^n'].filter((key) => !logic.isLeaving(key)), []);
   assert.deepEqual(['ArrowDown', 'ArrowUp', 'Enter', '^d', 'g', ''].filter(logic.isLeaving), []);

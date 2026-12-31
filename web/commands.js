@@ -27,7 +27,8 @@ export const help = [
   ]],
   ['Space, then', leader.map(({ key, label }) => [key, label])],
   ['Questions', [['↵', 'Picks the answer, and sends it the second time'], ['⌥1 … ⌥9', 'Pick an answer directly']]],
-  ['Text box', [['↵', 'Send'], ['⇧↵', 'New line'], ['Tab', 'To the question or the conversation'], ['⇧Tab', 'To the list']]],
+  ['Text box', [['↵', 'Send'], ['⇧↵', 'New line'], ['Tab Esc', 'To the question or the conversation'], ['⇧Tab', 'To the list']]],
+  ['Search', [['↵ Tab', 'To the first row found'], ['Esc', 'Clears the search, and goes to the list']]],
   ['Document', [['↵', 'Writes a note, or picks an answer'], ['i', 'Answer in your own words'], ['⌘↵ Tab', 'Keep the note'], ['Esc', 'Takes back what you typed']]],
   ['Changes of a pull request', [['] [', 'Next, previous file'], ['↵', 'Writes a note, or folds'], ['v', 'Marks a line: a note is then for all lines up to the next ↵'], ['⌘↵ Tab', 'Keep the note']]],
 ];

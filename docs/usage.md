@@ -7,7 +7,7 @@ For the install, the config and the first start see the [README](../README.md).
 
 ## Keyboard
 
-The whole page works without a mouse. `?` shows all keys. While a text box has the focus, all keys type; Tab leaves it.
+The whole page works without a mouse. `?` shows all keys. While a text box has the focus, all keys type; Tab or Esc leaves it. If the list of skills is open, Esc closes only the list.
 
 | Key | What it does |
 |---|---|
@@ -17,7 +17,7 @@ The whole page works without a mouse. `?` shows all keys. While a text box has t
 | `]` `[` | Open the next or previous task of the list, as the filters and the search show it. In changes: the next or previous file |
 | `gg` `G`, Ctrl+D Ctrl+U | Start and end, half a page down and up |
 | `i` | Text box |
-| `/` or Ctrl+F | Search. Enter goes to the first row found |
+| `/` or Ctrl+F | Search. Enter goes to the first row found. Esc clears the search and goes back to the list |
 | Space, then a letter | `t` Tasks, `d` Done, `p` PRs, `i` Inbox, `c` Chat, `s` Stats, `n` new task, `u` next that needs you, `o` open the session, `r` read the document or the changes, `y` copy the link. After half a second a popup shows them |
 | `:` | Commands: what the buttons do for the row with the cursor, the open task, document or changes. Type a part of the name, then Enter |
 | Esc | Close what is in front |

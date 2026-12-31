@@ -1897,8 +1897,7 @@ const keys = keyboard({
   tab: () => tab,
   task: () => taskID,
   hub: () => ({ tab, older, autopilot: state.autopilot }),
-  isFixed: () => area.readOnly,
-  picksSkill: () => !$('skills').hidden && picker.found.length > 0,
+  box: () => ({ isListed: !$('skills').hidden, picks: !$('skills').hidden && picker.found.length > 0, isFixed: area.readOnly }),
   stay() {
     takesFocus = false;
   },
